@@ -12,7 +12,9 @@ import { SetupPage } from '../core/setup/SetupPage'
 import { TaskDetailPage } from '../core/tasks/TaskDetailPage'
 import { TasksPage } from '../core/tasks/TasksPage'
 import { audioRoute } from '../modules/audio/routes'
+import { imageRoute } from '../modules/image/routes'
 import { LlmPage } from '../modules/llm/LlmPage'
+import { videoRoute } from '../modules/video/routes'
 import { RequireAdmin, RequireAuth } from './Guards'
 import { NotFound } from './NotFound'
 import { Shell } from './Shell'
@@ -32,6 +34,8 @@ export const routes: RouteObject[] = [
           { path: 'tasks/:id', element: <TaskDetailPage /> },
           { path: 'llm', element: <LlmPage /> },
           audioRoute,
+          videoRoute,
+          imageRoute,
           {
             path: 'admin',
             element: <RequireAdmin />,

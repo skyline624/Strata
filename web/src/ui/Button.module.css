@@ -22,6 +22,19 @@
   padding: 0 var(--space-3);
   font-size: var(--text-sm);
 }
+.lg {
+  min-height: 3rem;
+  padding: 0 var(--space-5);
+  font-size: var(--text-lg);
+  font-weight: 620;
+}
+.block {
+  width: 100%;
+}
+.dangerFill {
+  background: var(--danger);
+  color: var(--surface);
+}
 .primary {
   background: var(--accent);
   color: var(--accent-fg);

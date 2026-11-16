@@ -56,6 +56,8 @@
     "modules": "Modules",
     "llm": "LLM",
     "audio": "Audio",
+    "video": "Video",
+    "image": "Image",
     "system": "System",
     "admin": "Administration"
   },
@@ -79,7 +81,8 @@
       "desc": "Speech synthesis, transcription and voices.",
       "test": "Speaks a short sentence and checks that sound is produced."
     },
-    "studio": { "name": "Studio", "desc": "Image and video creation.", "test": "" },
+    "video": { "name": "Video", "desc": "Generate videos with sound, assemble shots and edit.", "test": "Generates a very short test video." },
+    "image": { "name": "Image", "desc": "Generate images with references and LoRA.", "test": "Generates a test image." },
     "search": { "name": "Search", "desc": "Search and synthesis over sources.", "test": "" },
     "engine": "Engine",
     "gpus": "Cards",
@@ -625,6 +628,729 @@
       "failed": "The speech could not be generated. Is the audio module enabled and its model ready?",
       "result": "Generated speech",
       "download": "Download (WAV)"
+    }
+  },
+  "studio": {
+    "spaces": "{{name}} spaces",
+    "kindOne": {
+      "video": "a video",
+      "image": "an image",
+      "audio": "an audio file"
+    },
+    "kindShort": {
+      "video": "Video",
+      "image": "Image",
+      "audio": "Audio"
+    },
+    "picker": {
+      "empty": "No compatible media",
+      "emptyHelp": "Import {{kind}} from your computer.",
+      "import": "Import from this computer",
+      "file": "Choose a file",
+      "uploadFailed": "The file upload failed."
+    },
+    "slot": {
+      "badFormat": "Unsupported format: {{kind}} is expected for this role.",
+      "remove": "Remove the {{role}} reference",
+      "change": "Change",
+      "add": "Add",
+      "addAria": "Add a {{role}} reference",
+      "dropHint": "or drop a file here",
+      "pickTitle": "Choose a reference: {{role}}"
+    },
+    "lora": {
+      "label": "LoRA",
+      "click": "click to enable",
+      "step": "step {{step}}",
+      "recommended": "Recommended strength {{value}}",
+      "strength": "Strength of {{name}}",
+      "remove": "Remove {{name}}"
+    },
+    "gate": {
+      "weightsTitle": "Model not downloaded",
+      "weights": "The weights of this model are not on the server yet.",
+      "weightsLink": "Open model management",
+      "accept": "I accept the {{license}} licence",
+      "acceptHint": "Asked once per account. Weights are never shipped with the server.",
+      "read": "Read the licence"
+    },
+    "gpu": {
+      "ahead_one": "{{count}} task ahead of you",
+      "ahead_other": "{{count}} tasks ahead of you",
+      "aheadHelp": "The GPUs are busy. Your generation starts afterwards, nothing is lost.",
+      "need": "{{count}} × {{vram}} per card.",
+      "free": "GPUs available",
+      "startNow": "Starts right away."
+    },
+    "summary": {
+      "title": "Summary",
+      "estimate": "Estimated time",
+      "readyAt": "Ready around {{time}}",
+      "saved": "Draft saved at {{time}}",
+      "go": "Generate"
+    },
+    "library": {
+      "search": "Search the library",
+      "searchPlaceholder": "Search a prompt, a file…",
+      "filter": "Filter by type",
+      "import": "Import",
+      "importFile": "Import a file",
+      "detail": "Media details",
+      "closePanel": "Close the panel",
+      "understood": "Got it",
+      "confirmTitle": "Delete permanently?",
+      "confirmText": "The file and its settings disappear. This cannot be undone."
+    }
+  },
+  "montage": {
+    "nameLabel": "Montage name",
+    "untitled": "Untitled montage",
+    "summary": {
+      "none": "No clips",
+      "text_one": "{{count}} clip · {{fades}} fade (−{{saved}})",
+      "text_other": "{{count}} clips · {{fades}} fades (−{{saved}})"
+    },
+    "monitor": {
+      "label": "Montage preview",
+      "play": "Play the preview",
+      "pause": "Pause",
+      "position": "Position in the montage",
+      "empty": "Add a clip to see the preview.",
+      "missing": "Clip not found.",
+      "tc": "Clip {{n}} · {{title}}",
+      "unavailable": "This video cannot be played here: only its still frame is shown.",
+      "fadeHint": "The preview plays clips one by one: fades only show in the rendered file."
+    },
+    "bin": {
+      "title": "Available clips",
+      "hint": "Drag a clip onto the timeline, or use the Add button.",
+      "add": "Add",
+      "addAria": "Add “{{title}}” to the montage",
+      "used": "in the montage",
+      "import": "Import",
+      "empty": "No clips to assemble",
+      "emptyHelp": "Generate or import a video to get started.",
+      "create": "Create a video",
+      "loading": "Loading clips"
+    },
+    "timeline": {
+      "title": "Timeline",
+      "hint": "Drag clips to reorder them. Between two clips, choose Cut or Fade.",
+      "zoom": "Zoom",
+      "clear": "Clear all",
+      "video": "Video",
+      "music": "Music",
+      "lane": "Montage clips",
+      "emptyTitle": "Your timeline is empty",
+      "emptyHelp": "Drag clips here, or add them from the list.",
+      "addAll": "Add all clips",
+      "clip": "Clip {{n}}: {{title}}, {{duration}}, starts at {{start}}",
+      "missingTitle": "Clip not found",
+      "missingAria": "Clip {{n}} not found",
+      "loadingAria": "Clip {{n}} is loading"
+    },
+    "joint": {
+      "label": "Transition between clip {{from}} and clip {{to}}: {{state}}. Activate to switch.",
+      "cut": "Cut",
+      "fade": "Fade",
+      "cutLower": "cut",
+      "fadeLower": "fade"
+    },
+    "clipbar": {
+      "none": "No clip selected.",
+      "select": "Select a clip on the timeline to move or remove it.",
+      "position": "Clip {{n}} of {{total}}",
+      "back": "Move back",
+      "forward": "Move forward",
+      "remove": "Remove from timeline"
+    },
+    "music": {
+      "add": "Add music",
+      "change": "Change",
+      "remove": "Remove music",
+      "shorter": "The music is shorter than the montage: the rest will be silent.",
+      "pickTitle": "Choose music",
+      "pickHelp": "The server mixes it with the sound of the montage."
+    },
+    "say": {
+      "added": "Clip added: {{title}}",
+      "addedAt": "Clip added at position {{n}}.",
+      "duplicate": "This clip is already on the timeline. A clip can only appear once.",
+      "moved": "Clip moved to position {{n}}.",
+      "removed": "Clip removed from the timeline (it stays in the library).",
+      "cleared": "Timeline cleared.",
+      "transition": "Transition {{from}}-{{to}}: {{state}}.",
+      "musicAdded": "Music added: {{name}}.",
+      "musicRemoved": "Music removed.",
+      "started": "Render started."
+    },
+    "render": {
+      "title": "Render",
+      "profile": "Render quality",
+      "p720": "1280 × 720 · H.264 + AAC",
+      "p1080": "1920 × 1080 · H.264 + AAC",
+      "info": "Final length {{duration}} · file of about {{mb}} MB · render of about {{sec}} s. Runs on the CPU: the GPUs stay free.",
+      "infoMusic": "The chosen music is mixed with the clips' sound by the server.",
+      "infoEmpty": "Add at least one clip to start the render.",
+      "go": "Start the render",
+      "hintEmpty": "The timeline is empty.",
+      "hintMissing": "A clip cannot be found: remove it from the timeline.",
+      "hintLoading": "Loading clips…",
+      "hintRunning": "Render in progress.",
+      "hintMusic": "With music · {{name}}",
+      "hintNoMusic": "No music: the clips' sound is kept.",
+      "running": "Rendering · {{profile}}",
+      "queued": "Render waiting · {{profile}}",
+      "progress": "Render progress",
+      "stage": {
+        "cut": "Cutting and transitions",
+        "encode": "H.264 encoding",
+        "mix": "Mixing sound and finishing"
+      },
+      "eta": "{{eta}} left",
+      "cancel": "Cancel",
+      "done": "Render finished",
+      "doneText": "The montage is in the library.",
+      "see": "See in the library",
+      "failed": "The render failed",
+      "failedUnknown": "The server gave no reason.",
+      "cancelled": "Render cancelled",
+      "cancelledText": "No file was produced. Your timeline is untouched.",
+      "dismiss": "Close",
+      "startFailed": "The render could not start."
+    }
+  },
+  "image": {
+    "spaces": {
+      "create": {
+        "title": "Create",
+        "lead": "Describe an image, pick a preset, go. The fine settings stay folded away."
+      },
+      "library": {
+        "title": "Library",
+        "lead": "Every image made or imported. Click a thumbnail to see its settings and make it again."
+      }
+    },
+    "activity": {
+      "running": "Generating · {{pct}}%",
+      "queued": "Queued"
+    },
+    "optional": "optional",
+    "steps_one": "{{count}} step",
+    "steps_other": "{{count}} steps",
+    "switchTo": "Switch to {{name}}",
+    "licence": {
+      "title": "Qwen-Image: non-commercial use only",
+      "text": "The model is released under the Qwen Research License: the images it makes cannot be used commercially. Your agreement is asked once, before the first generation."
+    },
+    "model": {
+      "title": "Choose a model",
+      "sub": "You can change it at any time, your text is kept.",
+      "none": "No image model is available yet.",
+      "loadFailed": "The list of models could not be read.",
+      "refs": "References",
+      "loras": "LoRA",
+      "licence": "Licence to accept"
+    },
+    "models": {
+      "generic": {
+        "description": "Image model imported on this server."
+      },
+      "qwen_image_2_1": {
+        "name": "Qwen-Image 2.1",
+        "description": "Detailed images, readable text inside the image, editing from references, and LoRA.",
+        "badge": "Quality"
+      }
+    },
+    "preset": {
+      "title": "Preset",
+      "sub": "A starting point: size and steps are set in one click.",
+      "custom": "Custom settings",
+      "draft": {
+        "name": "Draft"
+      },
+      "std": {
+        "name": "Standard"
+      },
+      "hq": {
+        "name": "Quality"
+      }
+    },
+    "prompt": {
+      "title": "Describe the image",
+      "label": "Image description",
+      "placeholder": "E.g. portrait of an old fisherman in morning light, 85 mm lens, fine grain.",
+      "hint": "Write in English for better results. 1 to 3 sentences are enough.",
+      "required": "Describe the image to start the generation."
+    },
+    "refs": {
+      "title": "References",
+      "sub": "Drop an image, or pick one from the library. Each role guides the model differently.",
+      "locked": "References are not available with {{model}}.",
+      "strength": "Fidelity to the source",
+      "strengthHint": "The higher the value, the further the result moves away from the image to edit.",
+      "roles": {
+        "edit": {
+          "title": "To edit",
+          "description": "Starting image the model transforms"
+        },
+        "subject": {
+          "title": "Subject",
+          "description": "Person or object to keep"
+        },
+        "style": {
+          "title": "Style",
+          "description": "Image that sets mood and colours"
+        }
+      }
+    },
+    "lora": {
+      "title": "Character and style",
+      "none": "No LoRA: the image comes from the text and the references only.",
+      "empty": "No LoRA is registered for this model.",
+      "locked": "LoRA are not available with {{model}}."
+    },
+    "format": {
+      "title": "Format and number of images",
+      "ratio": "Image format",
+      "count": "Number of images",
+      "countHint": "From 1 to {{max}}. Each image starts from a different seed.",
+      "countValue_one": "{{count}} image",
+      "countValue_other": "{{count}} images"
+    },
+    "ratio": {
+      "r11": "Square",
+      "r43": "Landscape",
+      "r34": "Portrait",
+      "r169": "Wide",
+      "r916": "Vertical"
+    },
+    "adv": {
+      "title": "Advanced settings",
+      "summary": "{{w}}×{{h}} · {{steps}} steps · seed {{seed}}",
+      "width": "Width (px)",
+      "height": "Height (px)",
+      "steps": "Diffusion steps",
+      "guidance": "Guidance",
+      "sizeExact": "Exact file size: {{w}} × {{h}}.",
+      "sizeRounded": "The final file will be {{w}} × {{h}}: the model rounds up to a multiple of 16. This is normal.",
+      "negative": "Negative prompt",
+      "negativePlaceholder": "E.g. blur, text, deformed hands",
+      "negativeHint": "What the image must not contain.",
+      "seed": "Seed",
+      "dice": "Pick a random seed",
+      "seedLock": "Keep the same seed",
+      "seedLockHint": "To compare two tries: only the prompt changes."
+    },
+    "summary": {
+      "model": "Model",
+      "preset": "Preset",
+      "custom": "Custom",
+      "count": "Images",
+      "steps": "Diffusion steps",
+      "guidance": "Guidance",
+      "refs": "References",
+      "loras": "LoRA",
+      "none": "none"
+    },
+    "go": {
+      "cta_one": "Generate the image",
+      "cta_other": "Generate {{count}} images",
+      "running": "Generating…",
+      "hintBlocked": "Accept the licence to continue.",
+      "hintBusy": "A generation is already running."
+    },
+    "run": {
+      "queued": "Waiting for a free GPU",
+      "queuedTitle": "Other tasks are ahead of you",
+      "queuedHelp": "Your generation starts as soon as the GPUs are free. You can leave this page.",
+      "running": "Generating",
+      "done_one": "Your image is ready",
+      "done_other": "Your {{count}} images are ready",
+      "failed": "The generation failed",
+      "cancelledTitle": "Generation cancelled",
+      "failedPill": "Failed",
+      "safe": "Nothing was lost: your draft is intact.",
+      "retry": "Try again",
+      "startFailed": "The generation could not start.",
+      "sub": "{{model}} · task {{task}}",
+      "imageAlt": "Image {{n}} of {{total}}",
+      "steps": "Stages",
+      "stage": {
+        "encode": "Text encoding",
+        "denoise": "Diffusion",
+        "decode": "Decoding"
+      },
+      "progress": "Generation progress",
+      "step": "step {{n}} / {{total}}",
+      "imageOf": "image {{n}} of {{total}}",
+      "left": "Left",
+      "see": "See in the library",
+      "variant": "New variant",
+      "cancelledToast": "Generation cancelled: the GPU is free again.",
+      "doneLive_one": "Generation finished: one image.",
+      "doneLive_other": "Generation finished: {{count}} images.",
+      "failedLive": "The generation did not complete."
+    },
+    "library": {
+      "filters": {
+        "all": "All",
+        "generated": "Generated",
+        "imports": "Imports",
+        "failed": "Failures"
+      },
+      "importPill": "Import",
+      "imported": "“{{name}}” imported.",
+      "deleted": "Image deleted.",
+      "emptyTitle": "Your library is empty",
+      "emptyHelp": "The images you generate or import show up here, with their exact settings to make them again in one click.",
+      "emptyCreate": "Create a first image",
+      "noResult": "No result",
+      "noResultHelp": "No image matches this search with this filter.",
+      "reset": "Clear the search and the filter",
+      "cardFailed": "{{title}} (failed)"
+    },
+    "panel": {
+      "titleImage": "Image details",
+      "titleImport": "Imported file",
+      "titleFailed": "Failed generation",
+      "negative": "Avoid",
+      "reuse": "Reuse",
+      "vary": "Vary",
+      "openSettings": "Open the settings",
+      "inVideo": "Use in a video",
+      "asStyle": "As style",
+      "asCharacter": "As character",
+      "download": "Download",
+      "model": "Model",
+      "size": "Size",
+      "sizeAsked": "Size requested",
+      "steps": "Steps",
+      "guidance": "Guidance",
+      "seed": "Seed of this image",
+      "position": "Image",
+      "created": "Created",
+      "name": "File",
+      "weight": "Size on disk",
+      "loras": "LoRA",
+      "refs": "References",
+      "json": "Exact parameters (JSON)",
+      "usedTitle": "This image is used in a video",
+      "usedText": "Remove it from the video references before deleting it.",
+      "deleteFailed": "The deletion failed."
+    }
+  },
+  "video": {
+    "spaces": {
+      "create": {
+        "title": "Create",
+        "lead": "Describe a scene, pick a preset, go. Fine settings stay folded."
+      },
+      "library": {
+        "title": "Library",
+        "lead": "Everything you made or imported. Hover a thumbnail to browse it, click for details."
+      },
+      "montage": {
+        "title": "Montage",
+        "lead": "Assemble your shots, choose transitions and music, then start the render."
+      }
+    },
+    "activity": {
+      "running": "Generating · {{pct}} %",
+      "queued": "Queued",
+      "rendering": "Rendering · {{pct}} %"
+    },
+    "optional": "optional",
+    "switchTo": "Switch to {{name}}",
+    "steps_one": "{{count}} step",
+    "steps_other": "{{count}} steps",
+    "frames_one": "{{count}} frame",
+    "frames_other": "{{count}} frames",
+    "models": {
+      "generic": {
+        "description": "Video generation model."
+      },
+      "minimax_h3": {
+        "name": "MiniMax H3",
+        "description": "Video with native sound, visual references and characters through LoRA.",
+        "badge": "Quality"
+      },
+      "ltx_2_5": {
+        "name": "LTX-2.5",
+        "description": "Text to video, sound generated with the picture. Ideal to explore fast.",
+        "badge": "Fast"
+      }
+    },
+    "model": {
+      "title": "Choose a model",
+      "sub": "You can change it at any time, your text is kept.",
+      "gpus_one": "{{count}} GPU",
+      "gpus_other": "{{count}} GPUs",
+      "refsLoras": "References + LoRA",
+      "licence": "Licence to accept",
+      "loadFailed": "Could not list the video models.",
+      "none": "No video model is available. Check that the module is enabled.",
+      "limitsTitle": "{{model}}: references and LoRA unavailable",
+      "limits": "The model makes its own sound. To guide it with images or a character, choose a model that accepts them."
+    },
+    "preset": {
+      "title": "Preset",
+      "sub": "A starting point: size, length and steps are set in one click.",
+      "custom": "Custom settings",
+      "turbo": "Turbo",
+      "noTurbo": "no Turbo",
+      "draft": {
+        "name": "Quick draft"
+      },
+      "std": {
+        "name": "Standard"
+      },
+      "hq": {
+        "name": "Quality"
+      }
+    },
+    "prompt": {
+      "title": "Describe the scene",
+      "mode": "Writing mode",
+      "free": "Free description",
+      "guidedMode": "Guided scene",
+      "guidedHint": "The guided scene composes the prompt for you.",
+      "label": "Scene description",
+      "placeholder": "E.g. static shot from the back seat of a car, neon rain streaks across the windshield.",
+      "hint": "Write in English for better results. 1 to 3 sentences are enough.",
+      "required": "Describe the scene to start the generation."
+    },
+    "guide": {
+      "style": "Picture style",
+      "stylePlaceholder": "photorealistic live-action night footage",
+      "framing": "Framing and camera",
+      "framingPlaceholder": "Static camera on the back seat, the whole windshield in frame",
+      "summary": "What happens",
+      "summaryPlaceholder": "Neon rain streaks across the windshield while the city glides by",
+      "provides": "What the structure video brings",
+      "providesPlaceholder": "the static camera and its framing",
+      "keeps": "What the model must follow",
+      "keepsPlaceholder": "the camera, the framing and the layout",
+      "styleImage": "What the style image shows",
+      "styleImagePlaceholder": "a moody neon still",
+      "characterName": "Character name",
+      "characterDescription": "Character description",
+      "characterDescriptionPlaceholder": "a small white spirit",
+      "characterAnatomy": "Anatomy",
+      "characterAnatomyPlaceholder": "round body, two short arms, no legs",
+      "characterAction": "Character action",
+      "characterActionPlaceholder": "It sits on the dashboard and slowly turns toward the camera.",
+      "constraints": "To avoid (separated by semicolons)",
+      "constraintsPlaceholder": "no fog; no text overlay",
+      "fixedCamera": "Fixed camera",
+      "preview": "Composed prompt preview",
+      "previewLabel": "Composed prompt",
+      "previewEmpty": "Fill in the fields: the prompt is composed here.",
+      "tags": "Tags added automatically",
+      "missing": "To complete before the prompt can be composed: {{fields}}.",
+      "use": "Use this prompt",
+      "useHint": "Tags follow your references: nothing to type by hand.",
+      "inserted": "Composed prompt inserted. You can still edit it.",
+      "fields": {
+        "framing": "framing",
+        "style": "style",
+        "summary": "what happens",
+        "provides": "what the structure brings",
+        "keeps": "what the model must follow",
+        "description": "description",
+        "name": "character name",
+        "anatomy": "anatomy",
+        "action": "action"
+      },
+      "errors": {
+        "structure_not_video": "The structure reference must be a video.",
+        "multiple_structures": "Only one structure reference is possible.",
+        "duplicate_character": "Two characters have the same name.",
+        "other": "The prompt cannot be composed with these settings."
+      }
+    },
+    "refs": {
+      "title": "References",
+      "sub": "Drop an image or a video, or pick one from the library. Each role guides the model differently.",
+      "locked": "References are not available with {{model}}.",
+      "lockedParent": "A continuation reuses the previous shot: references do not apply.",
+      "structure": {
+        "title": "Structure",
+        "description": "Video or rough cut that guides framing and motion"
+      },
+      "character": {
+        "title": "Character",
+        "description": "Image of the subject to keep"
+      },
+      "style": {
+        "title": "Style",
+        "description": "Image that sets mood and colours"
+      }
+    },
+    "lora": {
+      "title": "Character and speed-up",
+      "turbo": "Turbo mode",
+      "turboHint": "Speed-up LoRA: 6 steps instead of 20 to 30, about 4 times faster.",
+      "none": "No LoRA: the character comes only from the text and the references.",
+      "empty": "No LoRA is installed for this model.",
+      "locked": "Characters (LoRA) and Turbo mode: unavailable with {{model}}."
+    },
+    "format": {
+      "title": "Format and length",
+      "ratio": "Picture format",
+      "landscape": "Landscape",
+      "portrait": "Vertical",
+      "square": "Square",
+      "duration": "Length",
+      "durationHint": "About 10 s per shot gives the best results (15 s at most).",
+      "durationLong": "Beyond 10 s quality drops: chain two shots with “Continue” instead."
+    },
+    "adv": {
+      "title": "Advanced settings",
+      "summary": "{{w}}×{{h}} · {{steps}} steps · seed {{seed}}",
+      "width": "Width (px)",
+      "height": "Height (px)",
+      "steps": "Diffusion steps",
+      "sizeRounded": "The final file will be {{w}} × {{h}}: the model rounds to a multiple of 32. This is normal.",
+      "sizeExact": "Exact file size: {{w}} × {{h}}.",
+      "seed": "Seed",
+      "dice": "Pick a random seed",
+      "seedLock": "Keep the same seed",
+      "seedLockHint": "To compare two tries: only the prompt changes.",
+      "audio": "Soundtrack",
+      "audioNativeOption": "Model’s native sound",
+      "audioMusicOption": "Imposed music",
+      "audioNative": "{{model}} makes its own sound with the video.",
+      "audioNativeH3": "The model generates the sound with the picture.",
+      "audioMusic": "The chosen music replaces the native sound.",
+      "pickMusic": "Choose a music"
+    },
+    "continue": {
+      "title": "Continuation of “{{title}}”",
+      "text": "The last frames and the sound of the previous shot are reused: the join has no cut. Model and size are locked to the shot’s.",
+      "new": "New sequence instead",
+      "cleared": "New sequence: model and size can be changed again.",
+      "toast": "Continuation: describe what happens next."
+    },
+    "summary": {
+      "model": "Model",
+      "preset": "Preset",
+      "custom": "Custom",
+      "duration": "Actual length",
+      "steps": "Diffusion steps",
+      "refs": "References",
+      "loras": "LoRA",
+      "lorasActive_one": "{{count}} active",
+      "lorasActive_other": "{{count}} active",
+      "none": "none",
+      "gpus": "GPUs needed"
+    },
+    "go": {
+      "cta": "Generate the video",
+      "continue": "Generate the continuation",
+      "running": "Generating…",
+      "hintBlocked": "Accept the licence and install the model to continue.",
+      "hintBusy": "A generation is already running."
+    },
+    "run": {
+      "queued": "Waiting for a free GPU",
+      "queuedTitle": "Your generation is queued",
+      "queuedHelp": "It starts as soon as the GPUs are free. You can leave this page.",
+      "running": "Generating",
+      "done": "Your video is ready",
+      "doneLive": "Generation finished.",
+      "failed": "The generation failed",
+      "failedLive": "The generation failed.",
+      "failedPill": "Failed",
+      "cancelledTitle": "Generation cancelled",
+      "cancelledToast": "Generation cancelled: the GPU is free again.",
+      "sub": "{{model}} · task {{task}}",
+      "steps": "Stages",
+      "stage": {
+        "encode": "Text encoding",
+        "denoise": "Diffusion",
+        "decode": "Decoding",
+        "mux": "Video + sound assembly"
+      },
+      "progress": "Generation progress",
+      "step": "step {{n}} / {{total}}",
+      "left": "Left",
+      "leave": "You can switch space: progress stays visible at the top of the page.",
+      "safe": "Nothing was lost: your draft is intact. Try a smaller size or the Quick draft.",
+      "retry": "Try again",
+      "draftPreset": "Switch to Quick draft",
+      "draftApplied": "Quick draft applied.",
+      "see": "See in the library",
+      "continue": "Continue this shot",
+      "variant": "New variant",
+      "variantToast": "New seed: start again to get a variant.",
+      "startFailed": "The generation could not start."
+    },
+    "library": {
+      "untitled": "Continuation of the previous shot",
+      "emptyTitle": "Your library is empty",
+      "emptyHelp": "Videos you generate or import show up here, with their exact settings to redo them in one click.",
+      "emptyCreate": "Create a first video",
+      "noResult": "No result",
+      "noResultHelp": "No media matches this search with this filter.",
+      "reset": "Clear the search and the filter",
+      "filters": {
+        "all": "All",
+        "video": "Videos",
+        "montage": "Montages",
+        "import": "Imports",
+        "failed": "Failures"
+      },
+      "importPill": "Import",
+      "montagePill": "Montage",
+      "running": "Running",
+      "cardFailed": "{{title}} (failed)",
+      "imported": "“{{name}}” imported.",
+      "deleted": "Media deleted."
+    },
+    "panel": {
+      "titleShot": "Shot details",
+      "titleFailed": "Failed generation",
+      "titleMontage": "Montage",
+      "titleImport": "Imported file",
+      "continuationOf": "Continuation of",
+      "running": "This shot is being generated. Follow it in the Create space.",
+      "failedAdvice": "Reduce the size or switch to the Quick draft.",
+      "reuse": "Reuse",
+      "openSettings": "Open the settings",
+      "reused": "Settings taken from this shot: change whatever you like.",
+      "continue": "Continue",
+      "reopen": "Reopen in the montage",
+      "asStructure": "Use as structure",
+      "asStyle": "Use as style",
+      "asCharacter": "As character",
+      "refAdded": "Added as “{{role}}” reference.",
+      "sheet": "Contact sheet",
+      "sheetTitle": "Sheet of 12 frames",
+      "sheetAlt": "Contact sheet of 12 numbered frames",
+      "sheetHint": "Check the set and the character before editing.",
+      "addToMontage": "Add to the montage",
+      "addedToMontage": "Added to the montage.",
+      "alreadyInMontage": "This shot is already in the montage.",
+      "download": "Download",
+      "model": "Model",
+      "size": "Size",
+      "sizeAsked": "Requested size",
+      "sizeAskedNote": "{{real}} (requested {{asked}})",
+      "duration": "Length",
+      "steps": "Steps",
+      "seed": "Seed",
+      "weight": "Size on disk",
+      "created": "Created",
+      "profile": "Profile",
+      "type": "Type",
+      "loras": "LoRA",
+      "refs": "References",
+      "json": "Exact parameters (JSON)",
+      "usedTitle": "This shot is used in a montage",
+      "usedText": "Remove it from the timeline (or delete the montage) before deleting it.",
+      "openMontage": "Open the montage",
+      "deleteFailed": "The deletion failed."
     }
   }
 }

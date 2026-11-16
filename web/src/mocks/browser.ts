@@ -1,5 +1,8 @@
 import { getResponse } from 'msw'
 import { setupWorker } from 'msw/browser'
+import { seedImageDemo } from '../modules/image/mocks'
+import { seedMediaDemo } from '../modules/media/mocks'
+import { seedVideoDemo } from '../modules/video/mocks'
 import { createSseHandlers, handlers } from './handlers'
 
 /**
@@ -8,6 +11,10 @@ import { createSseHandlers, handlers } from './handlers'
  * fall back to answering fetch() in the page; streams are not mocked then.
  */
 export async function startMocks(): Promise<void> {
+  // Dev-only demo content (tests start from empty libraries).
+  seedMediaDemo()
+  seedVideoDemo()
+  seedImageDemo()
   try {
     await setupWorker(...handlers, ...createSseHandlers()).start({ onUnhandledFrame: 'bypass' })
   } catch {

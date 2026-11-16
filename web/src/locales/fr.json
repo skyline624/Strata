@@ -56,6 +56,8 @@
     "modules": "Modules",
     "llm": "LLM",
     "audio": "Audio",
+    "video": "Vidéo",
+    "image": "Image",
     "system": "Système",
     "admin": "Administration"
   },
@@ -79,7 +81,8 @@
       "desc": "Synthèse vocale, transcription et voix.",
       "test": "Synthétise une courte phrase et vérifie qu’un son est produit."
     },
-    "studio": { "name": "Studio", "desc": "Création d’images et de vidéos.", "test": "" },
+    "video": { "name": "Vidéo", "desc": "Générer des vidéos avec son, assembler des plans et monter.", "test": "Génère une très courte vidéo de test." },
+    "image": { "name": "Image", "desc": "Générer des images, avec références et LoRA.", "test": "Génère une image de test." },
     "search": { "name": "Recherche", "desc": "Recherche et synthèse sur des sources.", "test": "" },
     "engine": "Moteur",
     "gpus": "Cartes",
@@ -625,6 +628,729 @@
       "failed": "La voix n’a pas pu être générée. Le module audio est-il activé, avec son modèle prêt ?",
       "result": "Voix générée",
       "download": "Télécharger (WAV)"
+    }
+  },
+  "studio": {
+    "spaces": "Espaces de {{name}}",
+    "kindOne": {
+      "video": "une vidéo",
+      "image": "une image",
+      "audio": "un fichier audio"
+    },
+    "kindShort": {
+      "video": "Vidéo",
+      "image": "Image",
+      "audio": "Audio"
+    },
+    "picker": {
+      "empty": "Aucun média compatible",
+      "emptyHelp": "Importez {{kind}} depuis votre ordinateur.",
+      "import": "Importer depuis l’ordinateur",
+      "file": "Choisir un fichier",
+      "uploadFailed": "L’envoi du fichier a échoué."
+    },
+    "slot": {
+      "badFormat": "Format non pris en charge : {{kind}} est attendu pour ce rôle.",
+      "remove": "Retirer la référence {{role}}",
+      "change": "Changer",
+      "add": "Ajouter",
+      "addAria": "Ajouter une référence {{role}}",
+      "dropHint": "ou déposez un fichier ici",
+      "pickTitle": "Choisir une référence : {{role}}"
+    },
+    "lora": {
+      "label": "LoRA",
+      "click": "cliquez pour activer",
+      "step": "étape {{step}}",
+      "recommended": "Force conseillée {{value}}",
+      "strength": "Force de {{name}}",
+      "remove": "Retirer {{name}}"
+    },
+    "gate": {
+      "weightsTitle": "Modèle non téléchargé",
+      "weights": "Les poids de ce modèle ne sont pas encore sur le serveur.",
+      "weightsLink": "Ouvrir la gestion des modèles",
+      "accept": "J’accepte la licence {{license}}",
+      "acceptHint": "Demandé une seule fois par compte. Les poids ne sont jamais fournis avec le serveur.",
+      "read": "Lire la licence"
+    },
+    "gpu": {
+      "ahead_one": "{{count}} tâche devant vous",
+      "ahead_other": "{{count}} tâches devant vous",
+      "aheadHelp": "Les GPU sont occupés. Votre génération démarrera ensuite, sans rien perdre.",
+      "need": "{{count}} × {{vram}} par carte.",
+      "free": "GPU disponibles",
+      "startNow": "Démarrage immédiat."
+    },
+    "summary": {
+      "title": "Récapitulatif",
+      "estimate": "Temps estimé",
+      "readyAt": "Prête vers {{time}}",
+      "saved": "Brouillon enregistré à {{time}}",
+      "go": "Générer"
+    },
+    "library": {
+      "search": "Rechercher dans la bibliothèque",
+      "searchPlaceholder": "Rechercher un prompt, un fichier…",
+      "filter": "Filtrer par type",
+      "import": "Importer",
+      "importFile": "Importer un fichier",
+      "detail": "Détail du média",
+      "closePanel": "Fermer le panneau",
+      "understood": "Compris",
+      "confirmTitle": "Supprimer définitivement ?",
+      "confirmText": "Le fichier et ses réglages disparaissent. Cette action est irréversible."
+    }
+  },
+  "montage": {
+    "nameLabel": "Nom du montage",
+    "untitled": "Montage sans nom",
+    "summary": {
+      "none": "Aucun plan",
+      "text_one": "{{count}} plan · {{fades}} fondu (−{{saved}})",
+      "text_other": "{{count}} plans · {{fades}} fondus (−{{saved}})"
+    },
+    "monitor": {
+      "label": "Aperçu du montage",
+      "play": "Lire l’aperçu",
+      "pause": "Mettre en pause",
+      "position": "Position dans le montage",
+      "empty": "Ajoutez un plan pour voir l’aperçu.",
+      "missing": "Plan introuvable.",
+      "tc": "Plan {{n}} · {{title}}",
+      "unavailable": "Cette vidéo ne peut pas être lue ici : seule son image est affichée.",
+      "fadeHint": "L’aperçu montre les plans un par un : les fondus ne sont visibles que dans le rendu."
+    },
+    "bin": {
+      "title": "Plans disponibles",
+      "hint": "Glissez un plan sur la frise, ou utilisez le bouton Ajouter.",
+      "add": "Ajouter",
+      "addAria": "Ajouter « {{title}} » au montage",
+      "used": "dans le montage",
+      "import": "Import",
+      "empty": "Aucun plan à assembler",
+      "emptyHelp": "Générez ou importez une vidéo pour commencer.",
+      "create": "Créer une vidéo",
+      "loading": "Chargement des plans"
+    },
+    "timeline": {
+      "title": "Frise",
+      "hint": "Glissez les plans pour les réordonner. Entre deux plans, choisissez Coupe ou Fondu.",
+      "zoom": "Zoom",
+      "clear": "Tout vider",
+      "video": "Vidéo",
+      "music": "Musique",
+      "lane": "Plans du montage",
+      "emptyTitle": "Votre frise est vide",
+      "emptyHelp": "Glissez des plans ici, ou ajoutez-les depuis la liste.",
+      "addAll": "Ajouter tous les plans",
+      "clip": "Plan {{n}} : {{title}}, {{duration}}, début {{start}}",
+      "missingTitle": "Plan introuvable",
+      "missingAria": "Plan {{n}} introuvable",
+      "loadingAria": "Plan {{n}} en cours de chargement"
+    },
+    "joint": {
+      "label": "Transition entre le plan {{from}} et le plan {{to}} : {{state}}. Activer pour basculer.",
+      "cut": "Coupe",
+      "fade": "Fondu",
+      "cutLower": "coupe",
+      "fadeLower": "fondu"
+    },
+    "clipbar": {
+      "none": "Aucun plan sélectionné.",
+      "select": "Sélectionnez un plan de la frise pour le déplacer ou le retirer.",
+      "position": "Plan {{n}} sur {{total}}",
+      "back": "Reculer",
+      "forward": "Avancer",
+      "remove": "Retirer de la frise"
+    },
+    "music": {
+      "add": "Ajouter une musique",
+      "change": "Changer",
+      "remove": "Retirer la musique",
+      "shorter": "La musique est plus courte que le montage : le reste sera silencieux.",
+      "pickTitle": "Choisir une musique",
+      "pickHelp": "Elle sera mélangée au son du montage par le serveur."
+    },
+    "say": {
+      "added": "Plan ajouté : {{title}}",
+      "addedAt": "Plan ajouté en position {{n}}.",
+      "duplicate": "Ce plan est déjà dans la frise. Un même plan ne peut y figurer qu’une fois.",
+      "moved": "Plan déplacé en position {{n}}.",
+      "removed": "Plan retiré de la frise (il reste dans la bibliothèque).",
+      "cleared": "Frise vidée.",
+      "transition": "Transition {{from}}-{{to}} : {{state}}.",
+      "musicAdded": "Musique ajoutée : {{name}}.",
+      "musicRemoved": "Musique retirée.",
+      "started": "Rendu lancé."
+    },
+    "render": {
+      "title": "Rendu",
+      "profile": "Qualité du rendu",
+      "p720": "1280 × 720 · H.264 + AAC",
+      "p1080": "1920 × 1080 · H.264 + AAC",
+      "info": "Durée finale {{duration}} · fichier d’environ {{mb}} Mo · rendu d’environ {{sec}} s. Calcul sur le CPU : les GPU restent libres.",
+      "infoMusic": "La musique choisie est mélangée au son des plans par le serveur.",
+      "infoEmpty": "Ajoutez au moins un plan pour lancer le rendu.",
+      "go": "Lancer le rendu",
+      "hintEmpty": "La frise est vide.",
+      "hintMissing": "Un plan est introuvable : retirez-le de la frise.",
+      "hintLoading": "Chargement des plans…",
+      "hintRunning": "Rendu en cours.",
+      "hintMusic": "Avec musique · {{name}}",
+      "hintNoMusic": "Sans musique : le son des plans est conservé.",
+      "running": "Rendu en cours · {{profile}}",
+      "queued": "Rendu en attente · {{profile}}",
+      "progress": "Progression du rendu",
+      "stage": {
+        "cut": "Découpe et transitions",
+        "encode": "Encodage H.264",
+        "mix": "Mixage du son et finalisation"
+      },
+      "eta": "Reste {{eta}}",
+      "cancel": "Annuler",
+      "done": "Rendu terminé",
+      "doneText": "Le montage est dans la bibliothèque.",
+      "see": "Voir dans la bibliothèque",
+      "failed": "Le rendu a échoué",
+      "failedUnknown": "Le serveur n’a pas donné de raison.",
+      "cancelled": "Rendu annulé",
+      "cancelledText": "Aucun fichier n’a été produit. La frise est intacte.",
+      "dismiss": "Fermer",
+      "startFailed": "Le rendu n’a pas pu démarrer."
+    }
+  },
+  "image": {
+    "spaces": {
+      "create": {
+        "title": "Créer",
+        "lead": "Décrivez une image, choisissez un préréglage, lancez. Les réglages fins restent repliés."
+      },
+      "library": {
+        "title": "Bibliothèque",
+        "lead": "Toutes les images produites ou importées. Cliquez sur une vignette pour voir ses réglages et la refaire."
+      }
+    },
+    "activity": {
+      "running": "Génération · {{pct}} %",
+      "queued": "En file d’attente"
+    },
+    "optional": "facultatif",
+    "steps_one": "{{count}} pas",
+    "steps_other": "{{count}} pas",
+    "switchTo": "Passer à {{name}}",
+    "licence": {
+      "title": "Qwen-Image : usage non commercial uniquement",
+      "text": "Le modèle est distribué sous la Qwen Research License : les images produites ne peuvent pas servir à un usage commercial. Votre accord est demandé une seule fois, avant la première génération."
+    },
+    "model": {
+      "title": "Choisissez un modèle",
+      "sub": "Vous pourrez en changer à tout moment, votre texte est conservé.",
+      "none": "Aucun modèle d’image n’est disponible pour l’instant.",
+      "loadFailed": "La liste des modèles n’a pas pu être lue.",
+      "refs": "Références",
+      "loras": "LoRA",
+      "licence": "Licence à accepter"
+    },
+    "models": {
+      "generic": {
+        "description": "Modèle d’image importé sur ce serveur."
+      },
+      "qwen_image_2_1": {
+        "name": "Qwen-Image 2.1",
+        "description": "Images détaillées, texte lisible dans l’image, retouche à partir de références et LoRA.",
+        "badge": "Qualité"
+      }
+    },
+    "preset": {
+      "title": "Préréglage",
+      "sub": "Un point de départ : taille et pas se règlent d’un clic.",
+      "custom": "Réglages personnalisés",
+      "draft": {
+        "name": "Brouillon"
+      },
+      "std": {
+        "name": "Standard"
+      },
+      "hq": {
+        "name": "Qualité"
+      }
+    },
+    "prompt": {
+      "title": "Décrivez l’image",
+      "label": "Description de l’image",
+      "placeholder": "Ex. : portrait d’un vieux pêcheur à la lumière du matin, objectif 85 mm, grain fin.",
+      "hint": "Écrivez en anglais pour de meilleurs résultats. 1 à 3 phrases suffisent.",
+      "required": "Décrivez l’image pour lancer la génération."
+    },
+    "refs": {
+      "title": "Références",
+      "sub": "Déposez une image, ou choisissez dans la bibliothèque. Chaque rôle guide le modèle différemment.",
+      "locked": "Les références ne sont pas disponibles avec {{model}}.",
+      "strength": "Fidélité à la source",
+      "strengthHint": "Plus la valeur est haute, plus l’image s’éloigne de l’image à retoucher.",
+      "roles": {
+        "edit": {
+          "title": "À retoucher",
+          "description": "Image de départ que le modèle transforme"
+        },
+        "subject": {
+          "title": "Sujet",
+          "description": "Personne ou objet à garder"
+        },
+        "style": {
+          "title": "Style",
+          "description": "Image qui donne ambiance et couleurs"
+        }
+      }
+    },
+    "lora": {
+      "title": "Personnage et style",
+      "none": "Aucun LoRA : l’image vient uniquement du texte et des références.",
+      "empty": "Aucun LoRA n’est enregistré pour ce modèle.",
+      "locked": "Les LoRA ne sont pas disponibles avec {{model}}."
+    },
+    "format": {
+      "title": "Format et nombre d’images",
+      "ratio": "Format de l’image",
+      "count": "Nombre d’images",
+      "countHint": "De 1 à {{max}}. Chaque image part d’une graine différente.",
+      "countValue_one": "{{count}} image",
+      "countValue_other": "{{count}} images"
+    },
+    "ratio": {
+      "r11": "Carré",
+      "r43": "Paysage",
+      "r34": "Portrait",
+      "r169": "Large",
+      "r916": "Vertical"
+    },
+    "adv": {
+      "title": "Réglages avancés",
+      "summary": "{{w}}×{{h}} · {{steps}} pas · graine {{seed}}",
+      "width": "Largeur (px)",
+      "height": "Hauteur (px)",
+      "steps": "Pas de diffusion",
+      "guidance": "Guidage",
+      "sizeExact": "Taille exacte du fichier : {{w}} × {{h}}.",
+      "sizeRounded": "Le fichier final fera {{w}} × {{h}} : le modèle arrondit au multiple de 16. C’est normal.",
+      "negative": "Prompt négatif",
+      "negativePlaceholder": "Ex. : flou, texte, mains déformées",
+      "negativeHint": "Ce que l’image ne doit pas contenir.",
+      "seed": "Graine",
+      "dice": "Tirer une graine au hasard",
+      "seedLock": "Garder la même graine",
+      "seedLockHint": "Pour comparer deux essais : seul le prompt change."
+    },
+    "summary": {
+      "model": "Modèle",
+      "preset": "Préréglage",
+      "custom": "Personnalisé",
+      "count": "Images",
+      "steps": "Pas de diffusion",
+      "guidance": "Guidage",
+      "refs": "Références",
+      "loras": "LoRA",
+      "none": "aucune"
+    },
+    "go": {
+      "cta_one": "Générer l’image",
+      "cta_other": "Générer {{count}} images",
+      "running": "Génération en cours…",
+      "hintBlocked": "Acceptez la licence pour continuer.",
+      "hintBusy": "Une génération est déjà en cours."
+    },
+    "run": {
+      "queued": "En attente d’un GPU libre",
+      "queuedTitle": "Des tâches passent avant vous",
+      "queuedHelp": "Votre génération démarre dès que les GPU sont libres. Vous pouvez quitter cette page.",
+      "running": "Génération en cours",
+      "done_one": "Votre image est prête",
+      "done_other": "Vos {{count}} images sont prêtes",
+      "failed": "La génération a échoué",
+      "cancelledTitle": "Génération annulée",
+      "failedPill": "Échec",
+      "safe": "Rien n’a été perdu : votre brouillon est intact.",
+      "retry": "Réessayer",
+      "startFailed": "La génération n’a pas pu démarrer.",
+      "sub": "{{model}} · tâche {{task}}",
+      "imageAlt": "Image {{n}} sur {{total}}",
+      "steps": "Étapes",
+      "stage": {
+        "encode": "Encodage du texte",
+        "denoise": "Diffusion",
+        "decode": "Décodage"
+      },
+      "progress": "Progression de la génération",
+      "step": "pas {{n}} / {{total}}",
+      "imageOf": "image {{n}} sur {{total}}",
+      "left": "Reste",
+      "see": "Voir dans la bibliothèque",
+      "variant": "Nouvelle variante",
+      "cancelledToast": "Génération annulée : le GPU est libéré.",
+      "doneLive_one": "Génération terminée : une image.",
+      "doneLive_other": "Génération terminée : {{count}} images.",
+      "failedLive": "La génération n’a pas abouti."
+    },
+    "library": {
+      "filters": {
+        "all": "Tout",
+        "generated": "Générées",
+        "imports": "Imports",
+        "failed": "Échecs"
+      },
+      "importPill": "Import",
+      "imported": "« {{name}} » importé.",
+      "deleted": "Image supprimée.",
+      "emptyTitle": "Votre bibliothèque est vide",
+      "emptyHelp": "Les images que vous générez ou importez apparaissent ici, avec leurs réglages exacts pour les refaire en un clic.",
+      "emptyCreate": "Créer une première image",
+      "noResult": "Aucun résultat",
+      "noResultHelp": "Aucune image ne correspond à cette recherche avec ce filtre.",
+      "reset": "Effacer la recherche et le filtre",
+      "cardFailed": "{{title}} (échec)"
+    },
+    "panel": {
+      "titleImage": "Détail de l’image",
+      "titleImport": "Fichier importé",
+      "titleFailed": "Génération en échec",
+      "negative": "À éviter",
+      "reuse": "Réutiliser",
+      "vary": "Varier",
+      "openSettings": "Ouvrir les réglages",
+      "inVideo": "Utiliser dans une vidéo",
+      "asStyle": "Comme style",
+      "asCharacter": "Comme personnage",
+      "download": "Télécharger",
+      "model": "Modèle",
+      "size": "Taille",
+      "sizeAsked": "Taille demandée",
+      "steps": "Pas",
+      "guidance": "Guidage",
+      "seed": "Graine de cette image",
+      "position": "Image",
+      "created": "Créé",
+      "name": "Fichier",
+      "weight": "Poids",
+      "loras": "LoRA",
+      "refs": "Références",
+      "json": "Paramètres exacts (JSON)",
+      "usedTitle": "Cette image est utilisée dans une vidéo",
+      "usedText": "Retirez-la des références de la vidéo avant de la supprimer.",
+      "deleteFailed": "La suppression a échoué."
+    }
+  },
+  "video": {
+    "spaces": {
+      "create": {
+        "title": "Créer",
+        "lead": "Décrivez une scène, choisissez un préréglage, lancez. Les réglages fins restent repliés."
+      },
+      "library": {
+        "title": "Bibliothèque",
+        "lead": "Tout ce que vous avez produit ou importé. Survolez une vignette pour la parcourir, cliquez pour les détails."
+      },
+      "montage": {
+        "title": "Montage",
+        "lead": "Assemblez vos plans, choisissez les transitions et la musique, puis lancez le rendu."
+      }
+    },
+    "activity": {
+      "running": "Génération · {{pct}} %",
+      "queued": "En file d’attente",
+      "rendering": "Rendu · {{pct}} %"
+    },
+    "optional": "facultatif",
+    "switchTo": "Passer à {{name}}",
+    "steps_one": "{{count}} pas",
+    "steps_other": "{{count}} pas",
+    "frames_one": "{{count}} image",
+    "frames_other": "{{count}} images",
+    "models": {
+      "generic": {
+        "description": "Modèle de génération vidéo."
+      },
+      "minimax_h3": {
+        "name": "MiniMax H3",
+        "description": "Vidéo avec son natif, références visuelles et personnages par LoRA.",
+        "badge": "Qualité"
+      },
+      "ltx_2_5": {
+        "name": "LTX-2.5",
+        "description": "Texte vers vidéo, son généré avec l’image. Idéal pour explorer vite.",
+        "badge": "Rapide"
+      }
+    },
+    "model": {
+      "title": "Choisissez un modèle",
+      "sub": "Vous pourrez en changer à tout moment, votre texte est conservé.",
+      "gpus_one": "{{count}} GPU",
+      "gpus_other": "{{count}} GPU",
+      "refsLoras": "Références + LoRA",
+      "licence": "Licence à accepter",
+      "loadFailed": "Impossible de lister les modèles vidéo.",
+      "none": "Aucun modèle vidéo n’est disponible. Vérifiez que le module est activé.",
+      "limitsTitle": "{{model}} : références et LoRA indisponibles",
+      "limits": "Le modèle génère son propre son. Pour guider avec des images ou un personnage, choisissez un modèle qui les accepte."
+    },
+    "preset": {
+      "title": "Préréglage",
+      "sub": "Un point de départ : taille, durée et pas se règlent d’un clic.",
+      "custom": "Réglages personnalisés",
+      "turbo": "Turbo",
+      "noTurbo": "sans Turbo",
+      "draft": {
+        "name": "Brouillon rapide"
+      },
+      "std": {
+        "name": "Standard"
+      },
+      "hq": {
+        "name": "Qualité"
+      }
+    },
+    "prompt": {
+      "title": "Décrivez la scène",
+      "mode": "Mode de rédaction",
+      "free": "Description libre",
+      "guidedMode": "Scène guidée",
+      "guidedHint": "La scène guidée compose le prompt pour vous.",
+      "label": "Description de la scène",
+      "placeholder": "Ex. : plan fixe depuis la banquette arrière d’une voiture, la pluie néon ruisselle sur le pare-brise.",
+      "hint": "Écrivez en anglais pour de meilleurs résultats. 1 à 3 phrases suffisent.",
+      "required": "Décrivez la scène pour lancer la génération."
+    },
+    "guide": {
+      "style": "Style de l’image",
+      "stylePlaceholder": "photorealistic live-action night footage",
+      "framing": "Cadrage et caméra",
+      "framingPlaceholder": "Ex. : Static camera on the back seat, the whole windshield in frame",
+      "summary": "Ce qui se passe",
+      "summaryPlaceholder": "Ex. : Neon rain streaks across the windshield while the city glides by",
+      "provides": "Ce que la vidéo de structure apporte",
+      "providesPlaceholder": "the static camera and its framing",
+      "keeps": "Ce que le modèle doit suivre",
+      "keepsPlaceholder": "the camera, the framing and the layout",
+      "styleImage": "Ce que montre l’image de style",
+      "styleImagePlaceholder": "a moody neon still",
+      "characterName": "Nom du personnage",
+      "characterDescription": "Description du personnage",
+      "characterDescriptionPlaceholder": "a small white spirit",
+      "characterAnatomy": "Anatomie",
+      "characterAnatomyPlaceholder": "round body, two short arms, no legs",
+      "characterAction": "Action du personnage",
+      "characterActionPlaceholder": "Ex. : It sits on the dashboard and slowly turns toward the camera.",
+      "constraints": "À éviter (séparés par des points-virgules)",
+      "constraintsPlaceholder": "no fog; no text overlay",
+      "fixedCamera": "Caméra fixe",
+      "preview": "Aperçu du prompt composé",
+      "previewLabel": "Prompt composé",
+      "previewEmpty": "Remplissez les champs : le prompt se compose ici.",
+      "tags": "Étiquettes ajoutées automatiquement",
+      "missing": "À compléter pour composer le prompt : {{fields}}.",
+      "use": "Utiliser ce prompt",
+      "useHint": "Les étiquettes suivent vos références : rien à saisir à la main.",
+      "inserted": "Prompt composé inséré. Vous pouvez le retoucher.",
+      "fields": {
+        "framing": "cadrage",
+        "style": "style",
+        "summary": "ce qui se passe",
+        "provides": "ce que la structure apporte",
+        "keeps": "ce que le modèle doit suivre",
+        "description": "description",
+        "name": "nom du personnage",
+        "anatomy": "anatomie",
+        "action": "action"
+      },
+      "errors": {
+        "structure_not_video": "La référence de structure doit être une vidéo.",
+        "multiple_structures": "Une seule référence de structure est possible.",
+        "duplicate_character": "Deux personnages portent le même nom.",
+        "other": "Le prompt ne peut pas être composé avec ces réglages."
+      }
+    },
+    "refs": {
+      "title": "Références",
+      "sub": "Déposez une image ou une vidéo, ou choisissez dans la bibliothèque. Chaque rôle guide le modèle différemment.",
+      "locked": "Les références ne sont pas disponibles avec {{model}}.",
+      "lockedParent": "Une suite reprend le plan précédent : les références ne s’appliquent pas.",
+      "structure": {
+        "title": "Structure",
+        "description": "Vidéo ou maquette qui guide cadrage et mouvement"
+      },
+      "character": {
+        "title": "Personnage",
+        "description": "Image du sujet à garder"
+      },
+      "style": {
+        "title": "Style",
+        "description": "Image qui donne ambiance et couleurs"
+      }
+    },
+    "lora": {
+      "title": "Personnage et accélération",
+      "turbo": "Mode Turbo",
+      "turboHint": "LoRA d’accélération : 6 pas au lieu de 20 à 30, environ 4 fois plus rapide.",
+      "none": "Aucun LoRA : le personnage vient uniquement du texte et des références.",
+      "empty": "Aucun LoRA n’est installé pour ce modèle.",
+      "locked": "Personnages (LoRA) et mode Turbo : indisponibles avec {{model}}."
+    },
+    "format": {
+      "title": "Format et durée",
+      "ratio": "Format de l’image",
+      "landscape": "Paysage",
+      "portrait": "Vertical",
+      "square": "Carré",
+      "duration": "Durée",
+      "durationHint": "Environ 10 s par plan donnent les meilleurs résultats (15 s au maximum).",
+      "durationLong": "Au-delà de 10 s, la qualité baisse : préférez enchaîner deux plans avec « Continuer »."
+    },
+    "adv": {
+      "title": "Réglages avancés",
+      "summary": "{{w}}×{{h}} · {{steps}} pas · graine {{seed}}",
+      "width": "Largeur (px)",
+      "height": "Hauteur (px)",
+      "steps": "Pas de diffusion",
+      "sizeRounded": "Le fichier final fera {{w}} × {{h}} : le modèle arrondit au multiple de 32. C’est normal.",
+      "sizeExact": "Taille exacte du fichier : {{w}} × {{h}}.",
+      "seed": "Graine",
+      "dice": "Tirer une graine au hasard",
+      "seedLock": "Garder la même graine",
+      "seedLockHint": "Pour comparer deux essais : seul le prompt change.",
+      "audio": "Bande sonore",
+      "audioNativeOption": "Son natif du modèle",
+      "audioMusicOption": "Musique imposée",
+      "audioNative": "{{model}} génère son propre son avec la vidéo.",
+      "audioNativeH3": "Le modèle génère le son avec l’image.",
+      "audioMusic": "La musique choisie remplace le son natif.",
+      "pickMusic": "Choisir une musique"
+    },
+    "continue": {
+      "title": "Suite de « {{title}} »",
+      "text": "Les dernières images et le son du plan précédent sont repris : le raccord est sans coupure. Modèle et taille sont verrouillés sur ceux du plan.",
+      "new": "Nouvelle séquence à la place",
+      "cleared": "Nouvelle séquence : modèle et taille sont de nouveau modifiables.",
+      "toast": "Continuation : décrivez la suite de la scène."
+    },
+    "summary": {
+      "model": "Modèle",
+      "preset": "Préréglage",
+      "custom": "Personnalisé",
+      "duration": "Durée réelle",
+      "steps": "Pas de diffusion",
+      "refs": "Références",
+      "loras": "LoRA",
+      "lorasActive_one": "{{count}} actif",
+      "lorasActive_other": "{{count}} actifs",
+      "none": "aucun",
+      "gpus": "GPU requis"
+    },
+    "go": {
+      "cta": "Générer la vidéo",
+      "continue": "Générer la suite",
+      "running": "Génération en cours…",
+      "hintBlocked": "Acceptez la licence et installez le modèle pour continuer.",
+      "hintBusy": "Une génération est déjà en cours."
+    },
+    "run": {
+      "queued": "En attente d’un GPU libre",
+      "queuedTitle": "Votre génération est en file d’attente",
+      "queuedHelp": "Elle démarre dès que les GPU sont libres. Vous pouvez quitter cette page.",
+      "running": "Génération en cours",
+      "done": "Votre vidéo est prête",
+      "doneLive": "Génération terminée.",
+      "failed": "La génération a échoué",
+      "failedLive": "La génération a échoué.",
+      "failedPill": "Échec",
+      "cancelledTitle": "Génération annulée",
+      "cancelledToast": "Génération annulée : le GPU est libéré.",
+      "sub": "{{model}} · tâche {{task}}",
+      "steps": "Étapes",
+      "stage": {
+        "encode": "Encodage du texte",
+        "denoise": "Diffusion",
+        "decode": "Décodage",
+        "mux": "Assemblage vidéo + son"
+      },
+      "progress": "Progression de la génération",
+      "step": "pas {{n}} / {{total}}",
+      "left": "Reste",
+      "leave": "Vous pouvez changer d’espace : la progression reste visible en haut de page.",
+      "safe": "Rien n’a été perdu : votre brouillon est intact. Essayez une taille plus petite ou le Brouillon rapide.",
+      "retry": "Réessayer",
+      "draftPreset": "Passer en Brouillon rapide",
+      "draftApplied": "Brouillon rapide appliqué.",
+      "see": "Voir dans la bibliothèque",
+      "continue": "Continuer ce plan",
+      "variant": "Nouvelle variante",
+      "variantToast": "Nouvelle graine : relancez pour obtenir une variante.",
+      "startFailed": "La génération n’a pas pu démarrer."
+    },
+    "library": {
+      "untitled": "Suite du plan précédent",
+      "emptyTitle": "Votre bibliothèque est vide",
+      "emptyHelp": "Les vidéos que vous générez ou importez apparaissent ici, avec leurs réglages exacts pour les refaire en un clic.",
+      "emptyCreate": "Créer une première vidéo",
+      "noResult": "Aucun résultat",
+      "noResultHelp": "Aucun média ne correspond à cette recherche avec ce filtre.",
+      "reset": "Effacer la recherche et le filtre",
+      "filters": {
+        "all": "Tout",
+        "video": "Vidéos",
+        "montage": "Montages",
+        "import": "Imports",
+        "failed": "Échecs"
+      },
+      "importPill": "Import",
+      "montagePill": "Montage",
+      "running": "En cours",
+      "cardFailed": "{{title}} (échec)",
+      "imported": "« {{name}} » importé.",
+      "deleted": "Média supprimé."
+    },
+    "panel": {
+      "titleShot": "Détail du plan",
+      "titleFailed": "Génération en échec",
+      "titleMontage": "Montage",
+      "titleImport": "Fichier importé",
+      "continuationOf": "Suite de",
+      "running": "Ce plan est en cours de génération. Suivez-le dans l’espace Créer.",
+      "failedAdvice": "Réduisez la taille ou passez en Brouillon rapide.",
+      "reuse": "Réutiliser",
+      "openSettings": "Ouvrir les réglages",
+      "reused": "Réglages repris de ce plan : modifiez ce que vous voulez.",
+      "continue": "Continuer",
+      "reopen": "Rouvrir dans le montage",
+      "asStructure": "Utiliser comme structure",
+      "asStyle": "Utiliser comme style",
+      "asCharacter": "Comme personnage",
+      "refAdded": "Ajouté en référence « {{role}} ».",
+      "sheet": "Planche",
+      "sheetTitle": "Planche de 12 images",
+      "sheetAlt": "Planche contact de 12 images numérotées",
+      "sheetHint": "Vérifiez décor et personnage avant de monter.",
+      "addToMontage": "Ajouter au montage",
+      "addedToMontage": "Ajouté au montage.",
+      "alreadyInMontage": "Ce plan est déjà dans le montage.",
+      "download": "Télécharger",
+      "model": "Modèle",
+      "size": "Taille",
+      "sizeAsked": "Taille demandée",
+      "sizeAskedNote": "{{real}} (demandé {{asked}})",
+      "duration": "Durée",
+      "steps": "Pas",
+      "seed": "Graine",
+      "weight": "Poids",
+      "created": "Créé",
+      "profile": "Profil",
+      "type": "Type",
+      "loras": "LoRA",
+      "refs": "Références",
+      "json": "Paramètres exacts (JSON)",
+      "usedTitle": "Ce plan est utilisé dans un montage",
+      "usedText": "Retirez-le de la frise (ou supprimez le montage) avant de le supprimer.",
+      "openMontage": "Ouvrir le montage",
+      "deleteFailed": "La suppression a échoué."
     }
   }
 }

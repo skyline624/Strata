@@ -61,6 +61,10 @@
   --shadow-sm: 0 1px 2px oklch(0.2 0.03 275 / 0.08), 0 1px 1px oklch(0.2 0.03 275 / 0.04);
   --shadow-lg: 0 12px 32px -8px oklch(0.2 0.03 275 / 0.25), 0 2px 6px oklch(0.2 0.03 275 / 0.1);
   --scrim: oklch(0.2 0.03 275 / 0.4);
+
+  /* Chips laid over media (thumbnails, players): always dark with white text, in every theme. */
+  --media-chip: oklch(0.14 0.03 275 / 0.78);
+  --media-fg: oklch(0.99 0 0);
 }
 
 @media (prefers-color-scheme: dark) {
