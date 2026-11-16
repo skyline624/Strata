@@ -118,6 +118,25 @@ public class ModelTests
     }
 
     [Fact]
+    public async Task ImportOfAnAlternativeFileKeepsItsOwnSizeAndHash()
+    {
+        using var factory = new BrainFactory(manifest: Manifest(Hash(Content)));
+        using var admin = await factory.AdminAsync();
+        var local = Path.Combine(factory.Dir, "remix.gguf");
+        await File.WriteAllBytesAsync(local, [.. Content, 1, 2, 3]);
+        var request = new { engineId = "test-engine", modelId = "tiny", fileMap = new Dictionary<string, string> { [FilePath] = local } };
+
+        var refused = await admin.PostAsJsonAsync("/api/models/import", request);
+        var response = await admin.PostAsJsonAsync("/api/models/import", new { request.engineId, request.modelId, request.fileMap, alternatives = new[] { FilePath } });
+        await WaitForTaskAsync(admin, (await BrainFactory.Json(response)).GetProperty("taskId").GetGuid(), "Succeeded");
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, refused.StatusCode);
+        Assert.Equal("Ready", (await admin.GetFromJsonAsync<JsonElement>("/api/models")).GetProperty("items")[0].GetProperty("state").GetString());
+        var json = await factory.Services.GetRequiredService<IModelStore>().WriteModelsJsonAsync("test-engine", "tiny", default);
+        Assert.Equal(local, JsonDocument.Parse(await File.ReadAllTextAsync(json!)).RootElement.GetProperty(FilePath).GetString());
+    }
+
+    [Fact]
     public async Task ImportOfAFileWithTheWrongHashEndsFailed()
     {
         using var factory = new BrainFactory(manifest: Manifest(new string('b', 64)));

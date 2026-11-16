@@ -8,18 +8,18 @@ It records what runs now, what each client must change, how to go back, and how 
 | | |
 |---|---|
 | Folder | `/mnt/donnees/serveur-ia-prod` |
-| Code | `repo/`: clone of `main`, local tag `prod-2026-11-16` (no GitHub release). Image `ghcr.io/skyline624/serveur-ia:prod-2026-11-16`, built from that clone |
+| Code | `repo/`: clone of `main`, local tag `prod-2026-11-16` (no GitHub release). Image `ghcr.io/skyline624/serveur-ia:prod-2026-11-16b` (Video and Image modules), built from `main` 44602fd plus two local patches (see "Video and Image" below). The previous image `prod-2026-11-16` (id `6af7d8ba6dc4`) is kept for the rollback |
 | Compose | `repo/deploy/compose.yaml` plus `compose.prod.yaml` (next to `repo/`); `repo/deploy/.env` selects both through `COMPOSE_FILE` |
 | Address | `https://192.168.1.33` (port 443, also `https://127.0.0.1`), self-signed certificate (names `192.168.1.33`, `serveur-ia`) |
-| Data | `data/` (database, media, TLS, links to the Strata and Maya packs), `models/` (links), `engines/` (voice, strata, maya) |
-| Weights | read only: `/mnt/donnees/strata`, `/mnt/donnees/maya/models/Maya-S24`, `voice-models/` (copy of the voice models). Imported without copy |
-| Engine artifacts | `artifacts/` (`voice-0.1.0`, `strata-0.1.58`, `maya-1.1.56`, each with its `.sha256`) |
+| Data | `data/` (database, media, TLS, links to the Strata and Maya packs), `models/` (links), `engines/` (voice, strata, maya, video-h3, video-ltx, image-qwen), `backups/<timestamp>/` (database copies taken before an update) |
+| Weights | read only: `/mnt/donnees/strata`, `/mnt/donnees/maya/models/Maya-S24`, `voice-models/` (copy of the voice models), `/mnt/donnees/studio/modeles` (old studio weights and LoRA, mounted at `/studio`). Imported without copy |
+| Engine artifacts | `artifacts/` (`voice-0.1.0`, `strata-0.1.58`, `maya-1.1.56`, `video-h3-0.1.0`, `video-ltx-0.1.0`, `image-qwen-0.1.0`, each with its `.sha256`) |
 | Accounts, keys | `IDENTIFIANTS.txt` (mode 600, owner `pc`): the `admin` console account and one key per client |
-| Profile, modules | profile `normal`; modules LLM and Audio enabled |
+| Profile, modules | profile `normal`; modules LLM, Audio, Video and Image enabled |
 | Restart | `restart: unless-stopped`; the container comes back with the machine |
 
 `compose.prod.yaml` adds to the stock compose file: the loopback listener `127.0.0.1:443`, the read-only weight mounts, the
-artifacts mount, `Logging__LogLevel__Microsoft.EntityFrameworkCore.Database.Command=Warning` (the stock log level prints
+artifacts mount, the studio weights mount (`/mnt/donnees/studio/modeles:/studio:ro`), `Logging__LogLevel__Microsoft.EntityFrameworkCore.Database.Command=Warning` (the stock log level prints
 every SQL command) a bounded Docker log (50 MB x 5) and `stop_grace_period: 120s`: with Maya loaded, a 10 s stop made Docker kill the container
 (exit 137, a zombie `maya` process, the cards held until it went away). Stop it with a loaded engine only through
 `docker compose stop`, and give it the time.
@@ -109,6 +109,71 @@ stopped. Restart them yourself once repointed:
    `127.0.0.1:9119`: reach them by SSH tunnel (`ssh -L 8100:127.0.0.1:8100 serveur-ia`) or add your own proxy.
 4. SillyTavern: keep "Include Body Parameters" `max_tokens_reponse_seule: true`; both engines count the reasoning in
    `max_tokens`.
+
+## Video and Image (deployed 2026-11-16, image `prod-2026-11-16b`)
+
+Order followed, to repeat on a rebuild:
+
+1. Stop the brain, copy `data/serveur-ia.db` (and `-wal`/`-shm` if present) to `backups/<timestamp>/`, build the image, `docker compose up -d`.
+   The migrations `Video` and `Image` apply at start. The image carries Python 3.12 headers and gcc (Triton compiles a C helper at first use).
+2. Artifacts: `sh repo/deploy/engines/build-artifact-video.sh h3|ltx artifacts/` and `build-artifact-image.sh artifacts/`, then
+   `POST /api/engines/{video-h3,video-ltx,image-qwen}/install` with `{"artifact": "/artifacts/<file>"}`. Each installs a 6 GiB venv from PyPI and
+   download.pytorch.org (torch 2.13 cu130): 400 to 470 s each.
+3. Models, without copy: `POST /api/models/import` (admin key) with `{"engineId", "modelId", "fileMap": {manifest path: path in the container}, "alternatives": [...]}`.
+   Container paths: `/studio/...` for the old weights, `/import/...` for what sits in `serveur-ia-prod/import/`. The sha256 of every file is checked
+   (about 5 minutes for the 150 GB in all). The 7 H3 and 9 Qwen processor files are tiny: copy them once into `import/h3-processor/` and `import/qwen-processor/`
+   (sha256 equal to the manifest lines; they come from the first dev downloads, `scripts/fetch-processor.sh`).
+
+   | Model | Mapped onto |
+   |---|---|
+   | `video-h3/minimax-h3` | `/studio/diffusion/minimax_h3_{fl2va,ref2va}_pruned_int8_convrot.safetensors`, `/studio/encodeur/qwen3vl_32b_minimax_h3_int8_convrot.safetensors` |
+   | `video-h3/minimax-h3-support` | `/studio/vae/video/model.safetensors`, `/studio/vae/audio/model.safetensors`, `/import/h3-processor/*` |
+   | `video-h3/minimax-h3-turbo` | `/studio/loras/turbo-ref2va-4pas.safetensors` |
+   | `video-ltx/ltx-2.5` | text encoder, VAEs and upscaler from `/studio/ltx-2.5/...`; **DiT = the Stubelius remix** `/studio/ltx-2.5/diffusion_models/ltx2.5-Stubelius_remix_v1_int8_convrot.safetensors`, listed in `alternatives` (the official DiT is not on the server) |
+   | `video-ltx/ltx-2.5-repackage` | `/studio/ltx-2.5/repackage/...` |
+   | `image-qwen/qwen-image-2.1` | text encoder and VAE from `/studio/image/qwen-image-2.1/`, processor from `/import/qwen-processor/*`; **DiT = NoctQ V4** `/studio/image/dit/noctq-v4-base-bf16.safetensors` on shard 1 **and** shard 2, both in `alternatives` (the engine ignores shard 2 when shard 1 has not the official size) |
+
+4. Licences (admin): `POST /api/models/{engine}/{model}/accept-license` for the six models (MiniMax H3 Community, LTX-2 Community, Qwen Research).
+5. LoRA: `POST /api/loras/import` with a console session of `admin` (an admin key is refused: the route wants a console user or a key with the `video` or `image` scope):
+   `{"name": "zq7vex-h3-1000", "baseModel": "minimax-h3", "path": "/studio/loras/zq7vex-h3-1000.safetensors"}`, same for 2000 and 3000.
+
+Two patches are in the image and in the installed `image-qwen` (local, not committed when this was written):
+
+- `ModelStore.ImportAsync` and `POST /api/models/import`: new optional `alternatives` list. A file named there keeps its own size and sha256 (recorded as they
+  are) instead of those of the manifest, which an alternative DiT cannot have. Without it the import of the Stubelius and NoctQ DiT is refused with 422.
+  Test: `ImportOfAnAlternativeFileKeepsItsOwnSizeAndHash`.
+- Image engine `service.py` `_result`: no longer checks that the images are still on disk. The brain moves every image into the library as soon as its event
+  arrives, so the check always failed after the first image and every generation ended Failed (the images were kept). Test:
+  `test_images_the_client_already_took_do_not_fail_the_result`. The installed `engines/image-qwen/0.1.0/serveur_ia_image/service.py` and
+  `artifacts/image-qwen-0.1.0-linux-x64.tar.gz` carry it.
+
+Checked on the day (through `https://127.0.0.1`, admin key or console session, real engines):
+
+| Check | Result |
+|---|---|
+| H3 text 768x448, 22 frames, Turbo | 101 s cold (engine start, encode 44 s, 6 steps, mux), 68 s warm; h264 768x448 24 fps, 22 frames, AAC |
+| H3 continuation of that sequence | 68 s; 22 frames, AAC |
+| H3 with LoRA `zq7vex-h3-2000` (+ Turbo) | 100 s |
+| LTX text 768x448, 25 frames, Stubelius DiT | 140 s cold; h264, 25 frames, AAC |
+| Montage of 2 sequences (LTX, H3), fade 0.3 s | 2.8 s; 1280x720, 1.667 s (0.925 + 1.042 - 0.3) |
+| Image 1024x1024, count 2, 20 steps | 101 s cold; both images visible at +97 s and +98 s (the engine decodes after all the denoising steps) |
+| Image edit from a generated image, 20 steps, strength 0.7 | 51 s warm |
+| Chat (Strata) sent 5 s into a video | waited for the video (98 s), Strata started, answer after 249 s in all; then a video evicted Strata (134 s), then a chat evicted the video engine (134 s) |
+| Console pages | `/video/create`, `/video/library`, `/video/montage`, `/image/create`, `/image/library` answer 200 and the bundle holds the routes (not rendered in a browser: that needs the admin password) |
+
+## Rolling back from Video and Image
+
+The Video and Image migrations change the database: the previous image must not start on it. Restore the copy taken before the update:
+
+```sh
+cd /mnt/donnees/serveur-ia-prod/repo/deploy && docker compose stop
+cp -a /mnt/donnees/serveur-ia-prod/backups/20261116-110826/serveur-ia.db /mnt/donnees/serveur-ia-prod/data/serveur-ia.db
+sed -i "s/^SERVEURIA_TAG=.*/SERVEURIA_TAG=prod-2026-11-16/" .env && docker compose up -d
+```
+
+The engines `video-h3`, `video-ltx` and `image-qwen` stay in `engines/` (the old brain ignores them). Everything written since the backup (media, LoRA
+records, accounts, keys) is lost with the database copy. `compose.prod.yaml.bak-2026-11-16` in the same folder is the previous override
+(the extra `/studio` mount is harmless for the old image).
 
 ## Rolling back
 

@@ -9,7 +9,7 @@ using ServeurIa.Core.Models;
 
 namespace ServeurIa.Brain.Endpoints;
 
-public sealed record ImportModelRequest(string? EngineId, string? ModelId, Dictionary<string, string>? FileMap);
+public sealed record ImportModelRequest(string? EngineId, string? ModelId, Dictionary<string, string>? FileMap, string[]? Alternatives = null);
 
 public sealed record TaskStarted(Guid TaskId);
 
@@ -60,7 +60,7 @@ public static class ModelEndpoints
                 return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["request"] = ["engineId, modelId and a non-empty fileMap are required"] });
             }
 
-            var taskId = await models.ImportAsync(request.EngineId, request.ModelId, request.FileMap, current.AccountId!.Value, ct);
+            var taskId = await models.ImportAsync(request.EngineId, request.ModelId, request.FileMap, request.Alternatives, current.AccountId!.Value, ct);
             return TypedResults.Accepted($"/api/tasks/{taskId}", new TaskStarted(taskId));
         });
 

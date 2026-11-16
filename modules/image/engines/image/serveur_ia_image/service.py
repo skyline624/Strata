@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
 import grpc
 from serveur_ia_diffsynth.service import GenerationService
@@ -35,8 +34,6 @@ class ImageService(GenerationService, image_pb2_grpc.ImageServicer):
 
     @staticmethod
     def _result(out: GenerationOutput) -> image_pb2.ImageEvent:
-        for image in out.images:
-            if not Path(image.path).is_file():
-                raise RuntimeError(f"the engine finished but {image.path} was not written")
+        # No check that the files are still there: the brain moves each image into its library as soon as the engine emits it.
         result = image_pb2.ImageResult(images=out.images, metrics_json=json.dumps(out.metrics, default=str))
         return image_pb2.ImageEvent(result=result)

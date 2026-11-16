@@ -104,9 +104,15 @@ public sealed class ModelStore(
             ct);
     }
 
-    public async Task<Guid> ImportAsync(string engineId, string modelId, IReadOnlyDictionary<string, string> fileMap, Guid accountId, CancellationToken ct)
+    public async Task<Guid> ImportAsync(string engineId, string modelId, IReadOnlyDictionary<string, string> fileMap, IReadOnlyCollection<string>? alternatives, Guid accountId, CancellationToken ct)
     {
         var spec = Find(engineId, modelId);
+        var alternative = (alternatives ?? []).ToHashSet();
+        if (alternative.Any(a => !fileMap.ContainsKey(a)))
+        {
+            throw new ModelException(422, $"alternatives must be files of the fileMap: {string.Join(", ", alternative.Where(a => !fileMap.ContainsKey(a)))}");
+        }
+
         var paths = new Dictionary<string, string>();
         var wanted = spec.Files.Select(f => f.Path).ToHashSet();
         if (fileMap.Keys.Any(k => !wanted.Contains(k)))
@@ -127,7 +133,8 @@ public sealed class ModelStore(
                 throw new ModelException(422, $"'{local}' does not exist");
             }
 
-            if (info.Length != file.Bytes)
+            // An alternative (a remixed DiT) has its own size and hash: it is recorded as it is.
+            if (info.Length != file.Bytes && !alternative.Contains(file.Path))
             {
                 throw new ModelException(422, $"'{local}' is {info.Length} bytes, the manifest says {file.Bytes}");
             }
@@ -138,7 +145,7 @@ public sealed class ModelStore(
         return await StartTransferAsync(
             engineId, modelId, accountId, "model.import",
             async () => await PrepareRecordsAsync(engineId, spec, ModelSource.Imported, paths, ModelState.Verifying, ct),
-            (records, progress, token) => VerifyImportedAsync(spec, records, progress, token),
+            (records, progress, token) => VerifyImportedAsync(spec, records, alternative, progress, token),
             ct);
     }
 
@@ -268,8 +275,9 @@ public sealed class ModelStore(
             {
                 record.Source = source;
                 record.Path = importedPaths?[file.Path] ?? LocalPath(spec.Id, file.Path);
-                record.Bytes = file.Bytes;
-                record.BytesDone = source == ModelSource.Imported ? file.Bytes : 0;
+                var size = importedPaths is null ? file.Bytes : new FileInfo(importedPaths[file.Path]).Length;
+                record.Bytes = size;
+                record.BytesDone = source == ModelSource.Imported ? size : 0;
                 record.Sha256 = file.Sha256;
                 record.State = state;
                 record.Error = null;
@@ -481,7 +489,7 @@ public sealed class ModelStore(
         return have;
     }
 
-    private async Task VerifyImportedAsync(ModelSpec spec, List<ModelRecord> records, ITaskProgress progress, CancellationToken ct)
+    private async Task VerifyImportedAsync(ModelSpec spec, List<ModelRecord> records, HashSet<string> alternative, ITaskProgress progress, CancellationToken ct)
     {
         var total = spec.Files.Sum(f => f.Bytes);
         long doneBefore = 0;
@@ -490,7 +498,8 @@ public sealed class ModelStore(
         {
             var record = records.First(r => r.FilePath == file.Path);
             var hash = await HashAsync(record.Path, done => progress.ReportAsync(doneBefore + done, total, "verify"), ct);
-            var ok = hash.Equals(file.Sha256, StringComparison.OrdinalIgnoreCase);
+            var isAlternative = alternative.Contains(file.Path);
+            var ok = isAlternative || hash.Equals(file.Sha256, StringComparison.OrdinalIgnoreCase);
             var verifiedAt = time.GetUtcNow();
             if (ok)
             {
@@ -499,6 +508,11 @@ public sealed class ModelStore(
 
             await UpdateRecordAsync(record.Id, r =>
             {
+                if (isAlternative)
+                {
+                    r.Sha256 = hash;
+                }
+
                 r.State = ok ? ModelState.Ready : ModelState.Failed;
                 r.Error = ok ? null : $"sha256 mismatch: expected {file.Sha256}, got {hash}";
                 r.VerifiedAt = ok ? verifiedAt : null;

@@ -211,11 +211,11 @@ def test_engine_failure_maps_to_a_status_and_the_engine_stays_ready(served, tmp_
     assert oom.value.code() == grpc.StatusCode.RESOURCE_EXHAUSTED
 
 
-def test_a_missing_output_file_is_an_internal_error(served, tmp_path):
+def test_images_the_client_already_took_do_not_fail_the_result(served, tmp_path):
+    # The brain moves each image out of the output folder when its event arrives, so the final result cannot expect them.
     stub, _, _ = served(StubEngine(write=False))
-    with pytest.raises(grpc.RpcError) as error:
-        list(stub.Generate(req(tmp_path)))
-    assert error.value.code() == grpc.StatusCode.INTERNAL and "was not written" in error.value.details()
+    events = list(stub.Generate(req(tmp_path)))
+    assert events[-1].WhichOneof("event") == "result"
 
 
 def test_not_ready_is_unavailable_and_a_failed_load_is_reported(served, tmp_path):

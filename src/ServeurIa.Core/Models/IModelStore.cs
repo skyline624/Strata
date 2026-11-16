@@ -34,9 +34,11 @@ public interface IModelStore
 
     /// <summary>
     /// Registers existing local files without copying them (sizes checked now), then hashes them in a
-    /// background task. <paramref name="fileMap"/> maps manifest file path to local path.
+    /// background task. <paramref name="fileMap"/> maps manifest file path to local path. A path listed in
+    /// <paramref name="alternatives"/> is an alternative file (e.g. a remixed DiT): its size and hash are not those
+    /// of the manifest and are recorded as they are.
     /// </summary>
-    Task<Guid> ImportAsync(string engineId, string modelId, IReadOnlyDictionary<string, string> fileMap, Guid accountId, CancellationToken ct);
+    Task<Guid> ImportAsync(string engineId, string modelId, IReadOnlyDictionary<string, string> fileMap, IReadOnlyCollection<string>? alternatives, Guid accountId, CancellationToken ct);
 
     /// <summary>
     /// Writes a JSON file mapping manifest file path to absolute local path and returns its path

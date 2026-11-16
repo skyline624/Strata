@@ -31,7 +31,7 @@ internal sealed class StubModels(string? readyModel = null, string? modelsJson =
 
     public Task<Guid> StartDownloadAsync(string engineId, string modelId, Guid accountId, CancellationToken ct) => throw new NotSupportedException();
 
-    public Task<Guid> ImportAsync(string engineId, string modelId, IReadOnlyDictionary<string, string> fileMap, Guid accountId, CancellationToken ct) => throw new NotSupportedException();
+    public Task<Guid> ImportAsync(string engineId, string modelId, IReadOnlyDictionary<string, string> fileMap, IReadOnlyCollection<string>? alternatives, Guid accountId, CancellationToken ct) => throw new NotSupportedException();
 
     public Task<string?> WriteModelsJsonAsync(string engineId, string modelId, CancellationToken ct) =>
         Task.FromResult(modelId == readyModel ? modelsJson : null);

@@ -4,8 +4,8 @@ using ServeurIa.Core.Engines;
 using ServeurIa.Core.Media;
 using ServeurIa.Core.Scheduling;
 using ServeurIa.Modules.Audio;
-using ServeurIa.Modules.Llm.Http;
 using ServeurIa.Modules.Image;
+using ServeurIa.Modules.Llm.Http;
 using ServeurIa.Modules.Video;
 
 namespace ServeurIa.Brain.Mcp;
