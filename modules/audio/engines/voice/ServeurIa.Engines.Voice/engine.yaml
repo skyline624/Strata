@@ -12,7 +12,8 @@ runtime:
 requirements:
   # One card at most: the engine runs on CPU without any.
   gpus: { min: 0, max: 1 }
-  # Estimate, to measure on hardware: ASR ~2 GiB, diarization + embedding ~0.6 GiB, Kokoro ~0.8 GiB, one F5-TTS export ~3 GiB, headroom.
+  # Measured (RTX 3090, scripts/gpu-smoke.sh): 2.1 to 2.6 GiB at READY (Parakeet + Kokoro + CUDA context; the speaker models run on CPU),
+  # 6.3 GiB peak with one F5-TTS export loaded after the whole benchmark (ONNX Runtime arenas grow with the audio length), then headroom.
   vramMibPerGpu: 8192
   hostRamMib: 8192
   startupTimeoutSeconds: 180

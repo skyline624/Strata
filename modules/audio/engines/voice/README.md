@@ -50,7 +50,7 @@ The engine is `STARTING` while it loads Parakeet, the diarizer (segmentation + e
 then `READY`. If a model file is missing or does not load it is `FAILED` and the message names the files. While a request runs
 it reports `BUSY`. F5-TTS is the exception: each export is ~1.5 GB and only voice cloning needs it, so it loads on the first
 cloning request (at most two stay resident, the least recently used is released). `Describe` lists the loaded models;
-the VRAM figures there and in `engine.yaml` are estimates, not measurements.
+the VRAM figures in `engine.yaml` are measured (see Linux and GPU), the per-model split in `Describe` is an estimate.
 
 ## Voice cloning (F5-TTS)
 
@@ -79,6 +79,25 @@ in this process and never reaches the Brain.
 The CUDA provider needs the CUDA 12 runtime and cuDNN 9 on the host. With `auto`, the engine probes
 `AppendExecutionProvider_CUDA` once at start and falls back to CPU if it fails; the choice is logged and shown in the READY message.
 Parakeet is the int8 export, so a good part of its graph runs on CPU even with CUDA.
+
+## Linux and GPU
+
+`scripts/gpu-smoke.sh [cpu] [cuda]` reproduces the validation on a Linux host with Docker and the NVIDIA runtime: it builds the
+image `scripts/gpu-smoke.Dockerfile` (.NET 10 SDK, ffmpeg, CUDA 12.9 + cuDNN 9; also the reference runtime of the engine), publishes
+`-r linux-x64`, checks that `libonnxruntime.so` carries the `VERS_1.23.2` symbols and that `libonnxruntime_providers_cuda.so` is next to it,
+runs the `Category=Models` tests (which include `BenchTests`, the timings) once per provider, and samples `nvidia-smi` to fail when
+the CUDA run never touches the GPU. It needs `SERVEURIA_MODELS_DIR` and `VOICE_TEST_AUDIO_DIR` (VoxMind `test_audio`).
+`VOICE_BENCH_F5=0` skips the F5 part (70 s on CPU).
+
+Measured on 2 x RTX 3090 (one used), AMD EPYC 7232P 8 cores / 16 threads, driver 615, CUDA 12.9, cuDNN 9:
+
+* READY after 5 to 8 s with the models in the page cache (`startupTimeoutSeconds: 180` leaves room for a cold disk); 2.1 to 2.6 GiB of VRAM, about 6.3 GiB at peak with one F5 export loaded.
+* Kokoro: first chunk 0.3 s on CUDA, 1.4 s on CPU. F5-TTS (3 s of speech): 10 to 12 s on CUDA, 60 to 65 s on CPU (one chunk, no streaming).
+* Transcription (int8 Parakeet) runs at 0.07 to 0.1 x real time on both: the int8 graph runs mostly on CPU, CUDA brings nothing.
+  A float export might gain; none is in `engine.yaml`, not tested.
+* Diarization: ERes2Net sees a new input length for every segment and is twice as slow on CUDA (0.27 x real time) as on CPU (0.13, A/B on an idle host). The host is shared in practice: timings move by a factor of 2 with other CPU load.
+  The speaker models (segmentation, embeddings) therefore always run on CPU, see `OnnxRuntimeSelector.SpeakerProvider`.
+* The host needs `ffmpeg`, CUDA 12 and cuDNN 9 (`libcudnn.so.9`); `ldd libonnxruntime_providers_cuda.so | grep "not found"` names what is missing.
 
 ## Not carried over from VoxMind
 

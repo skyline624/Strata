@@ -11,7 +11,7 @@ public sealed record SpeakerVoice(string Speaker, float[] Vector, double SpeechS
 public sealed record DiarizationResult(IReadOnlyList<SpeakerSpan> Turns, IReadOnlyList<SpeakerVoice> Speakers);
 
 /// <summary>Who spoke when: pyannote-3.0 segmentation + 3D-Speaker embeddings, clustered by sherpa-onnx.</summary>
-public sealed class Diarizer(IOptions<VoiceOptions> options, OnnxRuntimeSelector onnx, VoiceEmbedder embedder, ILogger<Diarizer> logger) : IDisposable
+public sealed class Diarizer(IOptions<VoiceOptions> options, VoiceEmbedder embedder, ILogger<Diarizer> logger) : IDisposable
 {
     /// <summary>Speech used to compute one speaker's embedding: the longest turns first, up to this many seconds.</summary>
     private const double MaxEmbeddingSeconds = 30;
@@ -24,13 +24,13 @@ public sealed class Diarizer(IOptions<VoiceOptions> options, OnnxRuntimeSelector
             var config = new OfflineSpeakerDiarizationConfig { MinDurationOn = o.MinDurationOn, MinDurationOff = o.MinDurationOff };
             config.Segmentation.Pyannote.Model = o.Path(o.SegmentationModel);
             config.Segmentation.NumThreads = o.NumThreads;
-            config.Segmentation.Provider = onnx.SherpaProvider;
+            config.Segmentation.Provider = OnnxRuntimeSelector.SpeakerProvider;
             config.Embedding.Model = o.Path(o.SpeakerEmbeddingModel);
             config.Embedding.NumThreads = o.NumThreads;
-            config.Embedding.Provider = onnx.SherpaProvider;
+            config.Embedding.Provider = OnnxRuntimeSelector.SpeakerProvider;
             config.Clustering.NumClusters = -1;
             config.Clustering.Threshold = o.ClusteringThreshold;
-            logger.LogInformation("Diarization loaded ({Provider})", onnx.Name);
+            logger.LogInformation("Diarization loaded ({Provider})", OnnxRuntimeSelector.SpeakerProvider);
             return new OfflineSpeakerDiarization(config);
         },
         LazyThreadSafetyMode.ExecutionAndPublication);

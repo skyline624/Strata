@@ -28,8 +28,14 @@ public sealed class OnnxRuntimeSelector
 
     public string Name => UseCuda ? "cuda" : "cpu";
 
-    /// <summary>Provider string for sherpa-onnx configs.</summary>
+    /// <summary>Provider string for the sherpa-onnx models that gain from CUDA (Kokoro: about 3x faster on an RTX 3090).</summary>
     public string SherpaProvider => Name;
+
+    /// <summary>
+    /// Provider of the speaker models (segmentation, ERes2Net embeddings): always CPU. Measured on an RTX 3090 with an 8-core EPYC:
+    /// diarization runs at 0.13 x real time on CPU and 0.27 on CUDA (ERes2Net sees a new input length per segment), at no VRAM.
+    /// </summary>
+    public const string SpeakerProvider = "cpu";
 
     public SessionOptions CreateSessionOptions()
     {

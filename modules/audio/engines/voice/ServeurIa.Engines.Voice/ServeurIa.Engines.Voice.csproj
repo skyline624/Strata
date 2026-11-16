@@ -23,17 +23,26 @@
   <!-- sherpa-onnx and Microsoft.ML.OnnxRuntime both ship runtimes/<rid>/native/libonnxruntime.so (onnxruntime.dll on Windows),
        and which copy lands in the output is left to chance. Both are the same ONNX Runtime version (see Directory.Packages.props),
        so either loads; but only Microsoft's carries the CUDA execution provider next to it. Copy it over explicitly. -->
+  <PropertyGroup>
+    <!-- NuGetPackageRoot has no trailing slash when NUGET_PACKAGES is set (containers, CI): the globs below would be empty. -->
+    <OrtPackages>$([MSBuild]::EnsureTrailingSlash('$(NuGetPackageRoot)'))</OrtPackages>
+  </PropertyGroup>
+
   <ItemGroup>
-    <OrtNativeLibs Include="$(NuGetPackageRoot)microsoft.ml.onnxruntime.gpu.linux/$(OnnxRuntimeVersion)/runtimes/linux-x64/native/*.so" RuntimeId="linux-x64" />
-    <OrtNativeLibs Include="$(NuGetPackageRoot)microsoft.ml.onnxruntime.gpu.windows/$(OnnxRuntimeVersion)/runtimes/win-x64/native/*.dll" RuntimeId="win-x64" />
+    <OrtNativeLibs Include="$(OrtPackages)microsoft.ml.onnxruntime.gpu.linux/$(OnnxRuntimeVersion)/runtimes/linux-x64/native/*.so" RuntimeId="linux-x64" />
+    <OrtNativeLibs Include="$(OrtPackages)microsoft.ml.onnxruntime.gpu.windows/$(OnnxRuntimeVersion)/runtimes/win-x64/native/*.dll" RuntimeId="win-x64" />
   </ItemGroup>
 
   <Target Name="PinOnnxRuntimeNativesOnBuild" AfterTargets="Build">
-    <Copy SourceFiles="@(OrtNativeLibs)" DestinationFolder="$(OutDir)runtimes/%(RuntimeId)/native/" SkipUnchangedFiles="true" />
+    <Copy Condition="'$(RuntimeIdentifier)' == ''" SourceFiles="@(OrtNativeLibs)" DestinationFolder="$(OutDir)runtimes/%(RuntimeId)/native/" SkipUnchangedFiles="true" />
+    <!-- A runtime-specific build flattens natives next to the dll, where sherpa-onnx contends with Microsoft for the same file name. -->
+    <Copy Condition="'$(RuntimeIdentifier)' != ''" SourceFiles="@(OrtNativeLibs->WithMetadataValue('RuntimeId', '$(RuntimeIdentifier)'))" DestinationFolder="$(OutDir)" />
   </Target>
 
   <Target Name="PinOnnxRuntimeNativesOnPublish" AfterTargets="Publish">
-    <Copy SourceFiles="@(OrtNativeLibs)" DestinationFolder="$(PublishDir)runtimes/%(RuntimeId)/native/" SkipUnchangedFiles="true" />
+    <Copy Condition="'$(RuntimeIdentifier)' == ''" SourceFiles="@(OrtNativeLibs)" DestinationFolder="$(PublishDir)runtimes/%(RuntimeId)/native/" SkipUnchangedFiles="true" />
+    <!-- A runtime-specific build flattens natives next to the dll, where sherpa-onnx contends with Microsoft for the same file name. -->
+    <Copy Condition="'$(RuntimeIdentifier)' != ''" SourceFiles="@(OrtNativeLibs->WithMetadataValue('RuntimeId', '$(RuntimeIdentifier)'))" DestinationFolder="$(PublishDir)" />
   </Target>
 
 </Project>

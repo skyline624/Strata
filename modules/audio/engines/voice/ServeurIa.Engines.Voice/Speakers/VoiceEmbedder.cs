@@ -5,7 +5,7 @@ using SherpaOnnx;
 namespace ServeurIa.Engines.Voice.Speakers;
 
 /// <summary>Speaker embeddings (3D-Speaker ERes2Net via sherpa-onnx). Compare two vectors with <see cref="Cosine"/>.</summary>
-public sealed class VoiceEmbedder(IOptions<VoiceOptions> options, OnnxRuntimeSelector onnx, ILogger<VoiceEmbedder> logger) : IDisposable
+public sealed class VoiceEmbedder(IOptions<VoiceOptions> options, ILogger<VoiceEmbedder> logger) : IDisposable
 {
     public const int SampleRate = 16000;
 
@@ -25,9 +25,9 @@ public sealed class VoiceEmbedder(IOptions<VoiceOptions> options, OnnxRuntimeSel
                 Model = path,
                 NumThreads = options.Value.NumThreads,
                 Debug = 0,
-                Provider = onnx.SherpaProvider,
+                Provider = OnnxRuntimeSelector.SpeakerProvider,
             });
-            logger.LogInformation("Speaker embedding model loaded from {Path} ({Provider})", path, onnx.Name);
+            logger.LogInformation("Speaker embedding model loaded from {Path} ({Provider})", path, OnnxRuntimeSelector.SpeakerProvider);
             return extractor;
         },
         LazyThreadSafetyMode.ExecutionAndPublication);
