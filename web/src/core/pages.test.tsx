@@ -177,7 +177,6 @@ describe('administration', () => {
 
 describe('module placeholders', () => {
   test.each([
-    ['/llm', 'llm'],
     ['/audio', 'audio'],
   ])('%s is a proper "coming soon" page', async (path, id) => {
     signInAsAdmin()

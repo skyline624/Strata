@@ -29,7 +29,7 @@ export function Shell() {
     { to: '/tasks', label: t('nav.tasks'), icon: 'tasks' },
   ]
   const modules: NavItem[] = [
-    { to: '/llm', label: t('nav.llm'), icon: 'chat', soon: true },
+    { to: '/llm', label: t('nav.llm'), icon: 'chat' },
     { to: '/audio', label: t('nav.audio'), icon: 'audio', soon: true },
   ]
   const admin: NavItem[] = me?.role === 'Admin' ? [{ to: '/admin', label: t('nav.admin'), icon: 'admin' }] : []

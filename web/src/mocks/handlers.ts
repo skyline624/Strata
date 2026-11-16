@@ -1,5 +1,6 @@
 import { delay, http, HttpResponse, sse, type HttpHandler } from 'msw'
 import type { Account, CreateKeyRequest, Credentials, ProblemDetails } from '../api/types'
+import { llmHandlers } from '../modules/llm/mocks'
 import { db } from './db'
 
 const CSRF = 'mock-csrf-token'
@@ -178,6 +179,9 @@ export const handlers: HttpHandler[] = [
     if (t) t.state = 'Cancelled'
     return new HttpResponse(null, { status: 204 })
   }),
+
+  // ---- LLM module ----
+  ...llmHandlers,
 ]
 
 /**
