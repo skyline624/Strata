@@ -1,7 +1,8 @@
+import json
 import threading
 from types import SimpleNamespace
 
-from serveur_ia_engine import LlmBridge, openai_request
+from serveur_ia_engine import LlmBridge, openai_request, render_config
 from serveur_ia_engine.proto.llm.v1 import llm_pb2
 
 
@@ -56,3 +57,14 @@ def test_chunks_map_events_and_cancel():
 def test_chunks_report_error_when_the_run_ends_without_done():
     last = list(LlmBridge._chunks([], threading.Event()))[-1]
     assert last.finish.reason == llm_pb2.FINISH_REASON_ERROR
+
+
+def test_render_config_expands_placeholders_and_maps_gpus(tmp_path):
+    template = tmp_path / "t.json"
+    template.write_text('{"exe": "{engineDir}/build/maya", "gpu": [0, 1], "args": ["--m", "{modelsDir}/x"]}')
+    out = render_config(str(template), str(tmp_path / "out" / "c.json"), {"engineDir": "/e", "modelsDir": "C:\\m"}, "2,3")
+    cfg = json.loads(open(out).read())
+    assert cfg == {"exe": "/e/build/maya", "gpu": [2, 3], "args": ["--m", "C:\\m/x"]}
+    # without CUDA_VISIBLE_DEVICES (or with UUIDs) the indices are left alone
+    out = render_config(str(template), str(tmp_path / "c2.json"), {"engineDir": "", "modelsDir": ""}, "GPU-abc")
+    assert json.loads(open(out).read())["gpu"] == [0, 1]

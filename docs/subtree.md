@@ -33,12 +33,23 @@ git subtree pull --prefix=modules/llm/engines/maya   https://github.com/mw00/pro
 
 If a commit is not reachable by `subtree` (not a branch tip), fetch it first: `git fetch <url> <sha>` then `git subtree pull --prefix=... <url> <sha> --squash` works the same way with GitHub. Otherwise use `git subtree merge --prefix=... FETCH_HEAD --squash`.
 
-## Adapter tests
+## Engine venv and adapters
 
-Adapters need `grpcio` and the repository SDK in the engine's venv:
+Each engine runs from its own venv (`runtime.kind: python-venv`, `{engineDir}/.venv`). The adapter needs `grpcio` and the repository SDK there (the SDK pulls `grpcio` and `protobuf`):
 
 ```sh
-pip install -e engines/python-sdk
-pip install -r modules/llm/engines/strata/requirements.txt   # or Maya's
-pytest modules/llm/engines/tests
+cd modules/llm/engines/strata            # or maya
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt -e ../../../../engines/python-sdk   # Maya: see the comment in maya/engine.yaml
+```
+
+The launch command is `python -m serve.grpc_adapter --socket S --config <json template> --models-dir D --data-dir D`. The template's `{engineDir}`, `{modelsDir}` and `{dataDir}` are expanded into `<dataDir>/config/<engine-id>.json`, and `"gpu"` indices are mapped through `CUDA_VISIBLE_DEVICES`. Extra arguments reach the engine's `serve/server.py` unchanged (`--engine mock` for tests).
+
+## Adapter tests
+
+No GPU needed (the engines' mock engine), Unix sockets required (Linux, WSL or Docker):
+
+```sh
+pip install -r modules/llm/engines/strata/requirements.txt -e engines/python-sdk pytest
+pytest engines/python-sdk/tests modules/llm/engines/tests
 ```

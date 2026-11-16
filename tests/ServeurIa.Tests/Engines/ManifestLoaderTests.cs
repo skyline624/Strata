@@ -68,6 +68,30 @@ public class ManifestLoaderTests
     }
 
     [Theory]
+    [InlineData("strata")]
+    [InlineData("maya")]
+    public void ParsesTheShippedLlmEngineManifests(string engine)
+    {
+        var dir = Path.Combine(Directory.GetParent(FakeEngineProcess.SourceDir)!.Parent!.FullName, "modules", "llm", "engines", engine);
+        var result = ManifestLoader.LoadFile(Path.Combine(dir, "engine.yaml"));
+
+        Assert.True(result.IsValid, string.Join("; ", result.Errors));
+        var m = result.Manifest!;
+        Assert.Equal(engine, m.Id);
+        Assert.Equal("llm", m.Module);
+        Assert.Equal(RuntimeKind.PythonVenv, m.Runtime.Kind);
+        Assert.Equal(["game", "normal"], m.Profiles.Keys.Order());
+        Assert.Equal(3, Assert.Single(m.Models).Files.Count);
+
+        // Every config template the command or a profile points at is in the tree.
+        var templates = m.Runtime.Command.Concat(m.Profiles.Values.SelectMany(p => p.Args)).Where(a => a.StartsWith("{engineDir}/config/", StringComparison.Ordinal));
+        foreach (var template in templates)
+        {
+            Assert.True(File.Exists(template.Replace("{engineDir}", dir, StringComparison.Ordinal)), template);
+        }
+    }
+
+    [Theory]
     [InlineData("id: strata", "id: Bad_Id", "id 'Bad_Id' must match")]
     [InlineData("id: strata\n", "", "id is required")]
     [InlineData("module: llm", "module: ''", "module is required")]

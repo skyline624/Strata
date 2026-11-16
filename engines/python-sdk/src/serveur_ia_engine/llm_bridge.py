@@ -10,6 +10,7 @@ from __future__ import annotations
 import base64
 import json
 import logging
+import os
 import socket
 import threading
 import time
@@ -275,3 +276,25 @@ def poll_vram(service: Any, state: StateTracker, every_s: float = 5.0) -> None:
             time.sleep(every_s)
 
     threading.Thread(target=loop, name="vram-poll", daemon=True).start()
+
+
+def render_config(template: str, out: str, values: dict[str, str], cuda_visible: str | None = None) -> str:
+    """Write a JSON config template with ``{name}`` placeholders expanded (``values``) to ``out``; return ``out``.
+
+    A ``"gpu"`` list is read as indices inside ``CUDA_VISIBLE_DEVICES`` (the engine contract) and mapped to the
+    physical cards when ``cuda_visible`` is a list of numbers: the services set CUDA_VISIBLE_DEVICES from it.
+    """
+    text = open(template, encoding="utf-8-sig").read()
+    for name, value in values.items():
+        text = text.replace("{" + name + "}", json.dumps(value)[1:-1])
+    cfg = json.loads(text)  # fails early on a broken template
+    visible = [v.strip() for v in (cuda_visible or "").split(",")]
+    gpu = cfg.get("gpu")
+    if gpu is not None and visible and all(v.isdigit() for v in visible):
+        cards = gpu if isinstance(gpu, list) else [gpu]
+        mapped = [int(visible[i]) for i in cards]
+        cfg["gpu"] = mapped if isinstance(gpu, list) else mapped[0]
+    os.makedirs(os.path.dirname(out) or ".", exist_ok=True)
+    with open(out, "w", encoding="utf-8") as f:
+        json.dump(cfg, f, indent=2)
+    return out
