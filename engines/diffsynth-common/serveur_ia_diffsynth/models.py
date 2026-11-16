@@ -44,6 +44,11 @@ class ModelPaths:
             mapping = json.loads(Path(file).read_text(encoding="utf-8"))
         return cls(mapping, env.get("SERVEURIA_MODELS_DIR"))
 
+    def in_store(self) -> ModelPaths:
+        """The same lookup without the JSON mapping, for engines whose models share file paths (YuE2: `model.safetensors`
+        in both repositories): the mapping is keyed by path, so it cannot tell them apart. No models dir: unchanged."""
+        return ModelPaths({}, self._models_dir) if self._models_dir else self
+
     def find(self, file: ModelFile) -> Path | None:
         if (mapped := self._mapping.get(file.path)) is not None:
             return Path(mapped)

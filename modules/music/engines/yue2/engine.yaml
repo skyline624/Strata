@@ -1,0 +1,62 @@
+# YuE2 song generation and ABC score planning (3B MoT in BF16 + FP32 VAE, DiffSynth) behind serveur_ia_music. The artifact
+# (deploy/engines/build-artifact-music.sh) carries the package, the shared base serveur_ia_diffsynth and
+# engines/diffsynth-common/requirements.txt (same venv as the video and image engines: torch 2.13 cu130, diffsynth 2.1.8, the YuE2
+# tokenizer needs tiktoken, pinned there); the brain then creates {engineDir}/.venv from requirements.txt on install.
+# Layout on disk: {modelsDir}/<model id>/<file path>. The two models are both required: the VAE is the second half of the engine.
+# Both repositories ship a model.safetensors, so the engine reads {modelsDir}/<model id>/<file path> and ignores the path-keyed
+# SERVEURIA_MODELS_JSON (serveur_ia_diffsynth.models.ModelPaths.in_store).
+# qwen.tiktoken and yue2_generation_config.json are small and not in Git LFS: Hugging Face gives their git blob id but no
+# sha256. scripts/fetch-small-files.sh downloads them, checks the pinned blob ids and prints the two sha256 lines. Until it was
+# run the two lines below carry an all-zero sha256 (marked TODO): the model store refuses the file on its checksum, loudly.
+# Budget: studio-sequences measured 11-14 GiB of VRAM at the peak with the MoT mounted whole (7.9 GiB in the 24/09 qualification
+# run: 53.9 s of music in 120 s on a 3090); the MoT (7.3 GB) plus its working memory (5 GiB estimated: KV caches of up to
+# 24 576 positions, doubled by cfg) is the peak, the FP32 VAE (0.5 GB + tiles) goes up after it came down. Re-measure on the
+# server ("peak_vram_gib" in the result metrics).
+id: music-yue2
+module: music
+version: 0.1.0
+runtime:
+  kind: python-venv
+  command:
+    - "{engineDir}/.venv/bin/python"
+    - "-m"
+    - "serveur_ia_music"
+    - "--socket"
+    - "{socket}"
+  workingDir: "{engineDir}"
+  env:
+    # Segments that grow: a fragmented reserve would otherwise exceed the VRAM between two stages.
+    PYTORCH_CUDA_ALLOC_CONF: "expandable_segments:True"
+    # A generation never downloads anything.
+    HF_HUB_OFFLINE: "1"
+    TRANSFORMERS_OFFLINE: "1"
+    DIFFSYNTH_SKIP_DOWNLOAD: "True"
+    TOKENIZERS_PARALLELISM: "false"
+requirements:
+  gpus: { min: 1, max: 1 }   # one card; the MoT is mounted whole on it, the other card stays free for another engine
+  vramMibPerGpu: 15000   # peak measured by the old project 11-14 GiB (MoT whole, cfg), plus a margin; re-measure on the server
+  hostRamMib: 6000       # ESTIMATE, not measured: the image engine (same venv) measured 3.3 GiB RSS idle; plus the FP32 VAE (0.5 GiB) on the CPU, a 6 min song as float32 (0.15 GiB) and the tokenizer
+  minComputeCapability: "8.0"   # the MoT runs in BF16 (Ampere or later)
+  startupTimeoutSeconds: 300    # old project: 23 s to load; the page cache warm-up reads 7.8 GB
+  maxConcurrency: 1
+profiles:
+  normal:
+    args: []
+models:
+  # CC BY-NC 4.0: non-commercial use only. The brain shows the licence behind an acceptance.
+  - id: yue2-3b
+    repo: m-a-p/YuE2-3B
+    revision: 14fc6c6f146441b1dd6363fcb2e01e82a6914cb7
+    license: { id: cc-by-nc-4.0, url: "https://huggingface.co/m-a-p/YuE2-3B/blob/14fc6c6f146441b1dd6363fcb2e01e82a6914cb7/LICENSE" }
+    files:
+      - { path: model.safetensors, bytes: 7261441640, sha256: 1d55c42c1a9875c34f5d736e15078449992b044e807ce2a138e6cf289a1e59e9 }
+      # TODO sha256 of the next two: run scripts/fetch-small-files.sh and paste its lines (all-zero = not checked yet).
+      - { path: qwen.tiktoken, bytes: 2561218, sha256: 0000000000000000000000000000000000000000000000000000000000000000 }
+      - { path: yue2_generation_config.json, bytes: 466, sha256: 0000000000000000000000000000000000000000000000000000000000000000 }
+  # The decoder is another repository: a model has one repo and one revision.
+  - id: yue2-vae
+    repo: m-a-p/YuE2-Vae
+    revision: 9a94e1d0ea9f8087e98f77fa88df4a4068104d2a
+    license: { id: cc-by-nc-4.0, url: "https://huggingface.co/m-a-p/YuE2-Vae/blob/9a94e1d0ea9f8087e98f77fa88df4a4068104d2a/LICENSE" }
+    files:
+      - { path: model.safetensors, bytes: 530512720, sha256: 807ce9d5149fa27c5ad3e6582058469852e908f6c5acc8c8aa338e7ab7751346 }
