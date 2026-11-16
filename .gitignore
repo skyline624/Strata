@@ -20,3 +20,4 @@ data/
 /models/
 engines-cache/
 *.db
+/.claude/
