@@ -80,7 +80,7 @@ public static class AccessExtensions
         return services;
     }
 
-    public static string ScopePolicy(string scope) => $"scope:{scope}";
+    public static string ScopePolicy(string scope) => Scopes.Policy(scope);
 
     /// <summary>Console users pass every non-admin scope; API keys need the scope; <c>admin</c> needs an admin account.</summary>
     public static TBuilder RequireScope<TBuilder>(this TBuilder builder, string scope)

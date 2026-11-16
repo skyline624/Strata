@@ -10,7 +10,7 @@ import { LoginPage } from '../core/LoginPage'
 import { SetupPage } from '../core/setup/SetupPage'
 import { TaskDetailPage } from '../core/tasks/TaskDetailPage'
 import { TasksPage } from '../core/tasks/TasksPage'
-import { AudioPage } from '../modules/audio/AudioPage'
+import { audioRoute } from '../modules/audio/routes'
 import { LlmPage } from '../modules/llm/LlmPage'
 import { RequireAdmin, RequireAuth } from './Guards'
 import { NotFound } from './NotFound'
@@ -29,7 +29,7 @@ export const routes: RouteObject[] = [
           { path: 'tasks', element: <TasksPage /> },
           { path: 'tasks/:id', element: <TaskDetailPage /> },
           { path: 'llm', element: <LlmPage /> },
-          { path: 'audio', element: <AudioPage /> },
+          audioRoute,
           {
             path: 'admin',
             element: <RequireAdmin />,

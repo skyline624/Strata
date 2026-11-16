@@ -1,4 +1,6 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 using ServeurIa.Core.Access;
 using ServeurIa.Core.Settings;
@@ -20,6 +22,36 @@ public class PersistenceTests
         Assert.NotEmpty(await db.Database.GetAppliedMigrationsAsync());
         Assert.Empty(await db.Database.GetPendingMigrationsAsync());
         Assert.False(await db.Accounts.AnyAsync());
+    }
+
+    [Fact]
+    public async Task ADatabaseCreatedByTheInitialMigrationAloneUpgradesToTheModulesAndKeepsItsData()
+    {
+        using var factory = new BrainFactory();
+        using var client = factory.CreateClient();
+        await using var scope = factory.Services.CreateAsyncScope();
+        var contributors = scope.ServiceProvider.GetServices<IModelContributor>().ToList();
+        Assert.True(contributors.Count >= 2, "the LLM and Audio modules each add their entities");
+        var path = Path.Combine(Directory.CreateTempSubdirectory("sia-upgrade-").FullName, "old.db");
+        var options = new DbContextOptionsBuilder<BrainDbContext>().UseSqlite($"Data Source={path}").Options;
+
+        await using (var db = new BrainDbContext(options, new NoCurrentAccount(), contributors))
+        {
+            var initial = db.GetService<IMigrationsAssembly>().Migrations.Keys.First(id => id.EndsWith("_Initial", StringComparison.Ordinal));
+            await db.GetService<IMigrator>().MigrateAsync(initial);
+            await db.Database.ExecuteSqlRawAsync("INSERT INTO Accounts (Id, UserName, PasswordHash, Role, CreatedAt) VALUES ('11111111-1111-1111-1111-111111111111', 'old', 'x', 'Admin', 0)");
+            Assert.Single(await db.Database.GetAppliedMigrationsAsync());
+        }
+
+        await using (var db = new BrainDbContext(options, new NoCurrentAccount(), contributors))
+        {
+            await db.Database.MigrateAsync();
+            Assert.Empty(await db.Database.GetPendingMigrationsAsync());
+            Assert.False(db.Database.HasPendingModelChanges(), "the Modules migration must match the model of every module");
+            Assert.Equal(["old"], await db.Accounts.Select(a => a.UserName).ToListAsync());
+        }
+
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
     }
 
     [Fact]

@@ -60,7 +60,7 @@ public sealed class EngineSupervisorTests : IAsyncLifetime
         await TestKit.ReadyAsync(instance);
 
         // {engineDir} and {socket} were substituted (the engine started and listens), and the cards were exported.
-        Assert.Contains(instance.Log.Snapshot(), line => line.Contains("CUDA_VISIBLE_DEVICES=1,0", StringComparison.Ordinal));
+        await TestKit.WaitForLogLineAsync(instance, "CUDA_VISIBLE_DEVICES=1,0");
         Assert.StartsWith(_socketDir, instance.SocketPath, StringComparison.Ordinal);
     }
 
@@ -80,7 +80,7 @@ public sealed class EngineSupervisorTests : IAsyncLifetime
         var instance = await _supervisor.StartAsync("fake-engine", "normal", [], CancellationToken.None);
         await TestKit.ReadyAsync(instance);
 
-        Assert.Contains(instance.Log.Snapshot(), line => line.Contains("SERVEURIA_MODELS_JSON=/data/run/models-ready.json", StringComparison.Ordinal));
+        await TestKit.WaitForLogLineAsync(instance, "SERVEURIA_MODELS_JSON=/data/run/models-ready.json");
     }
 
     [Fact]

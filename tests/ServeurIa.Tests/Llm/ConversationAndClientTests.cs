@@ -2,8 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
-using ServeurIa.Core.Scheduling;
-using ServeurIa.Modules.Llm.Engine;
+using ServeurIa.Core.Llm;
 using ServeurIa.Tests.Brain;
 
 namespace ServeurIa.Tests.Llm;
@@ -124,14 +123,14 @@ public class ConversationAndClientTests
         using var brain = new LlmBrain();
         using var admin = await brain.Factory.AdminAsync();
         var account = await brain.Factory.AccountIdAsync("admin");
-        var client = brain.Factory.Services.GetRequiredService<ILlmClient>();
+        await using var scope = brain.Factory.Services.CreateAsyncScope();
+        var client = scope.ServiceProvider.GetRequiredService<ILlmClient>();
 
-        var result = await client.CompleteAsync(account, [new LlmMessage("system", "be brief"), new LlmMessage("user", "summarize this")], priority: WorkPriority.Batch);
+        var text = string.Concat(await client.CompleteAsync(account, null, [("system", "be brief"), ("user", "summarize this")]).ToListAsync());
 
-        Assert.Equal("echo: summarize this", result.Text);
-        Assert.True(result.CompletionTokens > 0);
+        Assert.Equal("echo: summarize this", text);
         Assert.True(await brain.WaitUntilLeasesAreFreeAsync());
-        await Assert.ThrowsAsync<ServeurIa.Modules.Llm.Http.LlmApiException>(() => client.CompleteAsync(account, [new LlmMessage("user", "x")], model: "nope"));
+        await Assert.ThrowsAsync<ServeurIa.Modules.Llm.Http.LlmApiException>(async () => await client.CompleteAsync(account, "nope", [("user", "x")]).ToListAsync());
     }
 
     [Fact]

@@ -68,6 +68,37 @@ export async function api<T>(path: string, options: RequestOptions = {}): Promis
   return (text ? JSON.parse(text) : undefined) as T
 }
 
+async function sendRaw(
+  path: string,
+  method: 'POST' | 'PUT',
+  init: { headers: Record<string, string>; body: BodyInit },
+): Promise<Response> {
+  const headers = { ...init.headers, 'X-CSRF': await fetchCsrf() }
+  return fetch(path, { method, headers, body: init.body, credentials: 'same-origin' })
+}
+
+/** Multipart upload (the browser sets the boundary). Same CSRF and error handling as api(). */
+export async function apiForm<T>(path: string, form: FormData, method: 'POST' | 'PUT' = 'POST'): Promise<T> {
+  const res = await sendRaw(path, method, { headers: { Accept: 'application/json' }, body: form })
+  if (!res.ok) throw new ApiError(res.status, await readProblem(res))
+  const text = await res.text()
+  return (text ? JSON.parse(text) : undefined) as T
+}
+
+/** POST a JSON body and get bytes back (audio). Understands the OpenAI error envelope of /v1. */
+export async function apiBlob(path: string, body: unknown): Promise<Blob> {
+  const res = await sendRaw(path, 'POST', {
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  if (!res.ok) {
+    const problem = await readProblem(res)
+    const message = (problem as { error?: { message?: string } }).error?.message
+    throw new ApiError(res.status, message ? { ...problem, status: res.status, detail: message } : problem)
+  }
+  return res.blob()
+}
+
 /** Human message for any thrown value. */
 export function errorMessage(e: unknown, fallback: string): string {
   if (e instanceof ApiError) {

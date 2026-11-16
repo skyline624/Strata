@@ -158,6 +158,20 @@ internal static class TestKit
         await instance.WaitReadyAsync(cts.Token);
     }
 
+    /// <summary>
+    /// "Ready" travels by gRPC, the engine's log lines by its stdout (console logger queue, then the supervisor's reader):
+    /// no ordering links the two, so a line logged before Ready can still be on its way when Ready is seen.
+    /// </summary>
+    public static async Task WaitForLogLineAsync(EngineInstance instance, string text, TimeSpan? timeout = null)
+    {
+        var deadline = DateTime.UtcNow + (timeout ?? TimeSpan.FromSeconds(30));
+        while (!instance.Log.Snapshot().Any(line => line.Contains(text, StringComparison.Ordinal)))
+        {
+            Assert.True(DateTime.UtcNow < deadline, $"no log line contains '{text}'; log:{Environment.NewLine}{string.Join(Environment.NewLine, instance.Log.Snapshot())}");
+            await Task.Delay(10);
+        }
+    }
+
     public static async Task WaitForStateAsync(EngineInstance instance, InstanceState state, TimeSpan? timeout = null)
     {
         var deadline = DateTime.UtcNow + (timeout ?? TimeSpan.FromSeconds(30));

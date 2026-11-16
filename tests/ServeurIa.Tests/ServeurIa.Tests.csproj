@@ -26,6 +26,8 @@
     <ProjectReference Include="../../src/ServeurIa.Contracts/ServeurIa.Contracts.csproj" />
     <!-- Build-order only: contract tests run the FakeEngine as a separate process. -->
     <ProjectReference Include="../ServeurIa.FakeEngine/ServeurIa.FakeEngine.csproj" ReferenceOutputAssembly="false" />
+    <!-- Same for the model tests (Category=Models), which run the real voice engine as a process. -->
+    <ProjectReference Include="../../modules/audio/engines/voice/ServeurIa.Engines.Voice/ServeurIa.Engines.Voice.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
 </Project>

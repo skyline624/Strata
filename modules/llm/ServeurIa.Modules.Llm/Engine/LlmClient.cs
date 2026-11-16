@@ -1,55 +1,57 @@
+using System.Runtime.CompilerServices;
 using ServeurIa.Contracts.Llm.V1;
+using ServeurIa.Core.Access;
+using ServeurIa.Core.Llm;
 using ServeurIa.Core.Scheduling;
 
 namespace ServeurIa.Modules.Llm.Engine;
 
-/// <summary><paramref name="Role"/> is <c>system</c>, <c>user</c> or <c>assistant</c>.</summary>
-public sealed record LlmMessage(string Role, string Content);
-
-public sealed record LlmCompletion(string Text, string Reasoning, int PromptTokens, int CompletionTokens);
-
-/// <summary>The LLM module for other modules (summaries, MCP): same routing and scheduling as the HTTP API, no HTTP in between.</summary>
-public interface ILlmClient
+/// <summary>
+/// The LLM module for other modules (audio summaries…): same routing and scheduling as the HTTP API, no HTTP in between.
+/// Scoped because the account-less overload reads the current request's account.
+/// </summary>
+internal sealed class LlmClient(LlmGateway gateway, ICurrentAccount current) : ILlmClient
 {
-    /// <param name="model">null picks the first available model.</param>
-    /// <param name="priority"><see cref="WorkPriority.Batch"/> for work nobody is waiting on.</param>
-    Task<LlmCompletion> CompleteAsync(
-        Guid accountId,
-        IReadOnlyList<LlmMessage> messages,
-        string? model = null,
-        int? maxTokens = null,
-        WorkPriority priority = WorkPriority.Interactive,
-        CancellationToken ct = default);
-}
+    public IAsyncEnumerable<string> CompleteAsync(string? model, IReadOnlyList<(string role, string text)> messages, CancellationToken ct = default) =>
+        CompleteAsync(current.AccountId ?? Guid.Empty, model, messages, ct);
 
-internal sealed class LlmClient(LlmGateway gateway) : ILlmClient
-{
-    public async Task<LlmCompletion> CompleteAsync(
+    public async IAsyncEnumerable<string> CompleteAsync(
         Guid accountId,
-        IReadOnlyList<LlmMessage> messages,
         string? model,
-        int? maxTokens,
-        WorkPriority priority,
-        CancellationToken ct)
+        IReadOnlyList<(string role, string text)> messages,
+        [EnumeratorCancellation] CancellationToken ct = default)
     {
-        var request = new GenerateRequest { MaxTokens = (uint)Math.Max(0, maxTokens ?? 0) };
-        foreach (var message in messages)
+        var request = new GenerateRequest();
+        foreach (var (role, text) in messages)
         {
             request.Messages.Add(new ChatMessage
             {
-                Role = message.Role switch
+                Role = role switch
                 {
                     "system" => Role.System,
                     "user" => Role.User,
                     "assistant" => Role.Assistant,
-                    _ => throw new ArgumentException($"Unsupported role '{message.Role}'.", nameof(messages)),
+                    _ => throw new ArgumentException($"Unsupported role '{role}'.", nameof(messages)),
                 },
-                Content = { new ContentPart { Text = message.Content } },
+                Content = { new ContentPart { Text = text } },
             });
         }
 
-        await using var session = await gateway.OpenAsync(model, accountId, priority, ct);
-        var result = await LlmGateway.CollectAsync(session.GenerateAsync(request, ct));
-        return new LlmCompletion(result.Text, result.Reasoning, (int)result.Usage.PromptTokens, (int)result.Usage.CompletionTokens);
+        await using var session = await gateway.OpenAsync(model, accountId, WorkPriority.Interactive, ct);
+        Finish? finish = null;
+        await foreach (var chunk in session.GenerateAsync(request, ct))
+        {
+            switch (chunk.ChunkCase)
+            {
+                case GenerateChunk.ChunkOneofCase.TextDelta:
+                    yield return chunk.TextDelta;
+                    break;
+                case GenerateChunk.ChunkOneofCase.Finish:
+                    finish = chunk.Finish;
+                    break;
+            }
+        }
+
+        LlmGateway.RequireFinish(finish);
     }
 }

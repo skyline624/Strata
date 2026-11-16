@@ -175,17 +175,7 @@ describe('administration', () => {
   })
 })
 
-describe('module placeholders', () => {
-  test.each([
-    ['/audio', 'audio'],
-  ])('%s is a proper "coming soon" page', async (path, id) => {
-    signInAsAdmin()
-    renderApp(path)
-    expect(await h1(t(`modules.${id}.name`))).toBeInTheDocument()
-    expect(screen.getByText(t('placeholder.title', { name: t(`modules.${id}.name`) }))).toBeInTheDocument()
-    expect(await screen.findByRole('link', { name: t('placeholder.enable') })).toBeInTheDocument()
-  })
-
+describe('routing', () => {
   test('unknown routes show a way back', async () => {
     signInAsAdmin()
     renderApp('/nowhere')

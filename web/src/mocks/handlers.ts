@@ -1,6 +1,7 @@
 import { delay, http, HttpResponse, sse, type HttpHandler } from 'msw'
 import type { Account, CreateKeyRequest, Credentials, ProblemDetails } from '../api/types'
 import { llmHandlers } from '../modules/llm/mocks'
+import { audioHandlers } from '../modules/audio/mocks'
 import { db } from './db'
 
 const CSRF = 'mock-csrf-token'
@@ -23,6 +24,7 @@ const find = (engineId: string, modelId: string) =>
   db.models.find((m) => m.engineId === engineId && m.modelId === modelId)
 
 export const handlers: HttpHandler[] = [
+  ...audioHandlers,
   // ---- setup & auth ----
   http.get('/api/setup/state', () => HttpResponse.json({ needsAdmin: db.accounts.length === 0 })),
   http.get('/api/auth/csrf', () => HttpResponse.json({ token: CSRF })),

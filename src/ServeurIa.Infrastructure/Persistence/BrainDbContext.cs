@@ -3,14 +3,9 @@ using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using ServeurIa.Core.Access;
 using ServeurIa.Core.Domain;
+using IModelCacheKeyFactory = Microsoft.EntityFrameworkCore.Infrastructure.IModelCacheKeyFactory;
 
 namespace ServeurIa.Infrastructure.Persistence;
-
-/// <summary>A module's entities: registered in DI, applied by <see cref="BrainDbContext"/> before the account filters.</summary>
-public interface IModelContributor
-{
-    void Configure(ModelBuilder modelBuilder);
-}
 
 /// <summary>
 /// The brain database. Entities implementing <see cref="IAccountOwned"/> are filtered to the current account;
@@ -19,13 +14,14 @@ public interface IModelContributor
 public class BrainDbContext : DbContext
 {
     private readonly ICurrentAccount _currentAccount;
-    private readonly IEnumerable<IModelContributor> _contributors;
+
+    private readonly IReadOnlyList<IModelContributor> _contributors;
 
     public BrainDbContext(DbContextOptions<BrainDbContext> options, ICurrentAccount currentAccount, IEnumerable<IModelContributor>? contributors = null)
         : base(options)
     {
         _currentAccount = currentAccount;
-        _contributors = contributors ?? [];
+        _contributors = [.. contributors ?? []];
     }
 
     /// <summary>For derived contexts (tests add their own entities).</summary>
@@ -35,6 +31,10 @@ public class BrainDbContext : DbContext
         _currentAccount = currentAccount;
         _contributors = [];
     }
+
+    /// <summary>The model depends on the contributors, and EF caches one model per context type: key it by them.</summary>
+    protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) =>
+        optionsBuilder.ReplaceService<IModelCacheKeyFactory, ContributorsModelCacheKeyFactory>();
 
     public DbSet<Account> Accounts => Set<Account>();
 
@@ -130,4 +130,10 @@ public class BrainDbContext : DbContext
     private void ApplyAccountFilter<T>(ModelBuilder modelBuilder)
         where T : class, IAccountOwned =>
         modelBuilder.Entity<T>().HasQueryFilter(e => e.AccountId == CurrentAccountId);
+
+    private sealed class ContributorsModelCacheKeyFactory : IModelCacheKeyFactory
+    {
+        public object Create(DbContext context, bool designTime) =>
+            (context.GetType(), designTime, context is BrainDbContext brain ? string.Join(',', brain._contributors.Select(c => c.GetType().FullName).Order()) : "");
+    }
 }

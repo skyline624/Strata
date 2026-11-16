@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using ServeurIa.Core.Access;
+using ServeurIa.Core.Llm;
 using ServeurIa.Core.Modules;
 using ServeurIa.Infrastructure.Persistence;
 using ServeurIa.Modules.Llm.Anthropic;
@@ -28,7 +29,7 @@ public sealed class LlmModule : IBrainModule
         services.AddHttpClient(ImageLoader.HttpClientName, ImageLoader.Configure);
         services.AddSingleton<ModelRouter>();
         services.AddSingleton<LlmGateway>();
-        services.AddSingleton<ILlmClient, LlmClient>();
+        services.AddScoped<ILlmClient, LlmClient>();
         services.AddSingleton<ImageLoader>();
         services.AddSingleton<OpenAiTranslator>();
         services.AddSingleton<AnthropicTranslator>();
@@ -36,8 +37,8 @@ public sealed class LlmModule : IBrainModule
 
     public void MapEndpoints(IEndpointRouteBuilder endpoints)
     {
-        // The policy is the brain's "scope:<scope>" (AccessExtensions.ScopePolicy): console users pass, keys need the scope.
-        var policy = $"scope:{Scopes.Llm}";
+        // Console users pass, keys need the scope.
+        var policy = Scopes.Policy(Scopes.Llm);
 
         var v1 = endpoints.MapGroup("/v1").WithTags("LLM").RequireAuthorization(policy);
         OpenAiEndpoints.Map(v1);
