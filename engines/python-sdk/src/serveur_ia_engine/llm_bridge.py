@@ -11,6 +11,7 @@ import base64
 import json
 import logging
 import os
+import signal
 import socket
 import threading
 import time
@@ -239,8 +240,10 @@ def run_hosted(
               register=lambda s: (llm_pb2_grpc.add_LlmServicer_to_server(bridge, s), box.setdefault("server", s)),
               state=state)
         if not finished.is_set():  # stopped by a Shutdown RPC
-            import _thread
-            _thread.interrupt_main()
+            # A real signal, not _thread.interrupt_main(): that does nothing when SIGINT is ignored (a job started
+            # with '&' or nohup), and SIGTERM is the engines' own stop signal too.
+            ignored = signal.getsignal(signal.SIGINT) in (signal.SIG_IGN, signal.SIG_DFL)
+            os.kill(os.getpid(), signal.SIGTERM if ignored else signal.SIGINT)
 
     thread = threading.Thread(target=host, name="grpc-host", daemon=True)
     thread.start()
@@ -272,7 +275,10 @@ def poll_vram(service: Any, state: StateTracker, every_s: float = 5.0) -> None:
     """Start a daemon thread that refreshes ``state`` GPU usage from the service's telemetry."""
     def loop() -> None:
         while True:
-            state.set_gpus(vram_from_telemetry(service))
+            vram = vram_from_telemetry(service)
+            state.set_gpus(vram)
+            if vram:  # empty right at start-up: the models are re-sized once the telemetry has data
+                state.set_models([(m.id, sum(b for _, b in vram)) for m in state.models()])
             time.sleep(every_s)
 
     threading.Thread(target=loop, name="vram-poll", daemon=True).start()

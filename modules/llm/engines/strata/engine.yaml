@@ -1,6 +1,6 @@
 # Strata (Qwen3.8-Flash-Next, ISTA IQ3_S) behind the gRPC adapter serve/grpc_adapter.py.
 # Install once: python3 -m venv .venv && .venv/bin/pip install -r requirements.txt -e ../../../../engines/python-sdk
-# The binaries (build/strata, build/strata-vision) come from phase 5.2. The profile "game" swaps the JSON config
+# The binaries (build/strata, build/strata-vision) come from scripts/build.sh (README.serveur-ia.md). The profile "game" swaps the JSON config
 # template: smaller context, VRAM kept for the game, fewer slots. Templates expand {engineDir} {modelsDir} {dataDir}.
 id: strata
 module: llm
@@ -23,10 +23,10 @@ runtime:
   env: {}
 requirements:
   gpus: { min: 1, max: 2 }
-  vramMibPerGpu: 22000
-  hostRamMib: 66560
+  vramMibPerGpu: 23200   # measured on 2x RTX 3090, normal profile (game: about 21000 with an image)
+  hostRamMib: 73728   # measured: 69 GB of RAM lost on the host (the process maps about 94 GB)
   minComputeCapability: "8.6"
-  startupTimeoutSeconds: 900
+  startupTimeoutSeconds: 600   # measured 83-154 s with the files in the page cache
 profiles:
   normal:
     args: []

@@ -12,7 +12,7 @@
     "--expert-cache",
     "auto",
     "--prefill",
-    "auto",
+    "512",
     "--spec",
     "4",
     "--spec-min-p",
@@ -32,11 +32,25 @@
     "--cvec-mode",
     "project",
     "--cvec-dir",
-    "per-layer"
+    "per-layer",
+    "--kv",
+    "int8",
+    "--layer-split",
+    "auto",
+    "--vram-reserve-later-mib",
+    "6144",
+    "--kv-resident",
+    "32768",
+    "--batch-mtp",
+    "--batch-groups",
+    "1"
   ],
   "cwd": "{engineDir}",
   "tokenizer": "{dataDir}/packs/ista-iq3_s/tokenizer",
   "model_name": "qwen3.8-flash-next-iq3s",
+  "lib_dirs": [
+    "{engineDir}/build"
+  ],
   "log": "{dataDir}/logs/strata.log",
   "gpu": [
     0,
@@ -49,5 +63,8 @@
     "model": "{modelsDir}/qwen3.8-flash-next-iq3s/IQ3_S/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00001-of-00002.gguf",
     "gpu": true,
     "max_tokens": 1024
+  },
+  "sampling": {
+    "experimental_speed_projection": true
   }
 }
