@@ -22,12 +22,14 @@ class Cancelled(Exception):
 
 @dataclass(slots=True)
 class Job:
-    """One `Video.Generate` call as the engines see it: progress reports, cooperative cancel and metrics."""
+    """One `Generate` call as the engines see it: progress reports, cooperative cancel and metrics."""
 
-    plan: Any  # the engine's own validated request (video: GenerationPlan)
+    plan: Any  # the engine's own validated request (video / image: GenerationPlan)
     report: Report
     cancelled: Callable[[], bool] = lambda: False
     metrics: dict[str, Any] = field(default_factory=lambda: {"stages_s": {}})
+    # Sends an extra event of the module's stream as is (image: one per finished image); progress goes through `report`.
+    emit: Callable[[Any], None] = lambda event: None
     _stage: str | None = field(default=None, repr=False)
     _total: float = field(default=1, repr=False)
     _started: float = field(default=0.0, repr=False)

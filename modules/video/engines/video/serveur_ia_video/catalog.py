@@ -19,7 +19,7 @@ H3_TEXT_ENCODER = ModelFile(H3_MODEL, "text_encoders/qwen3vl_32b_minimax_h3_int8
 H3_VIDEO_VAE = ModelFile(H3_SUPPORT_MODEL, "FL2VA/video_vae/source/model.safetensors", 10415548320)
 H3_AUDIO_VAE = ModelFile(H3_SUPPORT_MODEL, "FL2VA/audio_vae/model.safetensors", 605429308)
 H3_TURBO_LORA = ModelFile(H3_TURBO_MODEL, "minimax_h3_ref2v_turbo_4step_v0.1_bf16.safetensors", 1383677768)
-# Not in engine.yaml (no sha256 known, see its header); sizes and git blob ids are pinned in scripts/fetch-processor.sh.
+# Sizes and git blob ids are pinned in scripts/fetch-processor.sh; engine.yaml carries their sha256.
 H3_PROCESSOR = tuple(
     ModelFile(H3_SUPPORT_MODEL, f"{H3_PROCESSOR_DIR}/{name}", size)
     for name, size in (

@@ -1,0 +1,58 @@
+# Qwen-Image 2.1 text-to-image / image-to-image (bf16, DiffSynth) behind serveur_ia_image. The artifact
+# (deploy/engines/build-artifact-image.sh) carries the package, the shared base serveur_ia_diffsynth and
+# engines/diffsynth-common/requirements.txt (same venv as the video engines); the brain then creates {engineDir}/.venv from
+# requirements.txt on install.
+# Layout on disk: {modelsDir}/<model id>/<file path>. SERVEURIA_MODELS_JSON maps the files of the started model.
+# The DiT is the OFFICIAL one (transformer/, two shards). The NoctQ V4 DiT (CivitAI 2958896, converted on the owner's server
+# to the DiffSynth layout, one file) is imported as an alternative model: its import maps the first shard onto it, and the
+# engine then loads that single file instead of the two shards (serveur_ia_image/catalog.py resolve_dit).
+# Not in "files" below: the 9 processor files of Qwen/Qwen-Image-2.1 processor/ (small, not LFS, so Hugging Face gives
+# their git blob id but no sha256). The engine reads them from {modelsDir}/qwen-image-2.1/processor/; scripts/fetch-processor.sh
+# downloads them, checks them against the pinned blob ids and prints the lines to paste here.
+# Budget: studio-sequences docs/plans/2026-09-24-qualification-modules.md (RTX 3090 24 GiB, worker capped at 24 GiB RAM):
+# peak VRAM 16.4 GiB encoding, 14.0 GiB denoising 1024x1024 / 40 steps, 7.2 GiB decoding; the models are mounted one stage
+# at a time, so the budget is the encoder peak plus a margin. Re-measure on the server ("peak_vram_gib" in the result metrics).
+id: image-qwen
+module: image
+version: 0.1.0
+runtime:
+  kind: python-venv
+  command:
+    - "{engineDir}/.venv/bin/python"
+    - "-m"
+    - "serveur_ia_image"
+    - "--socket"
+    - "{socket}"
+  workingDir: "{engineDir}"
+  env:
+    # Segments that grow: a fragmented reserve would otherwise exceed the VRAM between two stages.
+    PYTORCH_CUDA_ALLOC_CONF: "expandable_segments:True"
+    # A generation never downloads anything.
+    HF_HUB_OFFLINE: "1"
+    TRANSFORMERS_OFFLINE: "1"
+    DIFFSYNTH_SKIP_DOWNLOAD: "True"
+    TOKENIZERS_PARALLELISM: "false"
+requirements:
+  gpus: { min: 1, max: 2 }
+  vramMibPerGpu: 18000   # 16.4 GiB encoding peak (3090 measurement) + margin; a smaller free card streams the models
+  hostRamMib: 24000      # the cap the old worker ran under (weights are read through the page cache)
+  minComputeCapability: "8.0"   # BF16 and the int8 attention kernels (sageattention) need Ampere or later
+  startupTimeoutSeconds: 900    # imports, CUDA context, the weights read once to warm the page cache
+  maxConcurrency: 1
+profiles:
+  normal:
+    args: []
+models:
+  # Qwen Research License: non-commercial use only. The brain shows it behind a licence acceptance.
+  - id: qwen-image-2.1
+    repo: Qwen/Qwen-Image-2.1
+    revision: 790c92633540aa0cb11d9abf19eb46d861714758
+    license: { id: qwen-research, url: "https://huggingface.co/Qwen/Qwen-Image-2.1/blob/790c92633540aa0cb11d9abf19eb46d861714758/LICENSE" }
+    files:
+      - { path: transformer/diffusion_pytorch_model-00001-of-00002.safetensors, bytes: 9968332504, sha256: 9e6bc2d641e67bf277895ea8777141044a38f3edb7101bc469b2961dd7c36b4b }
+      - { path: transformer/diffusion_pytorch_model-00002-of-00002.safetensors, bytes: 4261951904, sha256: 3aaf234dcbe128530479735854a346b5e3e66283b7c11db56f836bbd1c13ebaa }
+      - { path: text_encoder/model-00001-of-00004.safetensors, bytes: 4998056552, sha256: dde00291b5f7fb92013895310a3da0ddba78674df9f10d505d375243dc01fc6f }
+      - { path: text_encoder/model-00002-of-00004.safetensors, bytes: 4915962464, sha256: 9047faccc0a6d98496a52d55f27be1c94a9c259d1e283fbea0128d054a948d42 }
+      - { path: text_encoder/model-00003-of-00004.safetensors, bytes: 4915962496, sha256: 8c54187654c0176b73ae73785bf791dc9a14c9df7fb4310083a09d42048cb57e }
+      - { path: text_encoder/model-00004-of-00004.safetensors, bytes: 2704357976, sha256: 5311532aaaeae3259eb6a7b2c600636be1159adf7ded35f53579f7d0e7d43cdd }
+      - { path: vae/diffusion_pytorch_model.safetensors, bytes: 1350989512, sha256: a07a1b7c4ee2966a1b3bdc37de9b4f983d56937e46619f709a80b6e490675417 }
