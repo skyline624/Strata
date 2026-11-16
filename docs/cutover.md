@@ -20,7 +20,9 @@ It records what runs now, what each client must change, how to go back, and how 
 
 `compose.prod.yaml` adds to the stock compose file: the loopback listener `127.0.0.1:443`, the read-only weight mounts, the
 artifacts mount, `Logging__LogLevel__Microsoft.EntityFrameworkCore.Database.Command=Warning` (the stock log level prints
-every SQL command) and a bounded Docker log (50 MB x 5).
+every SQL command) a bounded Docker log (50 MB x 5) and `stop_grace_period: 120s`: with Maya loaded, a 10 s stop made Docker kill the container
+(exit 137, a zombie `maya` process, the cards held until it went away). Stop it with a loaded engine only through
+`docker compose stop`, and give it the time.
 
 The certificate to trust on clients is `/mnt/donnees/serveur-ia-prod/data/tls/cert.pem`. The old Caddy root certificate
 (under `/mnt/donnees/gestion/donnees/caddy`) is of no use any more.
