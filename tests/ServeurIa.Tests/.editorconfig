@@ -1,0 +1,4 @@
+[*.cs]
+# Test code: literal arrays and instance helpers keep the tests readable.
+dotnet_diagnostic.CA1861.severity = none
+dotnet_diagnostic.CA1822.severity = none

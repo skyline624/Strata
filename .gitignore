@@ -17,6 +17,6 @@ __pycache__/
 
 # Runtime data
 data/
-models/
+/models/
 engines-cache/
 *.db
