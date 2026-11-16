@@ -1,0 +1,519 @@
+using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
+using System.Threading.Channels;
+using Microsoft.Extensions.Logging;
+using ServeurIa.Core.Engines;
+using ServeurIa.Core.Hosting;
+using ServeurIa.Core.Profiles;
+using ServeurIa.Core.Scheduling;
+using ServeurIa.Core.Settings;
+
+namespace ServeurIa.Infrastructure.Scheduling;
+
+public sealed record SchedulerTimings
+{
+    /// <summary>Grace given to an engine that is evicted.</summary>
+    public TimeSpan StopGrace { get; init; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>While requests wait, the situation is re-read this often (VRAM, RAM and temperature change by themselves).</summary>
+    public TimeSpan Tick { get; init; } = TimeSpan.FromSeconds(2);
+}
+
+/// <summary>
+/// The arbiter of the cards (ADR 0001). One loop owns all state and reads commands from a channel, so there are
+/// no locks and the outcome only depends on the order of events. Placement itself is <see cref="PlacementPlanner"/>.
+/// </summary>
+public sealed class Scheduler : IScheduler, IAsyncDisposable
+{
+    public const string MaxTemperatureKey = "maxTemperatureC";
+    public const int DefaultMaxTemperatureC = 85;
+
+    private readonly IEngineCatalog _catalog;
+    private readonly IEngineSupervisor _supervisor;
+    private readonly IHostProbe _probe;
+    private readonly IProfileService _profiles;
+    private readonly ISettingsStore _settings;
+    private readonly ILogger<Scheduler> _logger;
+    private readonly SchedulerTimings _timings;
+    private readonly Channel<Command> _commands = Channel.CreateUnbounded<Command>(new UnboundedChannelOptions { SingleReader = true });
+    private readonly ConcurrentDictionary<Guid, Channel<SchedulerSnapshot>> _subscribers = new();
+    private readonly Task _loop;
+    private readonly Timer _tick;
+    private readonly Action<EngineEvent> _onEngineEvent;
+    private readonly Action _onProfileChanged;
+
+    // Loop-owned state.
+    private readonly List<Pending> _queue = [];
+    private readonly List<Pending> _awaitingReady = [];
+    private readonly Dictionary<Guid, Managed> _instances = [];
+    private readonly List<TaskCompletionSource> _drainWaiters = [];
+    private HostInfo? _lastHost;
+    private volatile SchedulerSnapshot _snapshot = new(DateTimeOffset.UtcNow, "", [], [], []);
+    private int _waiting;
+
+    public Scheduler(
+        IEngineCatalog catalog,
+        IEngineSupervisor supervisor,
+        IHostProbe probe,
+        IProfileService profiles,
+        ISettingsStore settings,
+        ILogger<Scheduler> logger,
+        SchedulerTimings? timings = null)
+    {
+        _catalog = catalog;
+        _supervisor = supervisor;
+        _probe = probe;
+        _profiles = profiles;
+        _settings = settings;
+        _logger = logger;
+        _timings = timings ?? new SchedulerTimings();
+        _onEngineEvent = e => _commands.Writer.TryWrite(new EngineEventCommand(e));
+        _onProfileChanged = () => _commands.Writer.TryWrite(new Reevaluate());
+        _supervisor.Events += _onEngineEvent;
+        _profiles.ActiveChanged += _onProfileChanged;
+        _tick = new Timer(
+            _ =>
+            {
+                if (Volatile.Read(ref _waiting) > 0)
+                {
+                    _commands.Writer.TryWrite(new Reevaluate());
+                }
+            },
+            null,
+            _timings.Tick,
+            _timings.Tick);
+        _loop = Task.Run(RunAsync);
+        _commands.Writer.TryWrite(new Reevaluate());
+    }
+
+    public SchedulerSnapshot Snapshot => _snapshot;
+
+    public async Task<Lease> AcquireAsync(WorkRequest request, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        var pending = new Pending(request);
+        await using var registration = ct.Register(
+            static state =>
+            {
+                var (self, p, token) = ((Scheduler, Pending, CancellationToken))state!;
+                p.Lease.TrySetCanceled(token);
+                self._commands.Writer.TryWrite(new Cancel(p.Request.Id));
+            },
+            (this, pending, ct));
+        ObjectDisposedException.ThrowIf(!_commands.Writer.TryWrite(new Enqueue(pending)), this);
+        return await pending.Lease.Task;
+    }
+
+    public async IAsyncEnumerable<SchedulerSnapshot> SubscribeAsync([EnumeratorCancellation] CancellationToken ct)
+    {
+        var id = Guid.NewGuid();
+        var channel = Channel.CreateBounded<SchedulerSnapshot>(new BoundedChannelOptions(1)
+        {
+            FullMode = BoundedChannelFullMode.DropOldest,
+            SingleReader = true,
+        });
+        channel.Writer.TryWrite(_snapshot);
+        _subscribers[id] = channel;
+        try
+        {
+            await foreach (var snapshot in channel.Reader.ReadAllAsync(ct))
+            {
+                yield return snapshot;
+            }
+        }
+        finally
+        {
+            _subscribers.TryRemove(id, out _);
+        }
+    }
+
+    public Task DrainDisallowedAsync(CancellationToken ct)
+    {
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        ObjectDisposedException.ThrowIf(!_commands.Writer.TryWrite(new Drain(done)), this);
+        return done.Task.WaitAsync(ct);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _supervisor.Events -= _onEngineEvent;
+        _profiles.ActiveChanged -= _onProfileChanged;
+        await _tick.DisposeAsync();
+        _commands.Writer.TryComplete();
+        await _loop;
+        foreach (var subscriber in _subscribers.Values)
+        {
+            subscriber.Writer.TryComplete();
+        }
+    }
+
+    private async Task RunAsync()
+    {
+        var reader = _commands.Reader;
+        while (await reader.WaitToReadAsync())
+        {
+            while (reader.TryRead(out var command))
+            {
+                Apply(command);
+            }
+
+            try
+            {
+                await EvaluateAsync();
+            }
+            catch (Exception e)
+            {
+                _logger.LogError(e, "scheduler evaluation failed");
+            }
+        }
+
+        foreach (var pending in _queue.Concat(_awaitingReady))
+        {
+            pending.Lease.TrySetException(new ObjectDisposedException(nameof(Scheduler)));
+        }
+
+        foreach (var waiter in _drainWaiters)
+        {
+            waiter.TrySetCanceled();
+        }
+    }
+
+    private void Apply(Command command)
+    {
+        switch (command)
+        {
+            case Enqueue e:
+                _queue.Add(e.Pending);
+                break;
+            case Cancel c:
+                CancelRequest(c.RequestId);
+                break;
+            case Release r:
+                if (_instances.TryGetValue(r.InstanceId, out var released))
+                {
+                    released.Leases--;
+                    released.LastUsed = DateTimeOffset.UtcNow;
+                }
+
+                break;
+            case Drain d:
+                _drainWaiters.Add(d.Done);
+                break;
+            case EngineEventCommand ev:
+                OnEngineEvent(ev.Event);
+                break;
+            case Reevaluate:
+                break;
+        }
+    }
+
+    private void CancelRequest(Guid requestId)
+    {
+        if (_queue.FirstOrDefault(p => p.Request.Id == requestId) is { } queued)
+        {
+            _queue.Remove(queued);
+            queued.Lease.TrySetCanceled();
+        }
+        else if (_awaitingReady.FirstOrDefault(p => p.Request.Id == requestId) is { } waiting)
+        {
+            _awaitingReady.Remove(waiting);
+            Unclaim(waiting);
+            waiting.Lease.TrySetCanceled();
+        }
+    }
+
+    private void Unclaim(Pending pending)
+    {
+        if (pending.InstanceId is { } id && _instances.TryGetValue(id, out var m))
+        {
+            m.Leases--;
+        }
+    }
+
+    private void OnEngineEvent(EngineEvent e)
+    {
+        if (!_instances.TryGetValue(e.Instance.Id, out var m))
+        {
+            return;
+        }
+
+        switch (e.Kind)
+        {
+            case EngineEventKind.Ready:
+                foreach (var pending in _awaitingReady.Where(p => p.InstanceId == m.Instance.Id).ToList())
+                {
+                    _awaitingReady.Remove(pending);
+                    Grant(pending, m);
+                }
+
+                break;
+            case EngineEventKind.Exited or EngineEventKind.Failed:
+                _instances.Remove(m.Instance.Id);
+                foreach (var pending in _awaitingReady.Where(p => p.InstanceId == m.Instance.Id).ToList())
+                {
+                    _awaitingReady.Remove(pending);
+                    pending.Lease.TrySetException(new EngineStartException(m.Instance.FailureReason ?? $"engine {m.Instance.EngineId} stopped before it was ready"));
+                }
+
+                break;
+        }
+    }
+
+    private void Grant(Pending pending, Managed m)
+    {
+        var lease = new Lease(
+            pending.Request.Id,
+            m.Instance,
+            m.Instance.GpuIndexes,
+            _ =>
+            {
+                _commands.Writer.TryWrite(new Release(m.Instance.Id));
+                return ValueTask.CompletedTask;
+            });
+        if (pending.Lease.TrySetResult(lease))
+        {
+            m.LastUsed = DateTimeOffset.UtcNow;
+        }
+        else
+        {
+            // The caller gave up at the same moment.
+            m.Leases--;
+        }
+    }
+
+    private async Task EvaluateAsync()
+    {
+        HostInfo host;
+        try
+        {
+            host = _lastHost = await _probe.ProbeAsync(CancellationToken.None);
+        }
+        catch (Exception e)
+        {
+            _logger.LogWarning(e, "host probe failed");
+            if (_lastHost is null)
+            {
+                return;
+            }
+
+            host = _lastHost;
+        }
+
+        var profile = await _profiles.GetActiveAsync(CancellationToken.None);
+        var maxTemperature = await _settings.GetAsync<int?>(MaxTemperatureKey, CancellationToken.None) ?? DefaultMaxTemperatureC;
+
+        _queue.RemoveAll(p => p.Lease.Task.IsCompleted); // cancelled by the caller; the Cancel command is on its way
+        EvictDisallowed(profile);
+        while (_queue.Count > 0 && await PlaceNextAsync(host, profile, maxTemperature))
+        {
+        }
+
+        var state = BuildState(host, profile, maxTemperature);
+        foreach (var (request, plan) in PlacementPlanner.Evaluate(state, [.. _queue.Select(p => p.Request)]))
+        {
+            _queue.First(p => p.Request.Id == request.Id).WaitReason = (plan as WaitPlan)?.Reason;
+        }
+
+        Volatile.Write(ref _waiting, _queue.Count + _awaitingReady.Count + _drainWaiters.Count);
+        if (_drainWaiters.Count > 0 && !_instances.Values.Any(m => !profile.AllowsAll(m.Instance.EngineId, m.Instance.GpuIndexes)))
+        {
+            _drainWaiters.ForEach(w => w.TrySetResult());
+            _drainWaiters.Clear();
+        }
+
+        Publish(host, profile, state);
+    }
+
+    /// <summary>Applies the plan of the first request that can move. False when none can.</summary>
+    private async Task<bool> PlaceNextAsync(HostInfo host, Profile profile, int maxTemperature)
+    {
+        var state = BuildState(host, profile, maxTemperature);
+        if (PlacementPlanner.Next(state, [.. _queue.Select(p => p.Request)]) is not { } next)
+        {
+            return false;
+        }
+
+        var (request, plan) = next;
+        var pending = _queue.First(p => p.Request.Id == request.Id);
+        switch (plan)
+        {
+            case RejectPlan reject:
+                _queue.Remove(pending);
+                pending.Lease.TrySetException(new SchedulerRejectedException(reject.Reason));
+                break;
+            case ReusePlan reuse:
+                _queue.Remove(pending);
+                Claim(pending, _instances[reuse.InstanceId]);
+                break;
+            case StartPlan { Evict.Count: > 0 } start:
+                // The request stays queued: the engines stop first, then the next evaluation starts it.
+                foreach (var id in start.Evict)
+                {
+                    Evict(_instances[id]);
+                }
+
+                break;
+            case StartPlan start:
+                _queue.Remove(pending);
+                await StartEngineAsync(pending, start, profile);
+                break;
+        }
+
+        return true;
+    }
+
+    private void Claim(Pending pending, Managed m)
+    {
+        m.Leases++;
+        pending.InstanceId = m.Instance.Id;
+        if (m.Instance.State == InstanceState.Ready)
+        {
+            Grant(pending, m);
+        }
+        else
+        {
+            _awaitingReady.Add(pending);
+        }
+    }
+
+    private async Task StartEngineAsync(Pending pending, StartPlan start, Profile profile)
+    {
+        try
+        {
+            var instance = await _supervisor.StartAsync(start.Engine.Id, profile.EngineArgsProfile, start.GpuIndexes, CancellationToken.None);
+            var requirements = start.Engine.Requirements;
+            var managed = new Managed(
+                instance,
+                pending.Request.ModelId,
+                pending.Request.EstimatedVramMib ?? requirements.VramMibPerGpu,
+                requirements.HostRamMib,
+                requirements.MaxConcurrency);
+            _instances[instance.Id] = managed;
+            Claim(pending, managed);
+        }
+        catch (Exception e)
+        {
+            _logger.LogWarning(e, "cannot start engine {Engine}", start.Engine.Id);
+            pending.Lease.TrySetException(e);
+        }
+    }
+
+    private void Evict(Managed m)
+    {
+        if (m.Evicting)
+        {
+            return;
+        }
+
+        m.Evicting = true;
+        _logger.LogInformation("evicting idle engine {Engine} ({Instance})", m.Instance.EngineId, m.Instance.Id);
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await _supervisor.StopAsync(m.Instance, _timings.StopGrace);
+            }
+            catch (Exception e)
+            {
+                _logger.LogWarning(e, "stopping engine {Engine} failed", m.Instance.EngineId);
+            }
+        });
+    }
+
+    /// <summary>The profile forbids a card an idle engine sits on: stop it. Leased ones stop after their last lease.</summary>
+    private void EvictDisallowed(Profile profile)
+    {
+        foreach (var m in _instances.Values.Where(m => m.Leases == 0 && !profile.AllowsAll(m.Instance.EngineId, m.Instance.GpuIndexes)).ToList())
+        {
+            Evict(m);
+        }
+    }
+
+    private PlacementState BuildState(HostInfo host, Profile profile, int maxTemperature) =>
+        new(_catalog.All, host, [.. _instances.Values.Select(ToPlaced)], profile, maxTemperature);
+
+    private static PlacedInstance ToPlaced(Managed m) =>
+        new(
+            m.Instance.Id,
+            m.Instance.EngineId,
+            m.ModelId,
+            m.Evicting ? InstanceState.Stopping : m.Instance.State,
+            m.Instance.GpuIndexes,
+            m.VramMibPerGpu,
+            m.HostRamMib,
+            m.Leases,
+            m.MaxConcurrency,
+            m.LastUsed,
+            m.Instance.ProcessId);
+
+    private void Publish(HostInfo host, Profile profile, PlacementState state)
+    {
+        var gpus = host.Gpus.Select(g =>
+        {
+            var owners = state.Instances.Where(i => i.Gpus.Contains(g.Index)).ToList();
+            var reserved = owners.Sum(i => i.VramMibPerGpu);
+            return new GpuView(g.Index, g.Name, g.VramTotalMib, g.VramTotalMib - Math.Max(g.VramUsedMib, reserved), g.TemperatureC, [.. owners.Select(i => i.Id)]);
+        });
+        var queue = _queue.Select(p => new QueueEntry(
+            p.Request.Id,
+            p.Request.Module,
+            p.Request.EngineId,
+            p.Request.ModelId,
+            p.Request.Priority,
+            p.Request.AccountId,
+            p.EnqueuedAt,
+            p.WaitReason));
+        var snapshot = new SchedulerSnapshot(DateTimeOffset.UtcNow, profile.Name, [.. queue], state.Instances, [.. gpus]);
+        _snapshot = snapshot;
+        foreach (var subscriber in _subscribers.Values)
+        {
+            subscriber.Writer.TryWrite(snapshot);
+        }
+    }
+
+    private abstract record Command;
+
+    private sealed record Enqueue(Pending Pending) : Command;
+
+    private sealed record Cancel(Guid RequestId) : Command;
+
+    private sealed record Release(Guid InstanceId) : Command;
+
+    private sealed record Drain(TaskCompletionSource Done) : Command;
+
+    private sealed record EngineEventCommand(EngineEvent Event) : Command;
+
+    private sealed record Reevaluate : Command;
+
+    private sealed class Pending(WorkRequest request)
+    {
+        public WorkRequest Request { get; } = request;
+
+        public TaskCompletionSource<Lease> Lease { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public DateTimeOffset EnqueuedAt { get; } = DateTimeOffset.UtcNow;
+
+        public string? WaitReason { get; set; }
+
+        public Guid? InstanceId { get; set; }
+    }
+
+    private sealed class Managed(EngineInstance instance, string? modelId, int vramMibPerGpu, int hostRamMib, int maxConcurrency)
+    {
+        public EngineInstance Instance { get; } = instance;
+
+        public string? ModelId { get; } = modelId;
+
+        public int VramMibPerGpu { get; } = vramMibPerGpu;
+
+        public int HostRamMib { get; } = hostRamMib;
+
+        public int MaxConcurrency { get; } = maxConcurrency;
+
+        public int Leases { get; set; }
+
+        public DateTimeOffset LastUsed { get; set; } = DateTimeOffset.UtcNow;
+
+        public bool Evicting { get; set; }
+    }
+}

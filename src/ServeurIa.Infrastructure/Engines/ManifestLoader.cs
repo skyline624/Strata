@@ -105,6 +105,11 @@ public static partial class ManifestLoader
             errors.Add("requirements.startupTimeoutSeconds must be > 0");
         }
 
+        if (req.MaxConcurrency < 1)
+        {
+            errors.Add("requirements.maxConcurrency must be >= 1");
+        }
+
         if (req.MinComputeCapability is { } cc && !ComputeCapabilityPattern().IsMatch(cc))
         {
             errors.Add($"requirements.minComputeCapability '{cc}' must look like 8.6");
@@ -127,7 +132,7 @@ public static partial class ManifestLoader
             dto.Module ?? "",
             dto.Version ?? "",
             new EngineRuntime(kind, runtime?.Command ?? [], runtime?.WorkingDir, runtime?.Env ?? []),
-            new EngineRequirements(new GpuRange(gpus.Min, gpus.Max), req.VramMibPerGpu, req.HostRamMib, req.MinComputeCapability, req.StartupTimeoutSeconds),
+            new EngineRequirements(new GpuRange(gpus.Min, gpus.Max), req.VramMibPerGpu, req.HostRamMib, req.MinComputeCapability, req.StartupTimeoutSeconds, req.MaxConcurrency),
             profiles,
             models);
     }
@@ -239,6 +244,8 @@ public static partial class ManifestLoader
         public string? MinComputeCapability { get; set; }
 
         public int StartupTimeoutSeconds { get; set; } = 120;
+
+        public int MaxConcurrency { get; set; } = 1;
     }
 
     private sealed class ProfileDto

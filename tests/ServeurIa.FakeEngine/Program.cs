@@ -1,18 +1,28 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using ServeurIa.Contracts.Engine.V1;
 using ServeurIa.Engine.Sdk;
 using ServeurIa.FakeEngine;
 
-// Env knobs: FAKE_ENGINE_STARTUP_DELAY_MS, FAKE_ENGINE_VRAM_MIB, FAKE_ENGINE_CRASH_AFTER_MS, FAKE_ENGINE_TOKEN_DELAY_MS.
+// Env knobs: FAKE_ENGINE_STARTUP_DELAY_MS, FAKE_ENGINE_VRAM_MIB, FAKE_ENGINE_CRASH_AFTER_MS, FAKE_ENGINE_TOKEN_DELAY_MS,
+// FAKE_ENGINE_IGNORE_SHUTDOWN (1: the Shutdown RPC answers but the engine keeps running).
 return await EngineHost.RunAsync(
     args,
     new EngineOptions { Module = "fake", Version = "0.1.0", Capabilities = ["llm", "audio"] },
-    builder => builder.Services.AddSingleton<FakeLlmService>().AddSingleton<FakeAudioService>(),
+    builder =>
+    {
+        builder.Services.AddSingleton<FakeLlmService>().AddSingleton<FakeAudioService>();
+        if (FakeEnv.Int("FAKE_ENGINE_IGNORE_SHUTDOWN", 0) == 1)
+        {
+            builder.Services.AddGrpc(o => o.Interceptors.Add<IgnoreShutdownInterceptor>());
+        }
+    },
     app =>
     {
         app.MapGrpcService<FakeLlmService>();
         app.MapGrpcService<FakeAudioService>();
+        app.Logger.LogInformation("fake engine: CUDA_VISIBLE_DEVICES={Devices}", Environment.GetEnvironmentVariable("CUDA_VISIBLE_DEVICES"));
 
         var state = app.Services.GetRequiredService<EngineStateTracker>();
         var vramBytes = (ulong)FakeEnv.Int("FAKE_ENGINE_VRAM_MIB", 0) * 1024 * 1024;

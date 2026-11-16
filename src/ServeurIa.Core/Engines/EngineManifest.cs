@@ -1,5 +1,6 @@
 namespace ServeurIa.Core.Engines;
 
+[System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter))]
 public enum RuntimeKind
 {
     Dotnet,
@@ -15,7 +16,8 @@ public sealed record EngineManifest(
     EngineRuntime Runtime,
     EngineRequirements Requirements,
     IReadOnlyDictionary<string, EngineProfile> Profiles,
-    IReadOnlyList<ModelSpec> Models);
+    IReadOnlyList<ModelSpec> Models,
+    string EngineDir = "");
 
 /// <summary>Command and working dir may contain {engineDir} {modelsDir} {dataDir} {socket}.</summary>
 public sealed record EngineRuntime(
@@ -31,7 +33,8 @@ public sealed record EngineRequirements(
     int VramMibPerGpu,
     int HostRamMib,
     string? MinComputeCapability,
-    int StartupTimeoutSeconds);
+    int StartupTimeoutSeconds,
+    int MaxConcurrency = 1);
 
 /// <summary>Extra command-line arguments for a profile.</summary>
 public sealed record EngineProfile(IReadOnlyList<string> Args);
