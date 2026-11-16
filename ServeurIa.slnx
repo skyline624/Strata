@@ -10,6 +10,9 @@
   <Folder Name="/modules/llm/">
     <Project Path="modules/llm/ServeurIa.Modules.Llm/ServeurIa.Modules.Llm.csproj" />
   </Folder>
+  <Folder Name="/modules/video/">
+    <Project Path="modules/video/ServeurIa.Modules.Video/ServeurIa.Modules.Video.csproj" />
+  </Folder>
   <Folder Name="/src/">
     <Project Path="src/ServeurIa.Brain/ServeurIa.Brain.csproj" />
     <Project Path="src/ServeurIa.Contracts/ServeurIa.Contracts.csproj" />

@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using ServeurIa.Core.Access;
 using ServeurIa.Core.Domain;
+using ServeurIa.Core.Media;
 using IModelCacheKeyFactory = Microsoft.EntityFrameworkCore.Infrastructure.IModelCacheKeyFactory;
 
 namespace ServeurIa.Infrastructure.Persistence;
@@ -111,6 +112,15 @@ public class BrainDbContext : DbContext
         {
             e.ToTable("AuditLog");
             e.HasIndex(a => a.At);
+        });
+
+        modelBuilder.Entity<MediaAsset>(e =>
+        {
+            e.ToTable("MediaAssets");
+            e.HasOne<Account>().WithMany().HasForeignKey(m => m.AccountId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(m => new { m.AccountId, m.Sha256 }).IsUnique();
+            e.HasIndex(m => new { m.AccountId, m.CreatedAt });
+            e.Property(m => m.Kind).HasConversion<string>();
         });
 
         foreach (var contributor in _contributors)

@@ -6,6 +6,7 @@
     <ProjectReference Include="../ServeurIa.Contracts/ServeurIa.Contracts.csproj" />
     <ProjectReference Include="../../modules/llm/ServeurIa.Modules.Llm/ServeurIa.Modules.Llm.csproj" />
     <ProjectReference Include="../../modules/audio/ServeurIa.Modules.Audio/ServeurIa.Modules.Audio.csproj" />
+    <ProjectReference Include="../../modules/video/ServeurIa.Modules.Video/ServeurIa.Modules.Video.csproj" />
   </ItemGroup>
 
   <ItemGroup>

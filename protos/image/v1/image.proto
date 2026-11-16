@@ -1,0 +1,84 @@
+syntax = "proto3";
+
+package serveuria.image.v1;
+
+option csharp_namespace = "ServeurIa.Contracts.Image.V1";
+
+// Still image generation (Qwen-Image 2.1). Cancelling the streaming call stops the work.
+service Image {
+  rpc Generate(ImageRequest) returns (stream ImageEvent);
+  rpc ListModels(ListImageModelsRequest) returns (ListImageModelsReply);
+}
+
+message Reference {
+  // File on a volume shared with the engine.
+  string path = 1;
+  // "edit" (image-to-image source) | "subject" | "style" | "" (engine default).
+  string role = 2;
+}
+
+message LoraWeight {
+  string path = 1;
+  float weight = 2;
+}
+
+message ImageRequest {
+  // Manifest model id (e.g. "qwen-image-2.1", or an imported alternative DiT).
+  string model = 1;
+  string prompt = 2;
+  string negative_prompt = 3;
+  repeated Reference references = 4;
+  // Image-to-image strength in [0,1]; 0 = engine default. Ignored without an "edit" reference.
+  float strength = 5;
+  uint32 width = 6;
+  uint32 height = 7;
+  uint32 steps = 8;
+  optional float guidance = 9;
+  optional uint64 seed = 10;
+  // Number of images; image i uses seed + i.
+  uint32 count = 11;
+  repeated LoraWeight loras = 12;
+  // Directory where the engine writes PNG files (exists, shared volume).
+  string output_dir = 13;
+}
+
+message Progress {
+  double done = 1;
+  double total = 2;
+  string stage = 3;
+}
+
+message GeneratedImage {
+  string path = 1;
+  uint32 width = 2;
+  uint32 height = 3;
+  uint64 seed = 4;
+}
+
+message ImageResult {
+  repeated GeneratedImage images = 1;
+  // Engine-side measurements (JSON object).
+  string metrics_json = 2;
+}
+
+message ImageEvent {
+  oneof event {
+    Progress progress = 1;
+    // Sent once per finished image, so the UI can show images as they come.
+    GeneratedImage image = 2;
+    ImageResult result = 3;
+  }
+}
+
+message ListImageModelsRequest {}
+
+message ImageModelInfo {
+  string id = 1;
+  bool image_to_image = 2;
+  bool loras = 3;
+  uint32 max_count = 4;
+}
+
+message ListImageModelsReply {
+  repeated ImageModelInfo models = 1;
+}

@@ -19,6 +19,7 @@ public static class McpExtensions
             .AddAuthorizationFilters()
             .WithTools<LlmTools>()
             .WithTools<AudioTools>()
+            .WithTools<VideoTools>()
             .WithTools<SystemTools>();
         return services;
     }

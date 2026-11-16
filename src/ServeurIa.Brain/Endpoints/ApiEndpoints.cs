@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using ServeurIa.Brain.Access;
+using ServeurIa.Core.Media;
 
 namespace ServeurIa.Brain.Endpoints;
 
@@ -9,6 +10,8 @@ public static class ApiEndpoints
     {
         services.AddProblemDetails();
         services.AddOpenApi();
+        // The media library takes uploads of up to 2 GiB.
+        services.Configure<Microsoft.AspNetCore.Http.Features.FormOptions>(o => o.MultipartBodyLengthLimit = Math.Max(o.MultipartBodyLengthLimit, IMediaStore.MaxUploadBytes));
         services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
         return services;
     }
@@ -36,6 +39,7 @@ public static class ApiEndpoints
         api.MapKeyEndpoints();
         api.MapModelEndpoints();
         api.MapTaskEndpoints();
+        api.MapMediaEndpoints();
         return app;
     }
 }

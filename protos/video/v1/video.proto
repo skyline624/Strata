@@ -1,0 +1,105 @@
+syntax = "proto3";
+
+package serveuria.video.v1;
+
+option csharp_namespace = "ServeurIa.Contracts.Video.V1";
+
+// Video + audio sequence generation (MiniMax H3, LTX-2.5).
+// Cancelling the streaming call stops the work.
+service Video {
+  rpc Generate(VideoRequest) returns (stream VideoEvent);
+  rpc ListModels(ListVideoModelsRequest) returns (ListVideoModelsReply);
+}
+
+enum VideoMode {
+  VIDEO_MODE_UNSPECIFIED = 0;
+  // Text only.
+  VIDEO_MODE_TEXT = 1;
+  // First frame and/or last frame given as images.
+  VIDEO_MODE_FRAMES = 2;
+  // Reference images/videos with roles (H3 ref2va).
+  VIDEO_MODE_REFERENCES = 3;
+  // Continue a previous sequence without a cut (uses its last frames and audio).
+  VIDEO_MODE_CONTINUATION = 4;
+}
+
+message Reference {
+  // File on a volume shared with the engine.
+  string path = 1;
+  // "structure" | "character" | "style" | "" (engine default).
+  string role = 2;
+}
+
+message LoraWeight {
+  // Absolute path of the .safetensors file.
+  string path = 1;
+  float weight = 2;
+}
+
+message VideoRequest {
+  // Manifest model id (e.g. "minimax-h3", "ltx-2.5", or an imported alternative DiT).
+  string model = 1;
+  VideoMode mode = 2;
+  string prompt = 3;
+  string negative_prompt = 4;
+  string first_frame_path = 5;
+  string last_frame_path = 6;
+  repeated Reference references = 7;
+  // Imposed audio track (music) or the previous sequence for continuation.
+  string audio_path = 8;
+  string continue_from_path = 9;
+  repeated LoraWeight loras = 10;
+  uint32 width = 11;
+  uint32 height = 12;
+  // Frame count; the engine rounds to its grid (17n+5 for H3, 8n+1 for LTX) and reports the value used.
+  uint32 frames = 13;
+  uint32 fps = 14;
+  uint32 steps = 15;
+  optional uint64 seed = 16;
+  optional float guidance = 17;
+  // H3 Turbo LoRA (few steps).
+  bool turbo = 18;
+  // Where the engine writes the MP4 (video + audio). Directory exists, shared volume.
+  string output_path = 19;
+}
+
+message Progress {
+  double done = 1;
+  double total = 2;
+  string stage = 3;
+}
+
+message VideoResult {
+  string output_path = 1;
+  uint32 width = 2;
+  uint32 height = 3;
+  uint32 frames = 4;
+  uint32 fps = 5;
+  uint64 seed = 6;
+  double duration_seconds = 7;
+  // Engine-side measurements (JSON object: step timings, peak VRAM...).
+  string metrics_json = 8;
+}
+
+message VideoEvent {
+  oneof event {
+    Progress progress = 1;
+    VideoResult result = 2;
+  }
+}
+
+message ListVideoModelsRequest {}
+
+message VideoModelInfo {
+  string id = 1;
+  repeated VideoMode modes = 2;
+  // "17n+5" or "8n+1".
+  string frame_grid = 3;
+  uint32 default_fps = 4;
+  bool turbo = 5;
+  bool loras = 6;
+}
+
+message ListVideoModelsReply {
+  repeated VideoModelInfo models = 1;
+}

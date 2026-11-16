@@ -1,0 +1,63 @@
+# MiniMax H3 video + audio (fl2va and ref2va DiT, int8 ConvRot) behind serveur_ia_video. The artifact (deploy/engines/build-artifact-video.sh h3)
+# carries the package, the shared base serveur_ia_diffsynth and engines/diffsynth-common/requirements.txt; the brain
+# then creates {engineDir}/.venv from requirements.txt on install.
+# Layout on disk: {modelsDir}/<model id>/<file path>. SERVEURIA_MODELS_JSON maps the files of the started model; the
+# files of the other models of this engine are found under {modelsDir}/<model id>/ (see catalog.py).
+# Both cards, always: the encoder (25 GiB) and the DiT (19.5 GiB) are split across them, one stage at a time.
+# Not in "files" below: the 7 processor files of MiniMaxAI/MiniMax-H3 FL2VA/processor/ (small, not LFS, so Hugging Face
+# gives their git blob id but no sha256). The engine reads them from {modelsDir}/minimax-h3-support/FL2VA/processor/ or
+# from SERVEURIA_MODELS_JSON; scripts/fetch-processor.sh downloads them and prints the lines to paste here.
+id: video-h3
+module: video
+version: 0.1.0
+runtime:
+  kind: python-venv
+  command:
+    - "{engineDir}/.venv/bin/python"
+    - "-m"
+    - "serveur_ia_video"
+    - "--family"
+    - "h3"
+    - "--socket"
+    - "{socket}"
+  workingDir: "{engineDir}"
+  env:
+    # Segments that grow: a fragmented reserve would otherwise exceed the VRAM between two stages.
+    PYTORCH_CUDA_ALLOC_CONF: "expandable_segments:True"
+    # A generation never downloads anything.
+    HF_HUB_OFFLINE: "1"
+    TOKENIZERS_PARALLELISM: "false"
+requirements:
+  gpus: { min: 2, max: 2 }
+  vramMibPerGpu: 22000   # budget per card; from the 2x RTX 3090 measurements of studio-sequences, to re-measure on the server
+  hostRamMib: 40000
+  minComputeCapability: "8.0"   # int8 ConvRot kernels and BF16 need Ampere or later
+  startupTimeoutSeconds: 1200   # imports, CUDA context, the weights read once to warm the page cache
+  maxConcurrency: 1
+profiles:
+  normal:
+    args: []
+models:
+  - id: minimax-h3
+    repo: Comfy-Org/MiniMax-H3
+    revision: 1c41cfca8ebba91d0af792a05c5761fb2c3a7975
+    license: { id: minimax-h3-community-license-agreement, url: "https://huggingface.co/MiniMaxAI/MiniMax-H3/blob/main/LICENSE" }
+    files:
+      - { path: diffusion_models/minimax_h3_fl2va_pruned_int8_convrot.safetensors, bytes: 20970379616, sha256: e889202c41dafb67b10d67b97f0d8541508036a6090af23425a5c2615d03c47a }
+      - { path: diffusion_models/minimax_h3_ref2va_pruned_int8_convrot.safetensors, bytes: 20970379616, sha256: 9255f52b6677845ad238f20dfaafa94727053694127ab7f255c048f0f9365779 }
+      - { path: text_encoders/qwen3vl_32b_minimax_h3_int8_convrot.safetensors, bytes: 27141342152, sha256: bc2ced0fbea64757fa9acddccfc0b3f4819d1dcf1da6c124d690d368be283923 }
+  # VAEs and processor come from another repository than the DiT and the encoder: a model has one repo and one revision.
+  - id: minimax-h3-support
+    repo: MiniMaxAI/MiniMax-H3
+    revision: 42ed227ee7df40d41602854ae760620d6eb651fe
+    license: { id: minimax-h3-community-license-agreement, url: "https://huggingface.co/MiniMaxAI/MiniMax-H3/blob/main/LICENSE" }
+    files:
+      - { path: FL2VA/video_vae/source/model.safetensors, bytes: 10415548320, sha256: 5f0c2e161d895a9fee7645ca32d4a7e3a22b90cacfcbeba62ec999cdbbefe0d3 }
+      - { path: FL2VA/audio_vae/model.safetensors, bytes: 605429308, sha256: 37dddc2f3e6d5d5139d823d5ea283bbf304dadcb885b1ccda818aa13dade5ea2 }
+  # Turbo LoRA (LightX2V, distilled from ref2va, validated at 6 steps on 2x RTX 3090).
+  - id: minimax-h3-turbo
+    repo: lightx2v/Minimax-h3-Turbo
+    revision: 3ec17a324ced54151364f24f8b5fb6bf7e26414f
+    license: { id: minimax-h3-community-license-agreement, url: "https://huggingface.co/MiniMaxAI/MiniMax-H3/blob/main/LICENSE" }
+    files:
+      - { path: minimax_h3_ref2v_turbo_4step_v0.1_bf16.safetensors, bytes: 1383677768, sha256: 9e642fc8749c74f8da5e2382877ab5c7aa37b9a73b7fd0d6d457bd1b3cb1ae99 }

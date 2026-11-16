@@ -10,6 +10,8 @@
 
   <ItemGroup>
     <None Include="engine.yaml" CopyToOutputDirectory="PreserveNewest" />
+    <!-- A tiny valid MP4 (1 s, with sound) that the fake video engine hands out. -->
+    <None Include="fixture.mp4" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

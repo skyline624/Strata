@@ -4,10 +4,12 @@ using ServeurIa.Brain.Hosting;
 using ServeurIa.Brain.Mcp;
 using ServeurIa.Core.Modules;
 using ServeurIa.Infrastructure;
+using ServeurIa.Infrastructure.Media;
 using ServeurIa.Infrastructure.Models;
 using ServeurIa.Infrastructure.Persistence;
 using ServeurIa.Modules.Audio;
 using ServeurIa.Modules.Llm;
+using ServeurIa.Modules.Video;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Configuration.AddEnvironmentVariables("SERVEURIA_");
@@ -17,11 +19,12 @@ builder.Services
     .AddPersistence()
     .AddAccess()
     .AddModelStore()
+    .AddMediaLibrary(builder.Configuration)
     .AddEngineRuntime(builder.Configuration)
     .AddBrainApi()
     .AddBrainMcp();
 
-IBrainModule[] modules = [new LlmModule(), new AudioModule()];
+IBrainModule[] modules = [new LlmModule(), new AudioModule(), new VideoModule()];
 foreach (var module in modules)
 {
     module.AddServices(builder.Services, builder.Configuration);

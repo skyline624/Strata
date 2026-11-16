@@ -21,6 +21,7 @@ public static class AccessExtensions
     private const string AutoScheme = "auto";
     private const string ConsolePolicy = "console";
     private const string ConsoleOrAdminPolicy = "console-or-admin";
+    private const string MediaPolicy = "media";
 
     /// <summary>Console cookie + API keys, scope policies, CSRF, and <see cref="ICurrentAccount"/>.</summary>
     public static IServiceCollection AddAccess(this IServiceCollection services)
@@ -66,6 +67,11 @@ public static class AccessExtensions
             }
 
             o.AddPolicy(ConsolePolicy, p => p.RequireAssertion(c => c.User.Identity?.AuthenticationType == ConsoleScheme));
+            // The shared library serves the Video and Image modules: console users, and keys of either scope.
+            o.AddPolicy(MediaPolicy, p => p.RequireAuthenticatedUser().RequireAssertion(c =>
+                c.User.Identity?.AuthenticationType != ApiKeyScheme
+                || c.User.HasClaim(ScopeHandler.ScopeClaim, Scopes.Video)
+                || c.User.HasClaim(ScopeHandler.ScopeClaim, "image")));
             o.AddPolicy(ConsoleOrAdminPolicy, p => p.RequireAuthenticatedUser().RequireAssertion(c =>
                 c.User.Identity?.AuthenticationType == ConsoleScheme || ScopeHandler.IsAdminKey(c.User)));
         });
@@ -85,6 +91,10 @@ public static class AccessExtensions
     /// <summary>Console users pass every non-admin scope; API keys need the scope; <c>admin</c> needs an admin account.</summary>
     public static TBuilder RequireScope<TBuilder>(this TBuilder builder, string scope)
         where TBuilder : IEndpointConventionBuilder => builder.RequireAuthorization(ScopePolicy(scope));
+
+    /// <summary>The media library: any console user, or a key with the <c>video</c> or the <c>image</c> scope.</summary>
+    public static TBuilder RequireMediaAccess<TBuilder>(this TBuilder builder)
+        where TBuilder : IEndpointConventionBuilder => builder.RequireAuthorization(MediaPolicy);
 
     /// <summary>Console cookie only (an API key cannot manage keys).</summary>
     public static TBuilder RequireConsole<TBuilder>(this TBuilder builder)
