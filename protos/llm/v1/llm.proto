@@ -1,0 +1,135 @@
+syntax = "proto3";
+
+package serveuria.llm.v1;
+
+option csharp_namespace = "ServeurIa.Contracts.Llm.V1";
+
+// Cancelling the call stops generation.
+service Llm {
+  rpc Generate(GenerateRequest) returns (stream GenerateChunk);
+  rpc CountTokens(CountTokensRequest) returns (CountTokensReply);
+  rpc ListModels(ListModelsRequest) returns (ListModelsReply);
+}
+
+enum Role {
+  ROLE_UNSPECIFIED = 0;
+  ROLE_SYSTEM = 1;
+  ROLE_USER = 2;
+  ROLE_ASSISTANT = 3;
+  ROLE_TOOL = 4;
+}
+
+message GenerateRequest {
+  string model = 1;
+  repeated ChatMessage messages = 2;
+  repeated Tool tools = 3;
+  // "auto" | "none" | "required" | a tool name.
+  string tool_choice = 4;
+  Sampling sampling = 5;
+  uint32 max_tokens = 6;
+  repeated string stop = 7;
+  // "" | "low" | "medium" | "high".
+  string reasoning_effort = 8;
+}
+
+message ChatMessage {
+  Role role = 1;
+  repeated ContentPart content = 2;
+  repeated ToolCall tool_calls = 3;
+  string tool_call_id = 4;
+  string name = 5;
+  string reasoning = 6;
+}
+
+message ContentPart {
+  oneof part {
+    string text = 1;
+    Image image = 2;
+  }
+}
+
+message Image {
+  bytes data = 1;
+  string mime_type = 2;
+}
+
+message Tool {
+  string name = 1;
+  string description = 2;
+  // JSON schema.
+  string parameters_json = 3;
+}
+
+message ToolCall {
+  string id = 1;
+  string name = 2;
+  string arguments_json = 3;
+}
+
+message Sampling {
+  optional float temperature = 1;
+  optional float top_p = 2;
+  optional int32 top_k = 3;
+  optional uint64 seed = 4;
+  optional float presence_penalty = 5;
+  optional float frequency_penalty = 6;
+}
+
+message GenerateChunk {
+  oneof chunk {
+    string text_delta = 1;
+    string reasoning_delta = 2;
+    ToolCallDelta tool_call = 3;
+    Finish finish = 4;
+  }
+}
+
+message ToolCallDelta {
+  uint32 index = 1;
+  string id = 2;
+  string name = 3;
+  string arguments_delta = 4;
+}
+
+enum FinishReason {
+  FINISH_REASON_UNSPECIFIED = 0;
+  FINISH_REASON_STOP = 1;
+  FINISH_REASON_LENGTH = 2;
+  FINISH_REASON_TOOL_CALLS = 3;
+  FINISH_REASON_CANCELLED = 4;
+  FINISH_REASON_ERROR = 5;
+}
+
+message Finish {
+  FinishReason reason = 1;
+  Usage usage = 2;
+}
+
+message Usage {
+  uint32 prompt_tokens = 1;
+  uint32 completion_tokens = 2;
+}
+
+message CountTokensRequest {
+  string model = 1;
+  repeated ChatMessage messages = 2;
+  repeated Tool tools = 3;
+}
+
+message CountTokensReply {
+  uint32 tokens = 1;
+}
+
+message ListModelsRequest {}
+
+message ListModelsReply {
+  repeated ModelInfo models = 1;
+}
+
+message ModelInfo {
+  string id = 1;
+  uint32 context_length = 2;
+  bool vision = 3;
+  bool tools = 4;
+  bool reasoning = 5;
+}

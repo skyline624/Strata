@@ -7,10 +7,10 @@ name = "serveur-ia-engine"
 version = "0.1.0"
 description = "Python SDK for writing serveur-ia engines"
 requires-python = ">=3.12"
-dependencies = ["grpcio", "protobuf"]
+dependencies = ["grpcio>=1.85.1", "protobuf>=7.36.2"]
 
 [project.optional-dependencies]
-dev = ["pytest", "grpcio-tools"]
+dev = ["pytest", "grpcio-tools==1.85.1"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/serveur_ia_engine"]

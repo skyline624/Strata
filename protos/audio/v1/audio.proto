@@ -1,0 +1,137 @@
+syntax = "proto3";
+
+package serveuria.audio.v1;
+
+option csharp_namespace = "ServeurIa.Contracts.Audio.V1";
+
+// Cancelling a streaming call stops the work.
+service Audio {
+  rpc Transcribe(TranscribeRequest) returns (stream TranscribeEvent);
+  rpc Diarize(DiarizeRequest) returns (stream DiarizeEvent);
+  rpc EmbedVoice(EmbedVoiceRequest) returns (EmbedVoiceReply);
+  rpc Synthesize(SynthesizeRequest) returns (stream AudioChunk);
+  rpc ListVoices(ListVoicesRequest) returns (ListVoicesReply);
+}
+
+message AudioInput {
+  oneof source {
+    // File on a volume shared with the engine (any format ffmpeg reads).
+    string path = 1;
+    // Raw float32 little-endian PCM, mono or interleaved multichannel.
+    bytes pcm_f32le = 2;
+  }
+  uint32 sample_rate = 3;
+  uint32 channels = 4;
+}
+
+message Progress {
+  double done = 1;
+  double total = 2;
+  string stage = 3;
+}
+
+message TranscribeRequest {
+  AudioInput audio = 1;
+  // "" = auto-detect.
+  string language = 2;
+  bool word_timestamps = 3;
+}
+
+message TranscribeEvent {
+  oneof event {
+    Progress progress = 1;
+    Transcript result = 2;
+  }
+}
+
+message Transcript {
+  string text = 1;
+  string language = 2;
+  double duration_seconds = 3;
+  repeated Segment segments = 4;
+  repeated Word words = 5;
+}
+
+message Segment {
+  string text = 1;
+  double start = 2;
+  double end = 3;
+}
+
+message Word {
+  string text = 1;
+  double start = 2;
+  double end = 3;
+  float confidence = 4;
+}
+
+message DiarizeRequest {
+  AudioInput audio = 1;
+  optional uint32 num_speakers = 2;
+  optional float clustering_threshold = 3;
+}
+
+message DiarizeEvent {
+  oneof event {
+    Progress progress = 1;
+    Diarization result = 2;
+  }
+}
+
+message Diarization {
+  repeated SpeakerTurn turns = 1;
+  repeated SpeakerEmbedding speakers = 2;
+}
+
+message SpeakerTurn {
+  string speaker = 1;
+  double start = 2;
+  double end = 3;
+}
+
+message SpeakerEmbedding {
+  string speaker = 1;
+  repeated float vector = 2;
+  double speech_seconds = 3;
+  string model_id = 4;
+}
+
+message EmbedVoiceRequest {
+  AudioInput audio = 1;
+}
+
+message EmbedVoiceReply {
+  repeated float vector = 1;
+  string model_id = 2;
+  double speech_seconds = 3;
+}
+
+message SynthesizeRequest {
+  string text = 1;
+  string voice = 2;
+  string language = 3;
+  float speed = 4;
+  // Voice cloning: reference clip and its transcript.
+  AudioInput reference_audio = 5;
+  string reference_text = 6;
+  uint32 sample_rate = 7;
+}
+
+message AudioChunk {
+  bytes pcm_s16le = 1;
+  uint32 sample_rate = 2;
+  bool final = 3;
+}
+
+message ListVoicesRequest {}
+
+message ListVoicesReply {
+  repeated Voice voices = 1;
+}
+
+message Voice {
+  string id = 1;
+  string language = 2;
+  string model = 3;
+  bool cloning = 4;
+}

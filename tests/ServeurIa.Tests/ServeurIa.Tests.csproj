@@ -21,7 +21,9 @@
     <ProjectReference Include="../../src/ServeurIa.Infrastructure/ServeurIa.Infrastructure.csproj" />
     <ProjectReference Include="../../src/ServeurIa.Core/ServeurIa.Core.csproj" />
     <ProjectReference Include="../../src/ServeurIa.Engine.Sdk/ServeurIa.Engine.Sdk.csproj" />
-    <ProjectReference Include="../ServeurIa.FakeEngine/ServeurIa.FakeEngine.csproj" Aliases="FakeEngine" />
+    <ProjectReference Include="../../src/ServeurIa.Contracts/ServeurIa.Contracts.csproj" />
+    <!-- Build-order only: contract tests run the FakeEngine as a separate process. -->
+    <ProjectReference Include="../ServeurIa.FakeEngine/ServeurIa.FakeEngine.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
 </Project>

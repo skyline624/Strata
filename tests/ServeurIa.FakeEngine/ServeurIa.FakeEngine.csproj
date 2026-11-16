@@ -8,4 +8,8 @@
     <ProjectReference Include="../../src/ServeurIa.Engine.Sdk/ServeurIa.Engine.Sdk.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <None Include="engine.yaml" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

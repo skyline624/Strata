@@ -8,4 +8,7 @@
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
   </ItemGroup>
+  <ItemGroup>
+    <Protobuf Include="../../protos/**/*.proto" ProtoRoot="../../protos" GrpcServices="Both" />
+  </ItemGroup>
 </Project>

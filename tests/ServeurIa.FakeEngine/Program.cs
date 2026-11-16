@@ -1,1 +1,36 @@
-Console.WriteLine("Hello, World!");
+using Microsoft.AspNetCore.Builder;
+using Microsoft.Extensions.DependencyInjection;
+using ServeurIa.Contracts.Engine.V1;
+using ServeurIa.Engine.Sdk;
+using ServeurIa.FakeEngine;
+
+// Env knobs: FAKE_ENGINE_STARTUP_DELAY_MS, FAKE_ENGINE_VRAM_MIB, FAKE_ENGINE_CRASH_AFTER_MS, FAKE_ENGINE_TOKEN_DELAY_MS.
+return await EngineHost.RunAsync(
+    args,
+    new EngineOptions { Module = "fake", Version = "0.1.0", Capabilities = ["llm", "audio"] },
+    builder => builder.Services.AddSingleton<FakeLlmService>().AddSingleton<FakeAudioService>(),
+    app =>
+    {
+        app.MapGrpcService<FakeLlmService>();
+        app.MapGrpcService<FakeAudioService>();
+
+        var state = app.Services.GetRequiredService<EngineStateTracker>();
+        var vramBytes = (ulong)FakeEnv.Int("FAKE_ENGINE_VRAM_MIB", 0) * 1024 * 1024;
+        state.SetModels([new LoadedModel { Id = FakeLlmService.ModelId, VramBytes = vramBytes }]);
+        state.SetGpus([new GpuUsage { Index = 0, VramUsedBytes = vramBytes }]);
+
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(FakeEnv.Int("FAKE_ENGINE_STARTUP_DELAY_MS", 0));
+            state.SetReady();
+        });
+
+        if (FakeEnv.Int("FAKE_ENGINE_CRASH_AFTER_MS", 0) is > 0 and var crashAfter)
+        {
+            _ = Task.Run(async () =>
+            {
+                await Task.Delay(crashAfter);
+                Environment.Exit(3);
+            });
+        }
+    });
