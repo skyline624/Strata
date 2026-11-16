@@ -20,7 +20,8 @@ public sealed class VoiceStartup(
     KokoroSynthesizer kokoro,
     ILogger<VoiceStartup> logger)
 {
-    // Rough GPU footprint per model, measured nowhere yet: to refine on real hardware.
+    // GPU footprint measured on an RTX 3090 (scripts/gpu-smoke.sh): 2.1 to 2.6 GiB for the card at READY, CUDA context included.
+    // The split between Parakeet and Kokoro is an estimate. The speaker models run on CPU (see OnnxRuntimeSelector.SpeakerProvider).
     private const ulong Mib = 1024 * 1024;
 
     public void Run()
@@ -40,11 +41,11 @@ public sealed class VoiceStartup(
             var vram = onnx.UseCuda;
             state.SetModels(
             [
-                new LoadedModel { Id = Transcriber.ModelId, VramBytes = vram ? 2000 * Mib : 0 },
-                new LoadedModel { Id = VoiceEmbedder.ModelId, VramBytes = vram ? 600 * Mib : 0 },
-                new LoadedModel { Id = KokoroSynthesizer.ModelId, VramBytes = vram ? 800 * Mib : 0 },
+                new LoadedModel { Id = Transcriber.ModelId, VramBytes = vram ? 1900 * Mib : 0 },
+                new LoadedModel { Id = VoiceEmbedder.ModelId, VramBytes = 0 },
+                new LoadedModel { Id = KokoroSynthesizer.ModelId, VramBytes = vram ? 700 * Mib : 0 },
             ]);
-            state.SetGpus(vram ? [new GpuUsage { Index = 0, VramUsedBytes = 3400 * Mib }] : []);
+            state.SetGpus(vram ? [new GpuUsage { Index = 0, VramUsedBytes = 2600 * Mib }] : []);
             state.SetReady($"models loaded, onnx provider {onnx.Name}");
         }
         catch (Exception e)
