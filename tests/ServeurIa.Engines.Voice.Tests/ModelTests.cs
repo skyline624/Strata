@@ -56,7 +56,7 @@ public sealed class ModelTests : IDisposable
     public async Task ASpeakerIsCloserToHimselfThanToTheOther()
     {
         var diarizer = DiarizerFor();
-        var embedder = Own(new VoiceEmbedder(_options, _onnx, NullLogger<VoiceEmbedder>.Instance));
+        var embedder = Own(new VoiceEmbedder(_options, NullLogger<VoiceEmbedder>.Instance));
         var samples = await Models.LoadAsync(Models.Audio("3-two-speakers-en.wav"), VoiceEmbedder.SampleRate, _options);
         var turns = diarizer.Diarize(samples, 2, null, null, CancellationToken.None).Turns;
 
@@ -117,8 +117,8 @@ public sealed class ModelTests : IDisposable
 
     private Diarizer DiarizerFor()
     {
-        var embedder = Own(new VoiceEmbedder(_options, _onnx, NullLogger<VoiceEmbedder>.Instance));
-        return Own(new Diarizer(_options, _onnx, embedder, NullLogger<Diarizer>.Instance));
+        var embedder = Own(new VoiceEmbedder(_options, NullLogger<VoiceEmbedder>.Instance));
+        return Own(new Diarizer(_options, embedder, NullLogger<Diarizer>.Instance));
     }
 
     private T Own<T>(T disposable)
