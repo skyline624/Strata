@@ -16,9 +16,9 @@ using ServeurIa.Modules.Music.Domain;
 namespace ServeurIa.Modules.Music;
 
 /// <summary>
-/// Music: for now the playlists (rebuild the playlist of a YouTube video: import tracks and takes, retain one take per track,
-/// assemble with chapters, then the YouTube video, the thumbnail and the texts drafted by the local model). Song generation and
-/// listening will join it. Files live in the shared media library (<c>/api/media</c>); everything here is CPU work or the LLM.
+/// Music: the playlists (rebuild the playlist of a YouTube video: import tracks and takes, retain one take per track,
+/// assemble with chapters, then the YouTube video, the thumbnail and the texts drafted by the local model: CPU work or the LLM) and
+/// the songs (YuE2 on a GPU engine, through the scheduler). Listening will join it. Files live in the shared media library (<c>/api/media</c>).
 /// </summary>
 public sealed class MusicModule : IBrainModule
 {
@@ -37,6 +37,9 @@ public sealed class MusicModule : IBrainModule
         services.AddSingleton<VideoService>();
         services.AddSingleton<ThumbnailService>();
         services.AddSingleton<DraftingService>();
+        services.AddSingleton<IMediaUsage, SongMediaUsage>();
+        services.AddSingleton<MusicModels>();
+        services.AddSingleton<SongService>();
         services.AddHostedService<InterruptedJobs>();
     }
 
@@ -47,6 +50,18 @@ public sealed class MusicModule : IBrainModule
             .RequireAuthorization(Scopes.Policy(Scopes.Music))
             .WithMusicErrors();
         music.MapPlaylistEndpoints();
+        music.MapSongEndpoints();
+    }
+
+    /// <summary>The audio of a song cannot be deleted from the library: it goes with its song (<c>DELETE /api/music/songs/{id}</c>).</summary>
+    internal sealed class SongMediaUsage(IServiceScopeFactory scopes) : IMediaUsage
+    {
+        public async Task<bool> IsUsedAsync(Guid accountId, Guid mediaId, CancellationToken ct)
+        {
+            await using var scope = scopes.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<BrainDbContext>();
+            return await db.Set<Song>().OwnedBy(accountId).AnyAsync(s => s.MediaId == mediaId, ct);
+        }
     }
 
     /// <summary>A library file that a playlist holds (a take, the assembled audio, the background, the video, the thumbnail) cannot be deleted.</summary>
@@ -78,6 +93,8 @@ public sealed class MusicModule : IBrainModule
                 .ExecuteUpdateAsync(s => s.SetProperty(p => p.VideoState, JobState.Failed).SetProperty(p => p.VideoError, reason).SetProperty(p => p.UpdatedAt, now), cancellationToken);
             await playlists.Where(p => p.DraftState == JobState.Queued || p.DraftState == JobState.Running)
                 .ExecuteUpdateAsync(s => s.SetProperty(p => p.DraftState, JobState.Failed).SetProperty(p => p.DraftError, reason).SetProperty(p => p.UpdatedAt, now), cancellationToken);
+            await db.Set<Song>().IgnoreQueryFilters().Where(x => x.State == JobState.Queued || x.State == JobState.Running)
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.State, JobState.Failed).SetProperty(x => x.Error, reason).SetProperty(x => x.EndedAt, now), cancellationToken);
         }
 
         public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;

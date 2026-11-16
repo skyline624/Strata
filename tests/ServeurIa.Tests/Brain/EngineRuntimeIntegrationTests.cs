@@ -2,10 +2,12 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using ServeurIa.Core.Hosting;
 using ServeurIa.Core.Scheduling;
 using ServeurIa.Infrastructure.Hosting;
+using ServeurIa.Infrastructure.Persistence;
 using ServeurIa.Tests.Engines;
 
 namespace ServeurIa.Tests.Brain;
@@ -102,5 +104,52 @@ public class EngineRuntimeIntegrationTests
 
         Assert.True(result.GetProperty("ok").GetBoolean());
         Assert.Equal(HttpStatusCode.NotFound, (await admin.PostAsync("/api/modules/nope/selftest", null)).StatusCode);
+    }
+
+    [Fact]
+    public async Task AnAdminStopsAnIdleEngineButNeverOneInUse()
+    {
+        using var factory = NewFactory();
+        using var admin = await factory.AdminAsync();
+        await factory.CreateAccountAsync(admin, "alice");
+        using var alice = await factory.LoginAsync("alice");
+        var scheduler = factory.Services.GetRequiredService<IScheduler>();
+        var request = new WorkRequest(Guid.NewGuid(), "llm", "fake-engine", null, WorkPriority.Interactive, await factory.AccountIdAsync("admin"));
+        var lease = await scheduler.AcquireAsync(request, CancellationToken.None);
+        var stop = $"/api/scheduler/instances/{lease.Instance.Id}/stop";
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await alice.PostAsync(stop, null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsync(stop, null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await admin.PostAsync($"/api/scheduler/instances/{Guid.NewGuid()}/stop", null)).StatusCode);
+        Assert.Single(scheduler.Snapshot.Instances);
+
+        await lease.DisposeAsync();
+        Assert.True(await BrainFactory.WaitUntil(() => Task.FromResult(scheduler.Snapshot.Instances is [{ Leases: 0 }])));
+        Assert.Equal(HttpStatusCode.Accepted, (await admin.PostAsync(stop, null)).StatusCode);
+
+        Assert.True(await BrainFactory.WaitUntil(() => Task.FromResult(scheduler.Snapshot.Instances.Count == 0)));
+        await using var scope = factory.Services.CreateAsyncScope();
+        var audit = await scope.ServiceProvider.GetRequiredService<BrainDbContext>().AuditLog.SingleAsync(a => a.Action == "scheduler.stop");
+        Assert.Equal(await factory.AccountIdAsync("admin"), audit.AccountId);
+        Assert.Contains(lease.Instance.Id.ToString(), audit.Detail, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task TheIdleTimeoutIsASettingOfAdmins()
+    {
+        using var factory = NewFactory();
+        using var admin = await factory.AdminAsync();
+        await factory.CreateAccountAsync(admin, "alice");
+        using var alice = await factory.LoginAsync("alice");
+
+        Assert.Equal(900, (await GetAsync(alice, "/api/scheduler/settings")).GetProperty("idleTimeoutSeconds").GetInt32());
+        Assert.Equal(HttpStatusCode.Forbidden, (await alice.PutAsJsonAsync("/api/scheduler/settings", new { idleTimeoutSeconds = 0 })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PutAsJsonAsync("/api/scheduler/settings", new { idleTimeoutSeconds = -1 })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PutAsJsonAsync("/api/scheduler/settings", new { idleTimeoutSeconds = 8 * 24 * 3600 })).StatusCode);
+
+        Assert.Equal(HttpStatusCode.OK, (await admin.PutAsJsonAsync("/api/scheduler/settings", new { idleTimeoutSeconds = 0 })).StatusCode);
+        Assert.Equal(0, (await GetAsync(alice, "/api/scheduler/settings")).GetProperty("idleTimeoutSeconds").GetInt32());
+        await using var scope = factory.Services.CreateAsyncScope();
+        Assert.Equal("0", (await scope.ServiceProvider.GetRequiredService<BrainDbContext>().AuditLog.SingleAsync(a => a.Action == "scheduler.idle-timeout")).Detail);
     }
 }

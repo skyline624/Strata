@@ -6,13 +6,13 @@ using ServeurIa.Engine.Sdk;
 using ServeurIa.FakeEngine;
 
 // Env knobs: FAKE_ENGINE_STARTUP_DELAY_MS, FAKE_ENGINE_VRAM_MIB, FAKE_ENGINE_CRASH_AFTER_MS, FAKE_ENGINE_TOKEN_DELAY_MS,
-// FAKE_ENGINE_VIDEO_STEP_MS (default 20, also the image engine), FAKE_ENGINE_IGNORE_SHUTDOWN (1: the Shutdown RPC answers but the engine keeps running).
+// FAKE_ENGINE_VIDEO_STEP_MS (default 20, also the image and music engines), FAKE_ENGINE_IGNORE_SHUTDOWN (1: the Shutdown RPC answers but the engine keeps running).
 return await EngineHost.RunAsync(
     args,
-    new EngineOptions { Module = "fake", Version = "0.1.0", Capabilities = ["llm", "audio", "video", "image"] },
+    new EngineOptions { Module = "fake", Version = "0.1.0", Capabilities = ["llm", "audio", "video", "image", "music"] },
     builder =>
     {
-        builder.Services.AddSingleton<FakeLlmService>().AddSingleton<FakeAudioService>().AddSingleton<FakeVideoService>().AddSingleton<FakeImageService>();
+        builder.Services.AddSingleton<FakeLlmService>().AddSingleton<FakeAudioService>().AddSingleton<FakeVideoService>().AddSingleton<FakeImageService>().AddSingleton<FakeMusicService>();
         if (FakeEnv.Int("FAKE_ENGINE_IGNORE_SHUTDOWN", 0) == 1)
         {
             builder.Services.AddGrpc(o => o.Interceptors.Add<IgnoreShutdownInterceptor>());
@@ -24,6 +24,7 @@ return await EngineHost.RunAsync(
         app.MapGrpcService<FakeAudioService>();
         app.MapGrpcService<FakeVideoService>();
         app.MapGrpcService<FakeImageService>();
+        app.MapGrpcService<FakeMusicService>();
         app.Logger.LogInformation(
             "fake engine: CUDA_VISIBLE_DEVICES={Devices} SERVEURIA_MODELS_JSON={ModelsJson}",
             Environment.GetEnvironmentVariable("CUDA_VISIBLE_DEVICES"),

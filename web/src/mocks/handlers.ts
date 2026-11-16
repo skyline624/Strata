@@ -1,10 +1,11 @@
 import { delay, http, HttpResponse, sse, type HttpHandler } from 'msw'
-import type { Account, CreateKeyRequest, Credentials, ProblemDetails } from '../api/types'
+import type { Account, CreateKeyRequest, Credentials, ProblemDetails, SchedulerSettings } from '../api/types'
 import { llmHandlers } from '../modules/llm/mocks'
 import { audioHandlers } from '../modules/audio/mocks'
 import { imageHandlers } from '../modules/image/mocks'
 import { mediaHandlers } from '../modules/media/mocks'
 import { musicHandlers } from '../modules/music/mocks'
+import { musicTaskTick, songHandlers } from '../modules/music/songs-mocks'
 import { videoHandlers } from '../modules/video/mocks'
 import { db } from './db'
 
@@ -33,6 +34,7 @@ export const handlers: HttpHandler[] = [
   ...videoHandlers,
   ...imageHandlers,
   ...musicHandlers,
+  ...songHandlers,
   // ---- setup & auth ----
   http.get('/api/setup/state', () => HttpResponse.json({ needsAdmin: db.accounts.length === 0 })),
   http.get('/api/auth/csrf', () => HttpResponse.json({ token: CSRF })),
@@ -79,6 +81,23 @@ export const handlers: HttpHandler[] = [
 
   // ---- scheduler ----
   http.get('/api/scheduler', () => HttpResponse.json(db.scheduler)),
+  http.get('/api/scheduler/settings', () => HttpResponse.json(db.schedulerSettings)),
+  http.put('/api/scheduler/settings', async ({ request }) => {
+    const denied = guarded(request)
+    if (denied) return denied
+    db.schedulerSettings = (await request.json()) as SchedulerSettings
+    return HttpResponse.json(db.schedulerSettings)
+  }),
+  http.post('/api/scheduler/instances/:id/stop', ({ request, params }) => {
+    const denied = guarded(request)
+    if (denied) return denied
+    const instance = db.scheduler.instances.find((i) => i.id === params['id'])
+    if (!instance) return problem(404, 'Not Found')
+    if (instance.activeLeases > 0) return problem(409, 'Conflict', 'The engine is in use.')
+    instance.state = 'Stopping'
+    instance.stopReason = 'Manual'
+    return new HttpResponse(null, { status: 202 })
+  }),
 
   // ---- profiles ----
   http.get('/api/profiles', () => HttpResponse.json(db.profiles)),
@@ -226,10 +245,12 @@ export function createSseHandlers(): HttpHandler[] {
     while (t.state === 'Running' && t.progressDone < t.progressTotal) {
       await delay(700)
       t.progressDone += 8
+      musicTaskTick(t)
       if (t.progressDone >= t.progressTotal) {
         t.progressDone = t.progressTotal
         t.state = 'Succeeded'
         t.endedAt = new Date().toISOString()
+        musicTaskTick(t)
       }
       client.send({ data: JSON.stringify(t) })
     }

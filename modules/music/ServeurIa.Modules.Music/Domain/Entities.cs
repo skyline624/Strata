@@ -135,3 +135,55 @@ public sealed class PlaylistTrack : IAccountOwned
         set => TitleProposalsJson = JsonSerializer.Serialize(value);
     }
 }
+
+/// <summary>
+/// A generated song (YuE2): what was asked and the library audio it made. <see cref="AbcScore"/> is the score given by the caller,
+/// then the one the engine actually used. A variation keeps its source in <see cref="ParentSongId"/> (a plain id, not a link: the
+/// source may be deleted).
+/// </summary>
+public sealed class Song : IAccountOwned
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+
+    public Guid AccountId { get; set; }
+
+    public string EngineId { get; set; } = "";
+
+    public string ModelId { get; set; } = "";
+
+    public string Lyrics { get; set; } = "";
+
+    public string Style { get; set; } = "";
+
+    public string? AbcScore { get; set; }
+
+    /// <summary><c>full</c>, <c>melody</c> or <c>off</c>.</summary>
+    public string ChainOfThought { get; set; } = "full";
+
+    public int Steps { get; set; }
+
+    public double? Cfg { get; set; }
+
+    /// <summary>The seed asked for, then the one the engine reports.</summary>
+    public long? Seed { get; set; }
+
+    public JobState State { get; set; }
+
+    public Guid TaskId { get; set; }
+
+    /// <summary>The WAV in the library, once the song is made.</summary>
+    public Guid? MediaId { get; set; }
+
+    public double? DurationSeconds { get; set; }
+
+    /// <summary>JSON <c>string[]</c>: what the engine says about the lyrics (<c>metrics_json.warnings</c>), once the song is made.</summary>
+    public string WarningsJson { get; set; } = "[]";
+
+    public Guid? ParentSongId { get; set; }
+
+    public DateTimeOffset CreatedAt { get; set; }
+
+    public DateTimeOffset? EndedAt { get; set; }
+
+    public string? Error { get; set; }
+}

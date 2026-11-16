@@ -70,6 +70,8 @@ export interface EngineRequirements {
   minComputeCapability?: string | null
   startupTimeoutSeconds: number
   maxConcurrency: number
+  /** Own idle timeout of the engine (0 = never unloaded); absent: the server setting. */
+  idleTimeoutSeconds?: number | null
 }
 
 export interface EngineManifestInfo {
@@ -85,6 +87,9 @@ export interface EngineManifestInfo {
 }
 
 export type InstanceState = 'Starting' | 'Ready' | 'Busy' | 'Stopping' | 'Failed' | 'Exited'
+
+/** Why an engine in the `Stopping` state is being stopped. */
+export type StopReason = 'Eviction' | 'Idle' | 'Manual'
 
 // ---- Scheduler ----
 
@@ -102,6 +107,12 @@ export interface EngineInstanceInfo {
   failureReason?: string | null
   /** Last lines of the engine log. */
   logTail: string[]
+  stopReason?: StopReason | null
+}
+
+/** `GET/PUT /api/scheduler/settings`: an engine without a request for this long is unloaded; 0 = never. */
+export interface SchedulerSettings {
+  idleTimeoutSeconds: number
 }
 
 export interface QueueItem {

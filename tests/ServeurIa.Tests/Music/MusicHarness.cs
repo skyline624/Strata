@@ -2,6 +2,8 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using ServeurIa.Core.Hosting;
@@ -14,12 +16,18 @@ using ServeurIa.Tests.Video;
 namespace ServeurIa.Tests.Music;
 
 /// <summary>
-/// The whole brain on a simulated two-card host with the real FakeEngine as its LLM engine (the drafting talks to it). The tracks
-/// of the tests are tones made with ffmpeg, so a test that needs audio skips itself when ffmpeg is missing.
+/// The whole brain on a simulated two-card host with the real FakeEngine as its LLM engine (the drafting talks to it) and as the engine
+/// of a <c>fake-music</c> model (the songs). The tracks of the tests are tones made with ffmpeg, so a test that needs audio skips itself
+/// when ffmpeg is missing; the songs of the fake engine are small WAV files it writes itself.
 /// </summary>
 internal sealed class MusicBrain : IDisposable
 {
     private readonly string _enginesDir = Directory.CreateTempSubdirectory("sia-music-engines-").FullName;
+
+    /// <summary>The bytes of both files of the <c>fake-music</c> models (a model is Ready once a file of this content is imported).</summary>
+    public static readonly byte[] Weights = Encoding.UTF8.GetBytes("fake music weights");
+
+    private static readonly string WeightsSha256 = Convert.ToHexStringLower(SHA256.HashData(Weights));
 
     public MusicBrain(Action<IServiceCollection>? configure = null)
     {
@@ -44,6 +52,41 @@ internal sealed class MusicBrain : IDisposable
               normal: { args: [] }
             models: []
             """);
+        Directory.CreateDirectory(Path.Combine(_enginesDir, "fake-music"));
+        File.WriteAllText(
+            Path.Combine(_enginesDir, "fake-music", "engine.yaml"),
+            $$"""
+            id: fake-music
+            module: music
+            version: 0.1.0
+            runtime:
+              kind: dotnet
+              command: ["dotnet", "{{bin}}/ServeurIa.FakeEngine.dll", "--socket", "{socket}"]
+              workingDir: "{{bin}}"
+              env:
+                FAKE_ENGINE_VIDEO_STEP_MS: "60"
+            requirements:
+              gpus: { min: 0, max: 1 }
+              vramMibPerGpu: 0
+              hostRamMib: 256
+              startupTimeoutSeconds: 30
+            profiles:
+              normal: { args: [] }
+            models:
+              - id: fake-music
+                repo: test/fake-music
+                revision: main
+                license: { id: mit }
+                files:
+                  - { path: model.safetensors, bytes: {{Weights.Length}}, sha256: {{WeightsSha256}} }
+              # Like YuE2: a second model that the first needs, whose file has the same path.
+              - id: fake-music-vae
+                repo: test/fake-music-vae
+                revision: main
+                license: { id: mit }
+                files:
+                  - { path: model.safetensors, bytes: {{Weights.Length}}, sha256: {{WeightsSha256}} }
+            """);
         Factory = new BrainFactory(
             enginesDir: _enginesDir,
             configure: s =>
@@ -58,6 +101,9 @@ internal sealed class MusicBrain : IDisposable
 
     /// <summary>Where the test files (tones, pictures, folders) are made.</summary>
     public string Dir { get; }
+
+    /// <summary>The folder where the brain keeps files in flight; empty once a song is over.</summary>
+    public string ScratchDir => Path.Combine(Factory.DataDir, "media", "library", "tmp");
 
     public IScheduler Scheduler => Factory.Services.GetRequiredService<IScheduler>();
 
@@ -79,6 +125,27 @@ internal sealed class MusicBrain : IDisposable
 
     public async Task<bool> WaitUntilLeasesAreFreeAsync() =>
         await BrainFactory.WaitUntil(() => Task.FromResult(Scheduler.Snapshot.Instances.Count > 0 && Scheduler.Snapshot.Instances.All(i => i.Leases == 0)));
+
+    // ---- songs ----
+
+    public static async Task<JsonElement> StartSongAsync(HttpClient client, object body) =>
+        await VideoBrain.Json(await client.PostAsJsonAsync("/api/music/songs", body), HttpStatusCode.Accepted);
+
+    /// <summary>Polls a song until it reaches <paramref name="state"/>.</summary>
+    public static async Task<JsonElement> WaitSongAsync(HttpClient client, Guid id, string state = "Succeeded")
+    {
+        JsonElement last = default;
+        Assert.True(
+            await BrainFactory.WaitUntil(
+                async () =>
+                {
+                    last = await client.GetFromJsonAsync<JsonElement>($"/api/music/songs/{id}");
+                    return last.GetProperty("state").GetString() == state;
+                },
+                seconds: 90),
+            $"never reached {state}: {last}");
+        return last;
+    }
 
     // ---- files ----
 

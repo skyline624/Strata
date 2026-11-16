@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using ModelContextProtocol;
@@ -8,7 +9,7 @@ using ServeurIa.Tests.Video;
 
 namespace ServeurIa.Tests.Music;
 
-/// <summary>The three Music MCP tools through the official client, on the real services and the FakeEngine.</summary>
+/// <summary>The Music MCP tools through the official client, on the real services and the FakeEngine.</summary>
 public sealed class MusicMcpTests : IDisposable
 {
     private readonly MusicBrain _brain = new();
@@ -49,7 +50,7 @@ public sealed class MusicMcpTests : IDisposable
 
         var listed = await music.ListToolsAsync();
 
-        Assert.Equal(["music_assemble_playlist", "music_draft_publication", "music_list_playlists"], listed.Select(t => t.Name).Where(n => n.StartsWith("music_", StringComparison.Ordinal)).Order());
+        Assert.Equal(["music_assemble_playlist", "music_draft_publication", "music_generate_song", "music_list_playlists", "music_list_songs"], listed.Select(t => t.Name).Where(n => n.StartsWith("music_", StringComparison.Ordinal)).Order());
         Assert.DoesNotContain(await video.ListToolsAsync(), t => t.Name.StartsWith("music_", StringComparison.Ordinal));
         Assert.Contains("playlist_id", listed.Single(t => t.Name == "music_assemble_playlist").JsonSchema.GetProperty("required").EnumerateArray().Select(r => r.GetString()));
     }
@@ -102,6 +103,38 @@ public sealed class MusicMcpTests : IDisposable
         Assert.Contains("Add tracks", await RefusalAsync(client, "music_draft_publication", Args(("playlist_id", id))));
         var all = Structured(await client.CallToolAsync("music_list_playlists", Args()));
         Assert.Equal("draft", all.GetProperty("playlists")[0].GetProperty("state").GetString());
+    }
+
+    [Fact]
+    public async Task ASongIsGeneratedAndListedThroughTheToolsAndBadArgumentsAreRefused()
+    {
+        var key = await KeyAsync("mcp", "music");
+        await using var client = await ConnectAsync(key);
+        using var http = _brain.Factory.KeyClient(key);
+
+        var started = Structured(await client.CallToolAsync("music_generate_song", Args(("lyrics", "[verse] Tool call"), ("style", "jazz, piano"), ("steps", 4), ("seed", 5), ("cfg", 1.5))));
+        var id = started.GetProperty("id").GetGuid();
+        Assert.NotEqual(Guid.Empty, started.GetProperty("taskId").GetGuid());
+
+        JsonElement listed = default;
+        Assert.True(await BrainFactory.WaitUntil(async () =>
+        {
+            listed = Structured(await client.CallToolAsync("music_list_songs", Args(("state", "Succeeded"))));
+            return listed.GetProperty("songs").GetArrayLength() == 1;
+        }));
+        var song = listed.GetProperty("songs")[0];
+        Assert.Equal(id, song.GetProperty("id").GetGuid());
+        Assert.Equal("jazz, piano", song.GetProperty("style").GetString());
+        Assert.Equal(5, song.GetProperty("seed").GetInt64());
+        Assert.Contains("cfg=1.5", song.GetProperty("abcScore").GetString(), StringComparison.Ordinal);
+        Assert.Equal($"/api/media/{song.GetProperty("mediaId").GetGuid()}", song.GetProperty("mediaUrl").GetString());
+        Assert.Equal(HttpStatusCode.OK, (await http.GetAsync(song.GetProperty("mediaUrl").GetString())).StatusCode);
+
+        Assert.Contains("lyrics", await RefusalAsync(client, "music_generate_song", Args(("lyrics", " "), ("style", "x"))));
+        Assert.Contains("style", await RefusalAsync(client, "music_generate_song", Args(("lyrics", "la"), ("style", " "))));
+        Assert.Contains("steps", await RefusalAsync(client, "music_generate_song", Args(("lyrics", "la"), ("style", "x"), ("steps", 2))));
+        Assert.Contains("nope", await RefusalAsync(client, "music_generate_song", Args(("lyrics", "la"), ("style", "x"), ("model", "nope"))));
+        Assert.Contains("state", await RefusalAsync(client, "music_list_songs", Args(("state", "weird"))));
     }
 
     private static async Task<string> RefusalAsync(McpClient client, string tool, Dictionary<string, object?> args)

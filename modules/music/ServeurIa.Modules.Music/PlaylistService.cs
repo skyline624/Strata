@@ -225,6 +225,29 @@ public sealed class PlaylistService(IServiceScopeFactory scopes, ITaskService ta
         }, ct);
     }
 
+    /// <summary>A new track at the end whose only take is the audio of a finished song; its style is the notes of the track.</summary>
+    public async Task<IReadOnlyList<PlaylistTrack>> AddSongAsync(Guid accountId, Guid playlistId, FromSongBody body, CancellationToken ct) =>
+        await EditAsync(accountId, playlistId, async (db, tracks) =>
+        {
+            var song = await db.Set<Song>().OwnedBy(accountId).FirstOrDefaultAsync(s => s.Id == body.SongId, ct) ?? throw new MusicException(404, "Song not found.");
+            if (song.MediaId is not { } mediaId)
+            {
+                throw new MusicException(409, $"This song has no audio yet (state {song.State}).");
+            }
+
+            var title = Chapters.OneLine(body.Title ?? "");
+            var track = new PlaylistTrack
+            {
+                AccountId = accountId,
+                PlaylistId = playlistId,
+                Position = tracks.Count,
+                Title = TitleOf(title.Length > 0 ? title : SongService.DefaultTitle(song)),
+                Notes = song.Style,
+            };
+            AddTake(track, mediaId);
+            tracks.Add(track);
+        }, ct);
+
     public async Task<IReadOnlyList<PlaylistTrack>> RemoveTakeAsync(Guid accountId, Guid playlistId, Guid trackId, Guid mediaId, CancellationToken ct) =>
         await EditAsync(accountId, playlistId, (_, tracks) =>
         {

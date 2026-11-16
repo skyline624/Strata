@@ -12,6 +12,7 @@ import { Notice } from '../../ui/Notice'
 import { SkeletonRows } from '../../ui/Skeleton'
 import { Table } from '../../ui/Table'
 import { useToast } from '../../ui/Toast'
+import { IdleTimeoutCard } from './IdleTimeoutCard'
 import s from './Admin.module.css'
 
 /** `any: *` alone is no restriction; otherwise one entry per card. */
@@ -177,6 +178,7 @@ export function ProfilesPage() {
           </Table>
         )}
       </Card>
+      <IdleTimeoutCard />
       <CreateProfileDialog
         open={creating}
         onClose={() => {

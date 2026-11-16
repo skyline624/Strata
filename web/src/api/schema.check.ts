@@ -26,17 +26,19 @@ export const responses: [
   Ok<Wire<Schemas['HostInfo']>, T.HostInfo>,
   Ok<Wire<Schemas['EngineView']>, T.EngineManifestInfo>,
   Ok<Wire<Schemas['SchedulerView']>, T.SchedulerSnapshot>,
+  Ok<Wire<Schemas['SchedulerSettings']>, T.SchedulerSettings>,
   Ok<Wire<Schemas['ModuleView']>, T.ModuleInfo>,
   Ok<Wire<Schemas['ProfileView']>, T.Profile>,
   Ok<Wire<Schemas['ModelsView']>, T.ModelsResponse>,
   Ok<Wire<Schemas['ModelView']>, T.ModelInfo>,
   Ok<WithoutScopes<Wire<Schemas['KeyDto']>>, WithoutScopes<T.ApiKeyInfo>>,
   Ok<Wire<Schemas['TaskInfo']>, T.TaskInfo>,
-] = [true, true, true, true, true, true, true, true, true, true, true, true]
+] = [true, true, true, true, true, true, true, true, true, true, true, true, true]
 
 export const requests: [
   Ok<T.Credentials, Schemas['Credentials']>,
   Ok<T.CreateAccountRequest, Schemas['CreateAccountRequest']>,
   Ok<WithoutScopes<T.CreateKeyRequest>, WithoutScopes<Schemas['CreateKeyRequest']>>,
   Ok<T.CreateProfileRequest, Schemas['ProfileBody']>,
-] = [true, true, true, true]
+  Ok<T.SchedulerSettings, Schemas['SchedulerSettings']>,
+] = [true, true, true, true, true]

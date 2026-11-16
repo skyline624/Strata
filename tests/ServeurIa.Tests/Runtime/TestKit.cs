@@ -43,6 +43,11 @@ internal sealed class RuntimeHarness : IAsyncDisposable
     private readonly string _socketDir = TestKit.NewSocketDir();
 
     public RuntimeHarness(int gpuCount = 2, params EngineManifest[] engines)
+        : this(gpuCount, TimeSpan.FromSeconds(5), TimeProvider.System, engines)
+    {
+    }
+
+    public RuntimeHarness(int gpuCount, TimeSpan stopGrace, TimeProvider time, params EngineManifest[] engines)
     {
         Probe = new FakeHostProbe(gpuCount);
         Settings = new InMemorySettingsStore();
@@ -55,7 +60,8 @@ internal sealed class RuntimeHarness : IAsyncDisposable
             Profiles,
             Settings,
             NullLogger<Scheduler>.Instance,
-            new SchedulerTimings { Tick = TimeSpan.FromMilliseconds(200), StopGrace = TimeSpan.FromSeconds(5) });
+            time,
+            new SchedulerTimings { Tick = TimeSpan.FromMilliseconds(200), StopGrace = stopGrace });
         Activator = new ProfileActivator(Profiles, Scheduler);
     }
 

@@ -47,6 +47,31 @@ public sealed class Lease : IAsyncDisposable
 /// <summary>The request can never be served on this host (unknown engine, not enough hardware...).</summary>
 public sealed class SchedulerRejectedException(string reason) : Exception(reason);
 
+/// <summary>Why the scheduler stops an instance; shown with the <c>Stopping</c> state.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum StopReason
+{
+    /// <summary>Its cards or RAM are needed for another engine, or the profile forbids it.</summary>
+    Eviction,
+
+    /// <summary>No lease for longer than the idle timeout (<see cref="IdlePolicy"/>).</summary>
+    Idle,
+
+    /// <summary>An admin asked for it.</summary>
+    Manual,
+}
+
+public enum StopOutcome
+{
+    /// <summary>The instance is stopping (or already was).</summary>
+    Stopping,
+
+    /// <summary>It has a lease: engines in use are never stopped.</summary>
+    InUse,
+
+    NotFound,
+}
+
 /// <summary>An engine instance as the scheduler sees it. <see cref="Leases"/> counts active and pending leases.</summary>
 public sealed record PlacedInstance(
     Guid Id,
@@ -59,7 +84,8 @@ public sealed record PlacedInstance(
     int Leases,
     int MaxConcurrency,
     DateTimeOffset LastUsedAt,
-    int? ProcessId = null);
+    int? ProcessId = null,
+    StopReason? StopReason = null);
 
 public sealed record QueueEntry(
     Guid RequestId,
@@ -95,4 +121,7 @@ public interface IScheduler
 
     /// <summary>Completes once no engine runs on a card its profile forbids (leased ones finish first).</summary>
     Task DrainDisallowedAsync(CancellationToken ct);
+
+    /// <summary>Stops an instance that has no lease (an admin's request). Never preempts: with a lease the answer is <see cref="StopOutcome.InUse"/>.</summary>
+    Task<StopOutcome> StopInstanceAsync(Guid instanceId, CancellationToken ct);
 }

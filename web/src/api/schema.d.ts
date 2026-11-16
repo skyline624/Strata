@@ -1045,6 +1045,100 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/scheduler/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SchedulerSettings"];
+                    };
+                };
+            };
+        };
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["SchedulerSettings"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SchedulerSettings"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/scheduler/instances/{id}/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** Format: uuid */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Accepted */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/modules": {
         parameters: {
             query?: never;
@@ -1438,6 +1532,8 @@ export interface components {
              * @default 1
              */
             maxConcurrency: number | string;
+            /** Format: int32 */
+            idleTimeoutSeconds: null | number | string;
         };
         EngineView: {
             id: string;
@@ -1525,6 +1621,7 @@ export interface components {
             exitCode: null | number | string;
             failureReason: null | string;
             logTail: string[];
+            stopReason: null | components["schemas"]["StopReason"];
         };
         /** @enum {unknown} */
         InstanceViewState: "Starting" | "Ready" | "Busy" | "Stopping" | "Failed" | "Exited";
@@ -1624,9 +1721,15 @@ export interface components {
             instances: components["schemas"]["InstanceView"][];
             gpus: components["schemas"]["GpuView"][];
         };
+        SchedulerSettings: {
+            /** Format: int32 */
+            idleTimeoutSeconds: number | string;
+        };
         SetupState: {
             needsAdmin: boolean;
         };
+        /** @enum {unknown} */
+        StopReason: "Eviction" | "Idle" | "Manual";
         SseItemOfSchedulerView: {
             data?: components["schemas"]["SchedulerView"];
             eventType?: null | string;

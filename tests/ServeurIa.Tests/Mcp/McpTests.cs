@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol;
 using ModelContextProtocol.Client;
@@ -8,6 +9,7 @@ using ModelContextProtocol.Protocol;
 using ServeurIa.Core.Hosting;
 using ServeurIa.Core.Scheduling;
 using ServeurIa.Infrastructure.Hosting;
+using ServeurIa.Infrastructure.Persistence;
 using ServeurIa.Tests.Brain;
 using ServeurIa.Tests.Engines;
 
@@ -21,7 +23,7 @@ public sealed class McpTests : IDisposable
 {
     private static readonly string[] AllTools =
     [
-        "chat", "list_models", "transcribe", "summarize", "speak", "list_persons", "scheduler_status", "list_profiles", "switch_profile",
+        "chat", "list_models", "transcribe", "summarize", "speak", "list_persons", "scheduler_status", "list_profiles", "switch_profile", "stop_engine",
     ];
 
     private readonly BrainFactory _factory;
@@ -249,5 +251,29 @@ public sealed class McpTests : IDisposable
         Assert.Equal(2, status.GetProperty("gpus").GetArrayLength());
         var normal = Assert.Single(profiles.GetProperty("profiles").EnumerateArray());
         Assert.True(normal.GetProperty("active").GetBoolean());
+    }
+
+    [Fact]
+    public async Task StopEngineUnloadsAnIdleEngineAndRefusesOneInUse()
+    {
+        await using var client = await ConnectAsync(await AdminKeyAsync("mcp", "llm", "admin"));
+        await client.CallToolAsync("chat", Args(("prompt", "hello")));
+        Assert.True(await BrainFactory.WaitUntil(() => Task.FromResult(Instances() is [{ Leases: 0 }])));
+        var id = Instances().Single().Id;
+        var scheduler = _factory.Services.GetRequiredService<IScheduler>();
+        var request = new WorkRequest(Guid.NewGuid(), "llm", "fake-llm", null, WorkPriority.Interactive, await _factory.AccountIdAsync("admin"));
+        var lease = await scheduler.AcquireAsync(request, CancellationToken.None);
+
+        Assert.Contains("in use", await RefusalAsync(client, "stop_engine", Args(("instanceId", id))), StringComparison.Ordinal);
+        await lease.DisposeAsync();
+        var unknown = Guid.NewGuid();
+        Assert.Contains(unknown.ToString(), await RefusalAsync(client, "stop_engine", Args(("instanceId", unknown))), StringComparison.Ordinal);
+        Assert.True(await BrainFactory.WaitUntil(() => Task.FromResult(Instances() is [{ Leases: 0 }])));
+        var stopped = await client.CallToolAsync("stop_engine", Args(("instanceId", id)));
+
+        Assert.Equal(id, stopped.StructuredContent!.Value.GetProperty("instanceId").GetGuid());
+        Assert.True(await BrainFactory.WaitUntil(() => Task.FromResult(Instances().Count == 0)));
+        await using var scope = _factory.Services.CreateAsyncScope();
+        Assert.Single(await scope.ServiceProvider.GetRequiredService<BrainDbContext>().AuditLog.Where(a => a.Action == "scheduler.stop").ToListAsync());
     }
 }

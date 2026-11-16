@@ -97,6 +97,10 @@ public static class PlaylistEndpoints
         group.MapPost("/{id:guid}/tracks/{trackId:guid}/takes", async (Guid id, Guid trackId, AddTakesBody body, ICurrentAccount current, PlaylistService service, CancellationToken ct) =>
             Tracks(await service.AddTakesAsync(current.AccountId!.Value, id, trackId, body.MediaIds ?? [], ct)));
 
+        // The audio of a finished song becomes a new track.
+        group.MapPost("/{id:guid}/tracks/from-song", async (Guid id, FromSongBody body, ICurrentAccount current, PlaylistService service, CancellationToken ct) =>
+            Tracks(await service.AddSongAsync(current.AccountId!.Value, id, body, ct)));
+
         group.MapDelete("/{id:guid}/tracks/{trackId:guid}/takes/{mediaId:guid}", async (Guid id, Guid trackId, Guid mediaId, ICurrentAccount current, PlaylistService service, CancellationToken ct) =>
             Tracks(await service.RemoveTakeAsync(current.AccountId!.Value, id, trackId, mediaId, ct)));
     }

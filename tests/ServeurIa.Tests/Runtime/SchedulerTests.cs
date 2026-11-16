@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Time.Testing;
 using ServeurIa.Core.Engines;
 using ServeurIa.Core.Scheduling;
 
@@ -174,5 +175,102 @@ public class SchedulerTests
         }
 
         Assert.Equal(lease.Instance.Id, events.Current.Instances[0].Id);
+    }
+
+    private static readonly TimeSpan DefaultIdleTimeout = TimeSpan.FromSeconds(IdlePolicy.DefaultTimeoutSeconds);
+
+    /// <summary>Returns once the scheduler has evaluated everything sent before (the drain waits for an evaluation).</summary>
+    private static Task EvaluatedAsync(RuntimeHarness h) => h.Scheduler.DrainDisallowedAsync(CancellationToken.None);
+
+    [Fact]
+    public async Task AnEngineIdleForLongerThanTheTimeoutIsUnloaded()
+    {
+        var time = new FakeTimeProvider();
+        await using var h = new RuntimeHarness(1, TimeSpan.FromSeconds(5), time, OneCardEngine());
+        var lease = await h.AcquireAsync();
+        var instance = lease.Instance;
+
+        // A lease stops the clock, however long it lasts.
+        time.Advance(TimeSpan.FromHours(2));
+        await EvaluatedAsync(h);
+        Assert.Equal(InstanceState.Ready, instance.State);
+        Assert.Single((await h.WaitForSnapshotAsync(s => s.Instances is [{ Leases: 1 }])).Instances);
+
+        // The clock restarts at the release; exactly the timeout is not "longer than".
+        await lease.DisposeAsync();
+        await h.WaitForSnapshotAsync(s => s.Instances is [{ Leases: 0 }]);
+        time.Advance(DefaultIdleTimeout);
+        await EvaluatedAsync(h);
+        Assert.Equal(InstanceState.Ready, instance.State);
+
+        time.Advance(TimeSpan.FromSeconds(1)); // no request, no event: the scheduler's own clock notices
+        await h.WaitForSnapshotAsync(s => s.Instances.Count == 0);
+
+        Assert.Equal(InstanceState.Stopped, instance.State);
+        TestKit.AssertProcessGone(instance.ProcessId);
+    }
+
+    [Fact]
+    public async Task ATimeoutOfZeroNeverUnloads()
+    {
+        var time = new FakeTimeProvider();
+        await using var h = new RuntimeHarness(1, TimeSpan.FromSeconds(5), time, OneCardEngine());
+        await h.Settings.SetAsync(IdlePolicy.SettingKey, 0, CancellationToken.None);
+        var lease = await h.AcquireAsync();
+        await lease.DisposeAsync();
+        await h.WaitForSnapshotAsync(s => s.Instances is [{ Leases: 0 }]);
+
+        time.Advance(TimeSpan.FromDays(30));
+        await EvaluatedAsync(h);
+
+        Assert.Equal(InstanceState.Ready, lease.Instance.State);
+        Assert.Single(h.Scheduler.Snapshot.Instances);
+    }
+
+    [Fact]
+    public async Task ARequestDuringAnIdleUnloadWaitsThenGetsAFreshInstance()
+    {
+        var time = new FakeTimeProvider();
+        // The engine ignores the Shutdown RPC, so the stop lasts the whole grace: a window to send the request in.
+        var stubborn = OneCardEngine(env: new Dictionary<string, string> { ["FAKE_ENGINE_IGNORE_SHUTDOWN"] = "1" });
+        await using var h = new RuntimeHarness(1, TimeSpan.FromSeconds(2), time, stubborn);
+        var first = await h.AcquireAsync();
+        await first.DisposeAsync();
+        await h.WaitForSnapshotAsync(s => s.Instances is [{ Leases: 0 }]);
+
+        time.Advance(DefaultIdleTimeout + TimeSpan.FromSeconds(1));
+        var stopping = await h.WaitForSnapshotAsync(s => s.Instances is [{ State: InstanceState.Stopping }]);
+        Assert.Equal(StopReason.Idle, stopping.Instances[0].StopReason);
+
+        var second = h.AcquireAsync();
+        var queued = await h.WaitForSnapshotAsync(s => s.Queue.Count == 1 && s.Queue[0].WaitReason is not null);
+        Assert.Contains("to stop", queued.Queue[0].WaitReason, StringComparison.Ordinal);
+        Assert.False(second.IsCompleted);
+
+        var lease = await second;
+        Assert.NotEqual(first.Instance.Id, lease.Instance.Id);
+        Assert.Equal(InstanceState.Ready, lease.Instance.State);
+        Assert.Equal(InstanceState.Stopped, first.Instance.State);
+        Assert.Null(h.Scheduler.Snapshot.Instances.Single().StopReason);
+    }
+
+    [Fact]
+    public async Task AnInstanceInUseCannotBeStoppedManuallyAnIdleOneCan()
+    {
+        await using var h = new RuntimeHarness(1, OneCardEngine());
+        var lease = await h.AcquireAsync();
+        var instance = lease.Instance;
+
+        Assert.Equal(StopOutcome.InUse, await h.Scheduler.StopInstanceAsync(instance.Id, CancellationToken.None));
+        Assert.Equal(InstanceState.Ready, instance.State);
+
+        await lease.DisposeAsync();
+        Assert.Equal(StopOutcome.Stopping, await h.Scheduler.StopInstanceAsync(instance.Id, CancellationToken.None));
+        await h.WaitForSnapshotAsync(s => s.Instances.Count == 0);
+        Assert.Equal(InstanceState.Stopped, instance.State);
+        TestKit.AssertProcessGone(instance.ProcessId);
+
+        Assert.Equal(StopOutcome.NotFound, await h.Scheduler.StopInstanceAsync(instance.Id, CancellationToken.None));
+        Assert.Equal(StopOutcome.NotFound, await h.Scheduler.StopInstanceAsync(Guid.NewGuid(), CancellationToken.None));
     }
 }

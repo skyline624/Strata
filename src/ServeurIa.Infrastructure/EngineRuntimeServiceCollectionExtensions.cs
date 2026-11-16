@@ -24,6 +24,7 @@ public static class EngineRuntimeServiceCollectionExtensions
     public static IServiceCollection AddEngineRuntime(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddBrainOptions();
+        services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<IHostProbe, HostProbe>();
         services.AddEngineCatalog();
         services.AddTasks();

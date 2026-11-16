@@ -1,15 +1,16 @@
-# Music module — playlists (batch A) and the contract for the web
+# Music module — playlists (batch A), songs (batch B) and the contract for the web
 
 Module id `music`, API key scope `music`, routes `/api/music/...`, OpenAPI tag `Music`, folder `modules/music/ServeurIa.Modules.Music`.
-Spec of the batch: `docs/modules/video.md`, "Next batches", "Batch A — playlists". Song generation (YuE2, batch B) and "écoute"
-(batch C) join the same module later: songs will live under `/api/music/songs`, the analysis under `/api/music/listen`, and a song or
-a take of any origin becomes a take of a playlist track through `POST /api/music/playlists/{id}/tracks/{trackId}/takes` (a take is only a
-library audio file id).
+Spec of the batches: `docs/modules/video.md`, "Next batches", "Batch A — playlists" and "Batch B — music (YuE2)". "Écoute"
+(batch C) joins the same module later, under `/api/music/listen`. Songs live under `/api/music/songs` (see **Songs** below); a song
+or a take of any origin becomes a take of a playlist track through `POST /api/music/playlists/{id}/tracks/{trackId}/takes`
+(a take is only a library audio file id), and a finished song becomes a new track through `POST /api/music/playlists/{id}/tracks/from-song`.
 
 Product: rebuild the playlist of a YouTube music video with Suno takes. Import the tracks (and the takes) of the source playlist,
 retain one take per track, assemble them with a cross-fade and the YouTube chapters, then publish: background (an image or a video
 that is imported; generating it comes with the Image/LTX batches), thumbnail, titles, scene prompt, description, video. All the state is on
 the server (no browser draft). Everything is CPU work (ffmpeg, SkiaSharp) or the local LLM; no GPU engine is started for a playlist.
+Songs are the only GPU work of the module (YuE2, engine `music-yue2`).
 
 ## Conventions
 
@@ -227,6 +228,106 @@ LLM engine for the length of its answer (a person waits at the screen), released
 an engine that has to be started or swapped makes the first call wait). Stages: `track titles n/N`, `video titles`, `scene`, `description`, `done`.
 Result `{ "playlistId", "parts": ["trackTitles", ...] }`. An engine that cannot start makes the task fail with the engine message (`publication.draft.error`), not the route.
 
+## Songs (YuE2)
+
+Song generation with YuE2 (3B): lyrics with section tags and style tags in, a WAV out (48 kHz stereo, 16 bit, imported into the library).
+**YuE2 is CC BY-NC 4.0: non-commercial use only.** The model sits behind a licence acceptance (see `GET /api/music/models`:
+`licenseAccepted`) and the UI shows a "non-commercial use" banner. YuE2 sings English and Chinese best.
+
+A song is a record (`Song`, table `music_Songs`) with a Batch task, exactly like an image generation: the request is checked first (a bad one
+is refused with no task and no record), the record is `Queued`, then the task leases the engine of the model through the scheduler and holds
+the lease for the length of the call only. Cancelling the task (or deleting the song) cancels the gRPC call, which stops the engine and frees
+the lease. A restart of the brain turns `Queued` and `Running` songs into `Failed` ("interrupted by restart").
+
+### Song (`SongDto`)
+
+```json
+{
+  "id": "guid",
+  "engineId": "music-yue2",
+  "modelId": "yue2-3b",
+  "lyrics": "[verse]\nNeon rain on the avenue\n[chorus]\nOh oh oh",
+  "style": "synth pop, female voice, 120 bpm",
+  "abcScore": "X:1\nT:...",
+  "chainOfThought": "full",
+  "steps": 30,
+  "cfg": null,
+  "seed": 1234,
+  "state": "Succeeded",
+  "taskId": "guid",
+  "mediaId": "guid",
+  "durationSeconds": 53.9,
+  "warnings": [],
+  "parentSongId": null,
+  "createdAt": "...", "endedAt": "...", "error": null
+}
+```
+
+- `state`: `Queued`, `Running`, `Succeeded`, `Failed`, `Cancelled` (what the Image module uses). `endedAt` is set on the last three; `error` on `Failed`
+  (the engine message, or "interrupted by restart").
+- `abcScore`: the score given by the caller, then, once the song is made, the score the engine actually used (the given one, or the one the
+  model wrote). `null` until then when none was given, and `null` for good with `chainOfThought: "off"` (no planning, no score).
+- `seed`: the seed asked for, else (once done) the one the engine used. `cfg` stays `null` when not given (the engine's default).
+- `mediaId` / `durationSeconds`: set when the song succeeds. The audio is `GET /api/media/{mediaId}` (a `music` key may read it).
+- `warnings`: what the engine noticed in the lyrics (`metrics_json.warnings`, e.g. no `[verse]`/`[chorus]` tag, accented letters), set when the song succeeds; `[]` otherwise.
+- `parentSongId`: the song a variation comes from (a plain id: the parent may have been deleted since).
+
+### Routes
+
+| Route | Body | Answer |
+|---|---|---|
+| `GET /api/music/models` | | 200 `MusicModel[]`: `{ id, engineId, state, licenseAccepted, languages, maxSeconds }`. `state` and `licenseAccepted` come from the model store (as for the video and image models); `languages` (`["en","zh"]`) and `maxSeconds` are `null` until a running engine has reported them (the brain never starts an engine to ask). One entry per music engine, named by the **first model of its manifest** (`yue2-3b`); the other models of the engine (`yue2-vae`, the decoder, the second required half) are its parts and are not listed: `state` is the combination of all of them (`Ready` only when every part is, `Failed`/`Downloading`/`Verifying` as soon as one is, else `Pending`) and `licenseAccepted` is true only when every part's licence is accepted. Install and accept each part through `/api/models/{engineId}/{modelId}/...`. Routing a song to the engine passes the requested model (`yue2-3b`) only: the brain writes `SERVEURIA_MODELS_JSON` for that one model (no clash between the two `model.safetensors`), and the engine reads `{modelsDir}/<model id>/<path>` |
+| `POST /api/music/songs` | `SongBody` (below) | **202** `SongDto` (`state` `Queued`, `taskId`), `Location` of the song |
+| `GET /api/music/songs?state=&limit=&offset=` | | 200 `SongDto[]`, newest first, 50 by default and 200 at most; `state` is one of the states (case-insensitive) |
+| `GET /api/music/songs/{id}` | | 200 `SongDto` |
+| `DELETE /api/music/songs/{id}` | | 204. Cancels the task when it is unfinished; **deletes the record and its audio from the library** (like an image generation). 409 when a playlist uses the audio (remove the track first). Audio that another song of the account also holds (same bytes) stays |
+| `POST /api/music/songs/{id}/vary` | optional `{ seed?, keepScore? }` | **202** `SongDto`: a new song with the lyrics, style, steps, cfg, chain of thought and model of the source, `parentSongId` = the source, a new seed (random, always different from the source's, unless given) and the **same score** (`abcScore` of the source) so that the melody and structure stay; `"keepScore": false` lets the model write a new one. Any state of the source works (a failed song can be retried) |
+| `POST /api/music/scores` | `ScoreBody` (below) | **202** `{ "taskId": "guid", "state": "Queued" }`. The ABC score alone, no audio and no record: it is the **task** (`GET /api/tasks/{taskId}`, SSE, cancel) whose `resultJson` is `{ "abcScore": "X:1...", "seed": 3, "metricsJson": "..." }`. The caller may edit the score and give it as `abcScore` of a song. Chosen over a synchronous 200 because it is still a GPU call that waits for the lease and may need the engine started |
+| `POST /api/music/playlists/{id}/tracks/from-song` | `{ songId, title? }` | 200 the whole list of tracks (like the other track routes) |
+
+`SongBody`:
+
+| Field | Rules |
+|---|---|
+| `lyrics` | required (not blank), at most 10 000 characters. Section tags such as `[verse]`, `[chorus]` |
+| `style` | required, at most 2 000 characters: genre, mood, instruments, voice |
+| `model` | model id; the first available one when omitted. 404 when unknown |
+| `abcScore` | optional ABC score to follow, at most 12 000 characters; the model writes its own when omitted. 400 with `chainOfThought: "off"` |
+| `chainOfThought` | `full` (default), `melody` or `off` (case-insensitive) |
+| `steps` | 4 to 100, default 30 |
+| `cfg` | 1 to 3, omitted = the engine's default |
+| `seed` | integer 0 or more, omitted = random (reported once done) |
+
+`ScoreBody`: `{ model?, lyrics?, style, chainOfThought?, seed? }`: `style` required, `lyrics` optional here (at most 10 000), `chainOfThought` `full` (default) or
+`melody` (400 with `off`: no planning, no score), same `seed` rule. The limits come from the old studio (`style` 2000, `lyrics` 10000, ABC 12000, steps 4–100, cfg 1–3).
+
+All refusals are ProblemDetails: 400 (limits, unknown chain of thought, unknown `state`), 404 (unknown model, song or playlist), 409 (the audio is used, or the song has no audio yet),
+503 when no music model is available or the module is disabled, 502 when the engine fails at the call.
+
+**Put a song in a playlist.** `POST /api/music/playlists/{id}/tracks/from-song` with `{ songId, title? }` adds a **new track at the end** whose only (and retained)
+take is the song's audio. `title` defaults to the first lyrics line that is not a section tag (80 characters at most; "Song" when there is none) and `notes` to the song's style (the
+description of the sound the drafting gives the model). 409 while the song has no audio, 404 for another account's song. To add the audio as a take of an existing track, use
+`POST .../tracks/{trackId}/takes` with `{ mediaIds: [song.mediaId] }`. The same audio may be a take of several tracks.
+
+**Library protection.** The audio of a song cannot be deleted through `DELETE /api/media/{id}` (409): delete the song. While a playlist holds it, the song cannot be deleted either.
+
+### Task of a song
+
+Task: module `music`, kind `song` (`score` for a score), priority Batch. `stage` is exactly the engine's stage, then `import` and `done`:
+
+| `stage` | Bar (`progressDone`, 0 to 100) | Notes |
+|---|---|---|
+| `queued` | 0 | waiting for the engine (the lease) |
+| `abc` | 0 to 10 | the model writes the score; absent when a score is given or with `chainOfThought: "off"` |
+| `tokens` | 10 to 70 | |
+| `synthesis` | 70 to 90 | |
+| `decode` | 90 to 97 | |
+| `import` | 98 | the WAV goes into the library |
+| `done` | 100 | |
+
+The stage has no `n/N` (the web draws the bar from `progressDone`). Result JSON of a song: `{ "songId", "mediaId", "durationSeconds", "seed", "abcScore", "metricsJson" }`.
+A score task only goes through `queued`, `abc` and `done`.
+
 ## MCP tools (scopes `mcp` + `music`)
 
 | Tool | Arguments | Result |
@@ -234,15 +335,23 @@ Result `{ "playlistId", "parts": ["trackTitles", ...] }`. An engine that cannot 
 | `music_list_playlists` | `limit?` (1 to 100, default 20) | `{ playlists: [{ id, name, state, trackCount, retainedCount, assemblyMediaId?, assemblyUrl?, videoMediaId?, videoUrl?, thumbnailMediaId?, thumbnailUrl?, chaptersText, videoTitle, updatedAt }] }` |
 | `music_assemble_playlist` | `playlist_id`, `format?`, `fade_seconds?` | `{ id: playlistId, taskId, state }`, then poll the list until `state` is `assembled` |
 | `music_draft_publication` | `playlist_id`, `parts?: string[]`, `model?` | `{ id: playlistId, taskId, state }` |
+| `music_generate_song` | `lyrics`, `style`, `model?`, `abc_score?`, `chain_of_thought?`, `steps?`, `cfg?`, `seed?` | `{ id: songId, taskId, state }`, then poll `music_list_songs` until `state` is `Succeeded` |
+| `music_list_songs` | `state?`, `limit?` (1 to 100, default 20) | `{ songs: [{ id, model, state, style, lyrics, abcScore?, seed?, mediaId?, mediaUrl?, durationSeconds?, parentSongId?, error?, createdAt }] }`, newest first |
 
 ## Technical notes
 
 - Entities (`IAccountOwned`, migration `Music`): `music_Playlists`, `music_PlaylistTracks`. Takes are a JSON list of media ids on the track. `IMediaUsage` protects every
-  media id a playlist holds.
+  media id a playlist holds. Songs: `music_Songs` (migration `MusicSongs`), a second `IMediaUsage` protects the audio of every song.
+- Engine contract: `protos/music/v1/music.proto` (`GenerateSong` streams `SongEvent`, `GenerateScore` streams `ScoreEvent`, `ListModels`). The brain gives the engine
+  `output_path` (a scratch file of the shared volume) and imports it when the result arrives; the engine's `abc_score` and `seed` are kept on the song. Manifest
+  `modules/music/engines/yue2/engine.yaml` (engine `music-yue2`, 1 GPU, models `yue2-3b` and `yue2-vae`).
 - LLM client: `ILlmClient.CompleteAsync` gained `LlmOptions` (`Temperature`, `Json`, `ReasoningOff`, `Stop`), mapped to `GenerateRequest.sampling`, `stop` and
   `reasoning_effort = "none"` (the engines read it as "no thinking"; the contract lists low/medium/high). There is no JSON field in `llm.proto`: `Json` adds an
   instruction to the leading system message and the caller validates the answer (`LlmJson.TryParseObject`), as the drafting does.
 - Thumbnail font: Audiowide (SIL OFL 1.1) is embedded in the module assembly, licence text in `Fonts/OFL.txt`, listed in `THIRD_PARTY_NOTICES.md`.
   SkiaSharp with the headless Linux natives draws it.
 - Tests: `tests/ServeurIa.Tests/Music/` (real ffmpeg on tones and pictures made by the tests; the FakeEngine LLM answers `<reply>text</reply>` found in the last user
-  message, or a description of the request it received for `[fake:request]`).
+  message, or a description of the request it received for `[fake:request]`). Songs: the FakeEngine implements `Music` (model `fake-music`, engine id `fake-music` in the
+  test brain): the four stages, a quarter-second WAV whose pitch follows the seed, an ABC score that echoes the request (`%style=`, `steps= cfg= cot= seed=`), lyrics starting with
+  `FAIL` fail, lyrics starting with `HOLD` stop after the first `tokens` tick until cancelled. `SongApiTests` (real scheduler, cancel, vary, scores, playlists, deletion rules,
+  isolation, scopes, restart) and the song test of `MusicMcpTests`.

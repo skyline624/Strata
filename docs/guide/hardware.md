@@ -19,6 +19,10 @@ context. Maya's game profile uses about 18.3 GB per card.
   another and never preempts a running request. Strata and Maya take both cards. Voice asks for no card at minimum, so it
   starts next to them and runs on the CPU (transcription and diarization are CPU-bound anyway; F5-TTS cloning is about six
   times slower than on a card). The two LLM engines exclude each other: starting one stops the other when it is idle.
+- **Idle engines are unloaded.** An engine with no running request for 15 minutes is stopped to free the cards (the next
+  request starts it again and waits for it). Change the delay in Administration, Profiles (0 keeps engines loaded until
+  their room is needed); an engine manifest can set its own with `requirements.idleTimeoutSeconds`. An administrator can
+  also unload an idle engine from the dashboard, or with the `stop_engine` MCP tool; an engine in use is never stopped.
 - **RAM is the limit on most machines.** The LLM engines map their weights and lock part of them in memory. The
   container is started with `ipc: host` and `memlock: unlimited` for that. If the host (or WSL) has less than the figure,
   the wizard warns and the engine will not start.

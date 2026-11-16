@@ -25,10 +25,27 @@ public sealed record PlaylistSummary(
 
 public sealed record PlaylistList(IReadOnlyList<PlaylistSummary> Playlists);
 
-/// <summary>Playlists of the Music module: list them, assemble the retained takes, draft titles, scene and description. Same services as <c>/api/music</c>.</summary>
+public sealed record SongSummary(
+    Guid Id,
+    string Model,
+    [property: Description("Queued, Running, Succeeded, Failed or Cancelled.")] string State,
+    string Style,
+    string Lyrics,
+    [property: Description("The ABC score used (given or written by the model), once known.")] string? AbcScore,
+    long? Seed,
+    [property: Description("Library id of the WAV, once the song is made.")] Guid? MediaId,
+    [property: Description("Where the audio can be downloaded.")] string? MediaUrl,
+    double? DurationSeconds,
+    Guid? ParentSongId,
+    string? Error,
+    DateTimeOffset CreatedAt);
+
+public sealed record SongList(IReadOnlyList<SongSummary> Songs);
+
+/// <summary>Playlists and songs of the Music module: list playlists, assemble the retained takes, draft titles, scene and description, generate songs. Same services as <c>/api/music</c>.</summary>
 [McpServerToolType]
 [Authorize(Policy = Scopes.PolicyPrefix + Scopes.Music)]
-public sealed class MusicTools(PlaylistService playlists, AssemblyService assembly, DraftingService drafting, ICurrentAccount current)
+public sealed class MusicTools(PlaylistService playlists, AssemblyService assembly, DraftingService drafting, SongService songs, ICurrentAccount current)
 {
     [McpServerTool(Name = "music_list_playlists", Title = "List playlists", ReadOnly = true, OpenWorld = false, UseStructuredContent = true)]
     [Description("List the playlists of the account, most recently changed first, with their state, the assembled audio, the video and the chapters.")]
@@ -80,6 +97,46 @@ public sealed class MusicTools(PlaylistService playlists, AssemblyService assemb
             var playlist = await drafting.StartAsync(current.AccountId!.Value, playlist_id, new DraftBody(parts?.ToList(), null, model), ct);
             return new StartedJob(playlist.Id, playlist.DraftTaskId!.Value, playlist.DraftState!.Value.ToString());
         });
+
+    [McpServerTool(Name = "music_generate_song", Title = "Generate a song", Destructive = false, OpenWorld = false, UseStructuredContent = true)]
+    [Description("Generate a full song (vocals and accompaniment, WAV 48 kHz stereo) from lyrics with section tags such as [verse] and [chorus] and a style (genre, mood, instruments, voice), with the YuE2 model. It is licensed for non-commercial use only. It returns at once; a song takes many minutes. Poll music_list_songs until the state is Succeeded: the audio is then at mediaUrl.")]
+    public Task<StartedJob> GenerateSong(
+        [Description("Lyrics with section tags, at most 10000 characters. YuE2 sings English and Chinese best.")] string lyrics,
+        [Description("Style tags: genre, mood, instruments, voice. At most 2000 characters.")] string style,
+        [Description("Music model id. Omit for the first available one.")] string? model = null,
+        [Description("An ABC score to follow. Omit to let the model write its own. Not with chain_of_thought 'off'.")] string? abc_score = null,
+        [Description("'full' (default), 'melody' or 'off' (no planning, no score).")] string? chain_of_thought = null,
+        [Description("Steps, 4 to 100. Default 30.")] int? steps = null,
+        [Description("Guidance, 1 to 3. Omit for the model default.")] float? cfg = null,
+        [Description("Seed for a repeatable result. Omit for a random one.")] long? seed = null,
+        CancellationToken ct = default) =>
+        ToolErrors.GuardAsync(async () =>
+        {
+            var song = await songs.StartAsync(current.AccountId!.Value, new SongBody(model, lyrics, style, abc_score, chain_of_thought, steps, cfg, seed), ct);
+            return new StartedJob(song.Id, song.TaskId, song.State.ToString());
+        });
+
+    [McpServerTool(Name = "music_list_songs", Title = "List songs", ReadOnly = true, OpenWorld = false, UseStructuredContent = true)]
+    [Description("List the generated songs of the account, newest first, with their state and, once made, the URL of the audio.")]
+    public Task<SongList> ListSongs(
+        [Description("Only this state: Queued, Running, Succeeded, Failed or Cancelled.")] string? state = null,
+        [Description("How many to return, 1 to 100. Default 20.")] int limit = 20,
+        CancellationToken ct = default) =>
+        ToolErrors.GuardAsync(async () =>
+            new SongList([.. (await songs.ListAsync(current.AccountId!.Value, state, Math.Clamp(limit, 1, 100), 0, ct)).Select(x => new SongSummary(
+                x.Id,
+                x.ModelId,
+                x.State.ToString(),
+                x.Style,
+                x.Lyrics,
+                x.AbcScore,
+                x.Seed,
+                x.MediaId,
+                Url(x.MediaId),
+                x.DurationSeconds,
+                x.ParentSongId,
+                x.Error,
+                x.CreatedAt))]));
 
     private static string? Url(Guid? media) => media is { } id ? $"/api/media/{id}" : null;
 }

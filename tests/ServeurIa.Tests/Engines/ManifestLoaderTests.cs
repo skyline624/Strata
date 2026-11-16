@@ -101,6 +101,7 @@ public class ManifestLoaderTests
     [InlineData("gpus: { min: 1, max: 2 }", "gpus: { min: 3, max: 2 }", "min (3) must be <= max (2)")]
     [InlineData("minComputeCapability: \"8.6\"", "minComputeCapability: abc", "minComputeCapability 'abc'")]
     [InlineData("startupTimeoutSeconds: 600", "startupTimeoutSeconds: 0", "startupTimeoutSeconds must be > 0")]
+    [InlineData("startupTimeoutSeconds: 600", "startupTimeoutSeconds: 600\n  idleTimeoutSeconds: -5", "idleTimeoutSeconds must be >= 0")]
     [InlineData("vramMibPerGpu: 22000", "vramMibPerGpu: -1", "vramMibPerGpu must be >= 0")]
     [InlineData("bytes: 54817524224", "bytes: 0", "models[0].files[0].bytes must be > 0")]
     [InlineData("sha256: 4c1e4c1e4c1e4c1e4c1e4c1e4c1e4c1e4c1e4c1e4c1e4c1e4c1e4c1e4c1e4c1e", "sha256: 4c1e", "files[0].sha256 must be 64 hex")]
@@ -113,6 +114,13 @@ public class ManifestLoaderTests
 
         Assert.False(result.IsValid);
         Assert.Contains(result.Errors, e => e.Contains(expectedError, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void TheIdleTimeoutOfAnEngineIsOptional()
+    {
+        Assert.Null(ManifestLoader.Parse(Valid).Manifest!.Requirements.IdleTimeoutSeconds);
+        Assert.Equal(0, ManifestLoader.Parse(Valid.Replace("startupTimeoutSeconds: 600", "startupTimeoutSeconds: 600\n  idleTimeoutSeconds: 0", StringComparison.Ordinal)).Manifest!.Requirements.IdleTimeoutSeconds);
     }
 
     [Fact]

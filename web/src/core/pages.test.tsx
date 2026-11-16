@@ -5,7 +5,7 @@ import { db } from '../mocks/db'
 import { emitSse, FakeEventSource } from '../test/fakeEventSource'
 import { t } from '../test/t'
 import { renderApp, signInAsAdmin } from '../test/render'
-import type { SchedulerSnapshot, TaskInfo } from '../api/types'
+import type { EngineInstanceInfo, SchedulerSnapshot, TaskInfo } from '../api/types'
 
 const h1 = (name: string) => screen.findByRole('heading', { level: 1, name })
 
@@ -82,6 +82,61 @@ describe('dashboard', () => {
     })
   })
 
+  test('an admin unloads an idle engine after confirming', async () => {
+    signInAsAdmin()
+    const user = userEvent.setup()
+    renderApp('/')
+    await user.click(await screen.findByRole('button', { name: t('dashboard.unloadAria', { engine: 'strata' }) }))
+    const dialog = await screen.findByRole('dialog')
+    expect(db.scheduler.instances[0]?.state).toBe('Ready') // nothing sent before the confirmation
+    await user.click(within(dialog).getByRole('button', { name: t('dashboard.unload') }))
+
+    expect(await screen.findByText(t('dashboard.unloadRequested', { engine: 'strata' }))).toBeInTheDocument()
+    expect(db.scheduler.instances[0]).toMatchObject({ state: 'Stopping', stopReason: 'Manual' })
+  })
+
+  test('an engine in use cannot be unloaded: no button, and a refusal is shown if the snapshot was stale', async () => {
+    signInAsAdmin()
+    const user = userEvent.setup()
+    renderApp('/')
+    const unload = t('dashboard.unloadAria', { engine: 'strata' })
+    await user.click(await screen.findByRole('button', { name: unload }))
+    db.scheduler.instances[0] = { ...(db.scheduler.instances[0] as EngineInstanceInfo), activeLeases: 1 } // a request arrived since
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: t('dashboard.unload') }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('The engine is in use.')
+    await user.click(screen.getByRole('button', { name: t('common.cancel') }))
+
+    await waitFor(() => {
+      expect(FakeEventSource.openUrls()).toContain('/api/scheduler/events')
+    })
+    const busy: EngineInstanceInfo = { ...db.scheduler.instances[0], state: 'Busy' }
+    emitSse('/api/scheduler/events', { ...db.scheduler, instances: [busy] })
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: unload })).not.toBeInTheDocument()
+    })
+  })
+
+  test('shows why an engine is stopping', async () => {
+    signInAsAdmin()
+    renderApp('/')
+    await waitFor(() => {
+      expect(FakeEventSource.openUrls()).toContain('/api/scheduler/events')
+    })
+    const stopping: EngineInstanceInfo = { ...(db.scheduler.instances[0] as EngineInstanceInfo), state: 'Stopping', stopReason: 'Idle' }
+    emitSse('/api/scheduler/events', { ...db.scheduler, instances: [stopping] })
+
+    expect(await screen.findByText(`(${t('dashboard.stopReason.Idle')})`)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: t('dashboard.unloadAria', { engine: 'strata' }) })).not.toBeInTheDocument()
+  })
+
+  test('a plain user sees the engines but cannot unload them', async () => {
+    db.accounts.push({ id: 'u1', userName: 'bob', password: 'x', role: 'User', createdAt: new Date().toISOString() })
+    db.session = { id: 'u1', userName: 'bob', role: 'User', createdAt: new Date().toISOString() }
+    renderApp('/')
+    expect(await within(await screen.findByRole('region', { name: t('dashboard.engines') })).findByText('strata')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: t('dashboard.unloadAria', { engine: 'strata' }) })).not.toBeInTheDocument()
+  })
+
   test('points back to an unfinished setup', async () => {
     signInAsAdmin()
     localStorage.setItem('sia.setup.step', '3')
@@ -140,6 +195,33 @@ describe('administration', () => {
     await user.click(await screen.findByRole('button', { name: t('profiles.activateAria', { name: 'nuit' }) }))
     await waitFor(() => {
       expect(db.profiles.find((p) => p.name === 'nuit')?.active).toBe(true)
+    })
+  })
+
+  test('profiles: the idle timeout is shown in minutes and saved in seconds, 0 meaning never', async () => {
+    signInAsAdmin()
+    const user = userEvent.setup()
+    renderApp('/admin/profiles')
+    const field = await screen.findByLabelText(t('profiles.idleMinutes'))
+    await waitFor(() => {
+      expect(field).toHaveValue(15)
+    })
+    const card = screen.getByRole('region', { name: t('profiles.idleTitle') })
+    const save = within(card).getByRole('button', { name: t('common.save') })
+    expect(save).toBeDisabled()
+
+    await user.clear(field)
+    await user.type(field, '30')
+    await user.click(save)
+    await waitFor(() => {
+      expect(db.schedulerSettings.idleTimeoutSeconds).toBe(1800)
+    })
+
+    await user.clear(field)
+    await user.type(field, '0')
+    await user.click(within(card).getByRole('button', { name: t('common.save') }))
+    await waitFor(() => {
+      expect(db.schedulerSettings.idleTimeoutSeconds).toBe(0)
     })
   })
 

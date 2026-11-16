@@ -6,6 +6,7 @@ import type {
   ModelInfo,
   ModuleInfo,
   Profile,
+  SchedulerSettings,
   SchedulerSnapshot,
   TaskInfo,
 } from '../api/types'
@@ -25,6 +26,7 @@ export interface MockDb {
   keys: ApiKeyInfo[]
   tasks: TaskInfo[]
   scheduler: SchedulerSnapshot
+  schedulerSettings: SchedulerSettings
   /** Module ids whose selftest answers "failed". */
   failingSelftests: Set<string>
   secretCounter: number
@@ -130,6 +132,7 @@ export function createDb(): MockDb {
         { index: 1, name: 'NVIDIA GeForce RTX 3090', vramTotalMib: 24576, vramFreeMib: 23476, temperatureC: 41, owners: [] },
       ],
     },
+    schedulerSettings: { idleTimeoutSeconds: 900 },
     failingSelftests: new Set(),
     secretCounter: 0,
   }

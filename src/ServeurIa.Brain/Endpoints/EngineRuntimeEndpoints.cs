@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using Microsoft.AspNetCore.Mvc;
 using ServeurIa.Brain.Access;
 using ServeurIa.Core.Access;
 using ServeurIa.Core.Domain;
@@ -8,7 +9,9 @@ using ServeurIa.Core.Models;
 using ServeurIa.Core.Modules;
 using ServeurIa.Core.Profiles;
 using ServeurIa.Core.Scheduling;
+using ServeurIa.Core.Settings;
 using ServeurIa.Infrastructure.Engines;
+using ServeurIa.Infrastructure.Persistence;
 
 namespace ServeurIa.Brain.Endpoints;
 
@@ -57,6 +60,36 @@ public static class EngineRuntimeEndpoints
         read.MapGet("/scheduler", (IScheduler scheduler, IEngineSupervisor supervisor) => SchedulerView.From(scheduler.Snapshot, supervisor));
         read.MapGet("/scheduler/events", (IScheduler scheduler, IEngineSupervisor supervisor, CancellationToken ct) =>
             TypedResults.ServerSentEvents(Views(scheduler, supervisor, ct)));
+
+        read.MapGet("/scheduler/settings", async (ISettingsStore settings, CancellationToken ct) =>
+            new SchedulerSettings(await settings.GetAsync<int?>(IdlePolicy.SettingKey, ct) ?? IdlePolicy.DefaultTimeoutSeconds));
+        write.MapPut("/scheduler/settings", async (SchedulerSettings body, ISettingsStore settings, [FromServices] BrainDbContext db, ICurrentAccount current, TimeProvider time, CancellationToken ct) =>
+        {
+            if (body.IdleTimeoutSeconds is < 0 or > IdlePolicy.MaxTimeoutSeconds)
+            {
+                return Results.Problem($"idleTimeoutSeconds must be between 0 (never) and {IdlePolicy.MaxTimeoutSeconds}", statusCode: StatusCodes.Status400BadRequest);
+            }
+
+            await settings.SetAsync<int?>(IdlePolicy.SettingKey, body.IdleTimeoutSeconds, ct);
+            db.Audit(time, current.AccountId, "scheduler.idle-timeout", body.IdleTimeoutSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            await db.SaveChangesAsync(ct);
+            return Results.Ok(body);
+        });
+        write.MapPost("/scheduler/instances/{id:guid}/stop", async (Guid id, IScheduler scheduler, [FromServices] BrainDbContext db, ICurrentAccount current, TimeProvider time, CancellationToken ct) =>
+        {
+            var engineId = scheduler.Snapshot.Instances.FirstOrDefault(i => i.Id == id)?.EngineId;
+            switch (await scheduler.StopInstanceAsync(id, ct))
+            {
+                case StopOutcome.NotFound:
+                    return Results.NotFound();
+                case StopOutcome.InUse:
+                    return Results.Problem("the engine is in use; it can be stopped when its requests finish", statusCode: StatusCodes.Status409Conflict);
+                default:
+                    db.Audit(time, current.AccountId, "scheduler.stop", $"{engineId} {id}");
+                    await db.SaveChangesAsync(ct);
+                    return Results.Accepted();
+            }
+        });
 
         read.MapGet("/modules", ListModulesAsync);
         write.MapPut("/modules", (ModulesBody body, IProfileService profiles, IEngineCatalog catalog, IEnumerable<IBrainModule> modules, CancellationToken ct) =>

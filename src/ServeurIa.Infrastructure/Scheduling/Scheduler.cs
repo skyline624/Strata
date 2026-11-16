@@ -34,11 +34,12 @@ public sealed class Scheduler : IScheduler, IAsyncDisposable
     private readonly IProfileService _profiles;
     private readonly ISettingsStore _settings;
     private readonly ILogger<Scheduler> _logger;
+    private readonly TimeProvider _time;
     private readonly SchedulerTimings _timings;
     private readonly Channel<Command> _commands = Channel.CreateUnbounded<Command>(new UnboundedChannelOptions { SingleReader = true });
     private readonly ConcurrentDictionary<Guid, Channel<SchedulerSnapshot>> _subscribers = new();
     private readonly Task _loop;
-    private readonly Timer _tick;
+    private readonly ITimer _tick;
     private readonly Action<EngineEvent> _onEngineEvent;
     private readonly Action _onProfileChanged;
 
@@ -48,8 +49,9 @@ public sealed class Scheduler : IScheduler, IAsyncDisposable
     private readonly Dictionary<Guid, Managed> _instances = [];
     private readonly List<TaskCompletionSource> _drainWaiters = [];
     private HostInfo? _lastHost;
-    private volatile SchedulerSnapshot _snapshot = new(DateTimeOffset.UtcNow, "", [], [], []);
+    private volatile SchedulerSnapshot _snapshot;
     private int _waiting;
+    private volatile bool _idleWatch;
 
     public Scheduler(
         IEngineCatalog catalog,
@@ -58,6 +60,7 @@ public sealed class Scheduler : IScheduler, IAsyncDisposable
         IProfileService profiles,
         ISettingsStore settings,
         ILogger<Scheduler> logger,
+        TimeProvider time,
         SchedulerTimings? timings = null)
     {
         _catalog = catalog;
@@ -66,15 +69,17 @@ public sealed class Scheduler : IScheduler, IAsyncDisposable
         _profiles = profiles;
         _settings = settings;
         _logger = logger;
+        _time = time;
+        _snapshot = new(_time.GetUtcNow(), "", [], [], []);
         _timings = timings ?? new SchedulerTimings();
         _onEngineEvent = e => _commands.Writer.TryWrite(new EngineEventCommand(e));
         _onProfileChanged = () => _commands.Writer.TryWrite(new Reevaluate());
         _supervisor.Events += _onEngineEvent;
         _profiles.ActiveChanged += _onProfileChanged;
-        _tick = new Timer(
+        _tick = _time.CreateTimer(
             _ =>
             {
-                if (Volatile.Read(ref _waiting) > 0)
+                if (Volatile.Read(ref _waiting) > 0 || _idleWatch)
                 {
                     _commands.Writer.TryWrite(new Reevaluate());
                 }
@@ -91,7 +96,7 @@ public sealed class Scheduler : IScheduler, IAsyncDisposable
     public async Task<Lease> AcquireAsync(WorkRequest request, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        var pending = new Pending(request);
+        var pending = new Pending(request, _time.GetUtcNow());
         await using var registration = ct.Register(
             static state =>
             {
@@ -131,6 +136,13 @@ public sealed class Scheduler : IScheduler, IAsyncDisposable
     {
         var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         ObjectDisposedException.ThrowIf(!_commands.Writer.TryWrite(new Drain(done)), this);
+        return done.Task.WaitAsync(ct);
+    }
+
+    public Task<StopOutcome> StopInstanceAsync(Guid instanceId, CancellationToken ct)
+    {
+        var done = new TaskCompletionSource<StopOutcome>(TaskCreationOptions.RunContinuationsAsynchronously);
+        ObjectDisposedException.ThrowIf(!_commands.Writer.TryWrite(new StopInstance(instanceId, done)), this);
         return done.Task.WaitAsync(ct);
     }
 
@@ -192,9 +204,12 @@ public sealed class Scheduler : IScheduler, IAsyncDisposable
                 if (_instances.TryGetValue(r.InstanceId, out var released))
                 {
                     released.Leases--;
-                    released.LastUsed = DateTimeOffset.UtcNow;
+                    released.LastUsed = _time.GetUtcNow();
                 }
 
+                break;
+            case StopInstance stop:
+                stop.Done.TrySetResult(StopManually(stop.InstanceId));
                 break;
             case Drain d:
                 _drainWaiters.Add(d.Done);
@@ -205,6 +220,22 @@ public sealed class Scheduler : IScheduler, IAsyncDisposable
             case Reevaluate:
                 break;
         }
+    }
+
+    private StopOutcome StopManually(Guid instanceId)
+    {
+        if (!_instances.TryGetValue(instanceId, out var m))
+        {
+            return StopOutcome.NotFound;
+        }
+
+        if (m.Leases > 0)
+        {
+            return StopOutcome.InUse;
+        }
+
+        Evict(m, StopReason.Manual);
+        return StopOutcome.Stopping;
     }
 
     private void CancelRequest(Guid requestId)
@@ -272,7 +303,7 @@ public sealed class Scheduler : IScheduler, IAsyncDisposable
             });
         if (pending.Lease.TrySetResult(lease))
         {
-            m.LastUsed = DateTimeOffset.UtcNow;
+            m.LastUsed = _time.GetUtcNow();
         }
         else
         {
@@ -303,10 +334,14 @@ public sealed class Scheduler : IScheduler, IAsyncDisposable
         var maxTemperature = await _settings.GetAsync<int?>(MaxTemperatureKey, CancellationToken.None) ?? DefaultMaxTemperatureC;
 
         _queue.RemoveAll(p => p.Lease.Task.IsCompleted); // cancelled by the caller; the Cancel command is on its way
+        var idleTimeoutSeconds = Math.Max(0, await _settings.GetAsync<int?>(IdlePolicy.SettingKey, CancellationToken.None) ?? IdlePolicy.DefaultTimeoutSeconds);
         EvictDisallowed(profile);
         while (_queue.Count > 0 && await PlaceNextAsync(host, profile, maxTemperature))
         {
         }
+
+        // After the placements: a request that can reuse an idle engine takes it before the timeout unloads it.
+        UnloadIdle(idleTimeoutSeconds);
 
         var state = BuildState(host, profile, maxTemperature);
         foreach (var (request, plan) in PlacementPlanner.Evaluate(state, [.. _queue.Select(p => p.Request)]))
@@ -321,6 +356,7 @@ public sealed class Scheduler : IScheduler, IAsyncDisposable
             _drainWaiters.Clear();
         }
 
+        _idleWatch = IdlePolicy.Watching(state.Instances, _catalog.All, idleTimeoutSeconds);
         Publish(host, profile, state);
     }
 
@@ -349,7 +385,7 @@ public sealed class Scheduler : IScheduler, IAsyncDisposable
                 // The request stays queued: the engines stop first, then the next evaluation starts it.
                 foreach (var id in start.Evict)
                 {
-                    Evict(_instances[id]);
+                    Evict(_instances[id], StopReason.Eviction);
                 }
 
                 break;
@@ -387,7 +423,8 @@ public sealed class Scheduler : IScheduler, IAsyncDisposable
                 pending.Request.ModelId,
                 pending.Request.EstimatedVramMib ?? requirements.VramMibPerGpu,
                 requirements.HostRamMib,
-                requirements.MaxConcurrency);
+                requirements.MaxConcurrency,
+                _time.GetUtcNow());
             _instances[instance.Id] = managed;
             Claim(pending, managed);
         }
@@ -398,15 +435,15 @@ public sealed class Scheduler : IScheduler, IAsyncDisposable
         }
     }
 
-    private void Evict(Managed m)
+    private void Evict(Managed m, StopReason reason)
     {
-        if (m.Evicting)
+        if (m.StopReason is not null)
         {
             return;
         }
 
-        m.Evicting = true;
-        _logger.LogInformation("evicting idle engine {Engine} ({Instance})", m.Instance.EngineId, m.Instance.Id);
+        m.StopReason = reason;
+        _logger.LogInformation("stopping engine {Engine} ({Instance}): {Reason}", m.Instance.EngineId, m.Instance.Id, reason);
         _ = Task.Run(async () =>
         {
             try
@@ -425,7 +462,15 @@ public sealed class Scheduler : IScheduler, IAsyncDisposable
     {
         foreach (var m in _instances.Values.Where(m => m.Leases == 0 && !profile.AllowsAll(m.Instance.EngineId, m.Instance.GpuIndexes)).ToList())
         {
-            Evict(m);
+            Evict(m, StopReason.Eviction);
+        }
+    }
+
+    private void UnloadIdle(int defaultTimeoutSeconds)
+    {
+        foreach (var id in IdlePolicy.Expired([.. _instances.Values.Select(ToPlaced)], _catalog.All, _time.GetUtcNow(), defaultTimeoutSeconds))
+        {
+            Evict(_instances[id], StopReason.Idle);
         }
     }
 
@@ -437,14 +482,15 @@ public sealed class Scheduler : IScheduler, IAsyncDisposable
             m.Instance.Id,
             m.Instance.EngineId,
             m.ModelId,
-            m.Evicting ? InstanceState.Stopping : m.Instance.State,
+            m.StopReason is not null ? InstanceState.Stopping : m.Instance.State,
             m.Instance.GpuIndexes,
             m.VramMibPerGpu,
             m.HostRamMib,
             m.Leases,
             m.MaxConcurrency,
             m.LastUsed,
-            m.Instance.ProcessId);
+            m.Instance.ProcessId,
+            m.StopReason);
 
     private void Publish(HostInfo host, Profile profile, PlacementState state)
     {
@@ -463,7 +509,7 @@ public sealed class Scheduler : IScheduler, IAsyncDisposable
             p.Request.AccountId,
             p.EnqueuedAt,
             p.WaitReason));
-        var snapshot = new SchedulerSnapshot(DateTimeOffset.UtcNow, profile.Name, [.. queue], state.Instances, [.. gpus]);
+        var snapshot = new SchedulerSnapshot(_time.GetUtcNow(), profile.Name, [.. queue], state.Instances, [.. gpus]);
         _snapshot = snapshot;
         foreach (var subscriber in _subscribers.Values)
         {
@@ -479,26 +525,28 @@ public sealed class Scheduler : IScheduler, IAsyncDisposable
 
     private sealed record Release(Guid InstanceId) : Command;
 
+    private sealed record StopInstance(Guid InstanceId, TaskCompletionSource<StopOutcome> Done) : Command;
+
     private sealed record Drain(TaskCompletionSource Done) : Command;
 
     private sealed record EngineEventCommand(EngineEvent Event) : Command;
 
     private sealed record Reevaluate : Command;
 
-    private sealed class Pending(WorkRequest request)
+    private sealed class Pending(WorkRequest request, DateTimeOffset enqueuedAt)
     {
         public WorkRequest Request { get; } = request;
 
         public TaskCompletionSource<Lease> Lease { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public DateTimeOffset EnqueuedAt { get; } = DateTimeOffset.UtcNow;
+        public DateTimeOffset EnqueuedAt { get; } = enqueuedAt;
 
         public string? WaitReason { get; set; }
 
         public Guid? InstanceId { get; set; }
     }
 
-    private sealed class Managed(EngineInstance instance, string? modelId, int vramMibPerGpu, int hostRamMib, int maxConcurrency)
+    private sealed class Managed(EngineInstance instance, string? modelId, int vramMibPerGpu, int hostRamMib, int maxConcurrency, DateTimeOffset lastUsed)
     {
         public EngineInstance Instance { get; } = instance;
 
@@ -512,8 +560,8 @@ public sealed class Scheduler : IScheduler, IAsyncDisposable
 
         public int Leases { get; set; }
 
-        public DateTimeOffset LastUsed { get; set; } = DateTimeOffset.UtcNow;
+        public DateTimeOffset LastUsed { get; set; } = lastUsed;
 
-        public bool Evicting { get; set; }
+        public StopReason? StopReason { get; set; }
     }
 }

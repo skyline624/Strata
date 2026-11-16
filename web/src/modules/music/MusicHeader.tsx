@@ -4,6 +4,7 @@ import { Link, NavLink } from 'react-router'
 import { Icon } from '../../ui/Icon'
 import s from '../media/Studio.module.css'
 import { isActive, usePlaylists } from './api'
+import { songActive, useSongs } from './songs-api'
 import m from './Music.module.css'
 
 // The first page of a visit keeps the focus where the browser put it; later ones move it to their title.
@@ -22,6 +23,8 @@ export function MusicHeader({ title, lead, back, actions }: Props) {
   const { t } = useTranslation()
   const heading = useRef<HTMLHeadingElement>(null)
   const playlists = usePlaylists()
+  const songs = useSongs()
+  const makingSong = songs.data?.some(songActive) ?? false
   const running = playlists.data?.find((p) => p.state === 'running')
 
   useEffect(() => {
@@ -65,17 +68,25 @@ export function MusicHeader({ title, lead, back, actions }: Props) {
           {t('music.spaces.playlists.title')}
           {playlists.data && <span className={s.count}>{playlists.data.length}</span>}
         </NavLink>
-        {(['create', 'listen'] as const).map((k) => (
-          <span key={k} className={`${s.tab} ${m.tabOff}`} aria-disabled="true" title={t('music.soonHelp')}>
-            <Icon name={k === 'create' ? 'sparkle' : 'headphones'} />
-            {t(`music.spaces.${k}.title`)}
-            <span className={m.soonBadge}>{t('music.soonBadge')}</span>
-          </span>
-        ))}
+        <NavLink to="/music/create" className={s.tab}>
+          <Icon name="sparkle" />
+          {t('music.spaces.create.title')}
+        </NavLink>
+        <span className={`${s.tab} ${m.tabOff}`} aria-disabled="true" title={t('music.soonHelp')}>
+          <Icon name="headphones" />
+          {t('music.spaces.listen.title')}
+          <span className={m.soonBadge}>{t('music.soonBadge')}</span>
+        </span>
         {running && what && (
           <NavLink to={to} className={s.activity}>
             <span className={s.spinner} aria-hidden="true" />
             <span>{t(`music.activity.${what}`)}</span>
+          </NavLink>
+        )}
+        {makingSong && !(running && what) && (
+          <NavLink to="/music/create" className={s.activity}>
+            <span className={s.spinner} aria-hidden="true" />
+            <span>{t('music.activity.song')}</span>
           </NavLink>
         )}
       </nav>

@@ -35,5 +35,13 @@ public sealed class MusicModelContributor : IModelContributor
             e.Ignore(t => t.Takes);
             e.Ignore(t => t.TitleProposals);
         });
+
+        modelBuilder.Entity<Song>(e =>
+        {
+            e.ToTable("music_Songs");
+            e.HasOne<Account>().WithMany().HasForeignKey(s => s.AccountId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(s => new { s.AccountId, s.CreatedAt });
+            e.Property(s => s.State).HasConversion<string>();
+        });
     }
 }

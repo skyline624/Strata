@@ -24,6 +24,7 @@ import type {
   ModelsResponse,
   ModuleInfo,
   Profile,
+  SchedulerSettings,
   SchedulerSnapshot,
   SelftestResult,
   SetupState,
@@ -41,6 +42,7 @@ export const keys = {
   accounts: ['accounts'] as const,
   keys: ['keys'] as const,
   scheduler: ['scheduler'] as const,
+  schedulerSettings: ['scheduler-settings'] as const,
   tasks: ['tasks'] as const,
   task: (id: string) => ['tasks', id] as const,
 }
@@ -152,6 +154,27 @@ export function useSchedulerLive() {
   )
   return useEventStream<SchedulerSnapshot>('/api/scheduler/events', onData)
 }
+
+export const useSchedulerSettings = () =>
+  useQuery({ queryKey: keys.schedulerSettings, queryFn: () => api<SchedulerSettings>('/api/scheduler/settings') })
+
+export function useSetSchedulerSettings() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (settings: SchedulerSettings) =>
+      api<SchedulerSettings>('/api/scheduler/settings', { method: 'PUT', body: settings }),
+    onSuccess: (data) => {
+      qc.setQueryData(keys.schedulerSettings, data)
+    },
+  })
+}
+
+/** Unloads an idle engine (the brain answers 409 when it has a request). The next snapshot shows the result. */
+export const useStopInstance = () =>
+  useInvalidating(
+    (id: string) => api<void>(`/api/scheduler/instances/${id}/stop`, { method: 'POST' }),
+    keys.scheduler,
+  )
 
 // ---- Modules, profiles ----
 

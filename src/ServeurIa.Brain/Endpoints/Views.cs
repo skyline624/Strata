@@ -65,7 +65,11 @@ public sealed record InstanceView(
     int? ProcessId,
     int? ExitCode,
     string? FailureReason,
-    IReadOnlyList<string> LogTail);
+    IReadOnlyList<string> LogTail,
+    StopReason? StopReason = null);
+
+/// <summary>What the scheduler setting endpoints exchange. <c>IdleTimeoutSeconds</c>: an engine without a lease for longer is unloaded; 0 = never.</summary>
+public sealed record SchedulerSettings(int IdleTimeoutSeconds);
 
 public sealed record SchedulerView(
     DateTimeOffset At,
@@ -105,7 +109,8 @@ public sealed record SchedulerView(
                     i.ProcessId,
                     live?.ExitCode,
                     live?.FailureReason,
-                    live is null ? [] : [.. live.Log.Snapshot().TakeLast(LogLinesShown)]);
+                    live is null ? [] : [.. live.Log.Snapshot().TakeLast(LogLinesShown)],
+                    i.StopReason);
             })],
             s.Gpus);
     }

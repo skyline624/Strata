@@ -122,7 +122,7 @@ describe('playlists', () => {
 
     expect(await screen.findByRole('heading', { name: t('music.empty.title') })).toBeInTheDocument()
     // The two next spaces are announced, not available.
-    expect(screen.getAllByText(t('music.soonBadge'))).toHaveLength(2)
+    expect(screen.getAllByText(t('music.soonBadge'))).toHaveLength(1)
     await user.click(screen.getByRole('link', { name: new RegExp(t('music.empty.cta')) }))
 
     await user.click((await screen.findAllByRole('button', { name: t('music.new.create') }))[0] as HTMLElement)

@@ -272,7 +272,13 @@
     "queue": "File d’attente",
     "queueEmpty": "Rien en attente",
     "queueEmptyHelp": "Les demandes qui attendent une carte apparaissent ici.",
-    "priority": { "Interactive": "Interactif", "Batch": "Lot" }
+    "priority": { "Interactive": "Interactif", "Batch": "Lot" },
+    "unload": "Décharger",
+    "unloadAria": "Décharger le moteur {{engine}}",
+    "unloadTitle": "Décharger {{engine}} ?",
+    "unloadBody": "Le moteur s'arrête et libère ses cartes. Il redémarre à la prochaine requête, qui attendra alors son chargement.",
+    "unloadRequested": "{{engine}} se décharge.",
+    "stopReason": { "Idle": "inactif", "Eviction": "place libérée pour un autre moteur", "Manual": "déchargé par un admin" }
   },
   "tasks": {
     "title": "Tâches",
@@ -387,7 +393,11 @@
     "active": "Actif",
     "activate": "Activer",
     "activateAria": "Activer le profil {{name}}",
-    "deleteAria": "Supprimer le profil {{name}}"
+    "deleteAria": "Supprimer le profil {{name}}",
+    "idleTitle": "Déchargement automatique",
+    "idleIntro": "Un moteur qui n'a servi aucune requête pendant ce délai est déchargé pour libérer les cartes. Il redémarre à la prochaine requête.",
+    "idleMinutes": "Inactivité avant déchargement (minutes)",
+    "idleHint": "0 garde les moteurs chargés tant que leur place n'est pas nécessaire. Un moteur peut fixer sa propre valeur dans son manifeste."
   },
   "modulesAdmin": {
     "title": "Modules activés",
@@ -1358,6 +1368,457 @@
     }
   },
   "music": {
+    "song": {
+      "title": "Créer une chanson",
+      "lead": "Décrivez le style, écrivez les paroles par sections, et YuE2 chante la chanson en entier.",
+      "noModel": "Aucun modèle de musique disponible",
+      "noModelHelp": "Le module Musique n’a pas de modèle YuE2 à proposer. Vérifiez qu’il est activé et installé dans Administration.",
+      "untitled": "Sans titre",
+      "formAria": "Réglages de la chanson",
+      "go": "Générer la chanson",
+      "licence": "Usage non commercial · CC BY-NC 4.0",
+      "reused": "Réglages de « {{title}} » repris : modifiez-les, puis générez.",
+      "varied": "Variation lancée : mêmes paroles et même partition, nouvelle graine.",
+      "startFailed": "La génération n’a pas pu démarrer.",
+      "flagErr": "Erreur :",
+      "flagWarn": "Attention :",
+      "licBar": {
+        "text": "Les chansons YuE2 sont sous licence Creative Commons Attribution – Pas d’utilisation commerciale 4.0.",
+        "link": "Voir la licence officielle"
+      },
+      "gate": {
+        "title": "Avant de créer : la licence du modèle YuE2",
+        "text": "Les chansons sont générées par YuE2, publié sous licence Creative Commons Attribution – Pas d’utilisation commerciale 4.0 (CC BY-NC 4.0). Lisez le texte officiel de la licence avant d’accepter.",
+        "models": "Modèles",
+        "weights": "Poids installés",
+        "weightsMissing": "Pas encore installés",
+        "fullText": "Texte complet",
+        "read": "Lire la licence",
+        "accept": "J’ai lu la licence CC BY-NC 4.0 et je l’accepte",
+        "acceptHint": "Demandé une seule fois par compte, pour les modèles YuE2.",
+        "go": "Accepter et créer une chanson"
+      },
+      "style": {
+        "title": "Style musical",
+        "tag": "en anglais",
+        "sub": "Genre, ambiance, instruments et voix, séparés par des virgules. Touchez une suggestion pour l’ajouter ou la retirer.",
+        "label": "Style musical"
+      },
+      "tags": {
+        "genre": "Genre",
+        "mood": "Ambiance",
+        "instruments": "Instruments",
+        "voice": "Voix"
+      },
+      "lyrics": {
+        "title": "Paroles",
+        "tag": "anglais · chinois",
+        "sub": "Une carte par section. La balise envoyée au modèle est écrite pour vous, avec la casse exacte qu’il attend.",
+        "count": "{{sections}} sections · {{chars}} / {{max}} car."
+      },
+      "flags": {
+        "tooLong": {
+          "title": "Paroles trop longues.",
+          "text": "{{chars}} caractères pour {{max}} au maximum. Raccourcissez ou supprimez une section."
+        },
+        "tooLongSong": {
+          "title": "Chanson trop longue pour YuE2.",
+          "text": "Les paroles représentent environ {{seconds}} s ; le modèle s’arrête vers 6 min et le contexte serait dépassé. Retirez une section."
+        },
+        "nearMax": {
+          "title": "Proche de la durée maximale.",
+          "text": "Environ {{seconds}} s estimées : au-delà de 6 min, le contexte du modèle est dépassé."
+        },
+        "manySections": {
+          "title": "Beaucoup de sections.",
+          "text": "{{count}} sections : le modèle suit mal les structures très découpées."
+        },
+        "noStructure": {
+          "title": "Aucun [Verse] ni [Chorus].",
+          "text": "Le morceau risque de manquer de structure."
+        },
+        "noChorus": {
+          "title": "Pas de refrain [Chorus].",
+          "text": "Sans refrain, la chanson manque d’un point d’ancrage."
+        },
+        "accents": {
+          "title": "Lettres accentuées.",
+          "text": "YuE2 chante surtout l’anglais et le chinois : les accents sont mal prononcés."
+        },
+        "scripts": {
+          "title": "Alphabet non pris en charge.",
+          "text": "YuE2 gère l’anglais et le chinois ; japonais, coréen, cyrillique… donnent un résultat imprévisible."
+        },
+        "mixed": {
+          "title": "Anglais et chinois mélangés.",
+          "text": "Une seule langue par chanson donne un chant plus net."
+        },
+        "styleEnglish": {
+          "title": "Le style est mieux compris en anglais.",
+          "text": "Écrivez les tags en anglais, par exemple « female vocal »."
+        },
+        "styleMany": {
+          "title": "Beaucoup de tags.",
+          "text": "Au-delà d’une douzaine, ils se brouillent : gardez l’essentiel."
+        }
+      },
+      "fix": {
+        "addChorus": "Ajouter un refrain",
+        "stripAccents": "Retirer les accents"
+      },
+      "secWarn": {
+        "empty": "Section vide : ajoutez des lignes ou supprimez-la.",
+        "longLines_one": "{{count}} ligne dépasse 80 caractères : coupez pour un meilleur rythme.",
+        "longLines_other": "{{count}} lignes dépassent 80 caractères : coupez pour un meilleur rythme.",
+        "manyLines": "Plus de 12 lignes : scindez en deux sections."
+      },
+      "sections": {
+        "Intro": {
+          "name": "Introduction",
+          "ph": "Instrumental : laissez vide, ou ajoutez quelques mots."
+        },
+        "Verse": {
+          "name": "Couplet",
+          "ph": "Une ligne par vers, en anglais ou en chinois."
+        },
+        "Pre-Chorus": {
+          "name": "Pré-refrain",
+          "ph": "Les vers qui montent vers le refrain."
+        },
+        "Chorus": {
+          "name": "Refrain",
+          "ph": "Le passage à retenir : court, répété."
+        },
+        "Post-Chorus": {
+          "name": "Post-refrain",
+          "ph": "Quelques mots après le refrain."
+        },
+        "Hook": {
+          "name": "Accroche",
+          "ph": "Une phrase courte et mémorable."
+        },
+        "Bridge": {
+          "name": "Pont",
+          "ph": "Un changement de couleur avant le dernier refrain."
+        },
+        "Interlude": {
+          "name": "Interlude",
+          "ph": "Instrumental : laissez vide."
+        },
+        "Break": {
+          "name": "Pause",
+          "ph": "Instrumental : laissez vide."
+        },
+        "Solo": {
+          "name": "Solo",
+          "ph": "Instrumental : laissez vide."
+        },
+        "Instrumental": {
+          "name": "Instrumental",
+          "ph": "Instrumental : laissez vide."
+        },
+        "Outro": {
+          "name": "Conclusion",
+          "ph": "Quelques mots pour finir, ou laissez vide."
+        }
+      },
+      "sectionsList": "Sections des paroles",
+      "noSection": "Aucune section",
+      "noSectionHelp": "Ajoutez un couplet et un refrain pour commencer.",
+      "secMoved": "{{label}} en position {{pos}} sur {{total}}",
+      "secAdded": "Section {{name}} ajoutée",
+      "secDeleted": "Section « {{label}} » supprimée",
+      "secDup": "Section dupliquée",
+      "accentsRemoved": "Accents retirés des paroles",
+      "gripAria": "Réordonner la section {{label}} (position {{pos}} sur {{total}}) : flèches haut et bas",
+      "gripTitle": "Glisser, ou flèches haut et bas",
+      "typeAria": "Type de la section {{n}}",
+      "tagIs": "Balise [{{tag}}]",
+      "tagHelp": "Balise envoyée au modèle",
+      "up": "Monter la section {{label}}",
+      "down": "Descendre la section {{label}}",
+      "dup": "Dupliquer la section {{label}}",
+      "delSection": "Supprimer la section {{label}}",
+      "del": {
+        "done": "« {{title}} » supprimée",
+        "failed": "La chanson n’a pas pu être supprimée. Si une playlist l’utilise, retirez d’abord le morceau."
+      },
+      "textAria": "Paroles de la section {{label}}",
+      "lineCount_one": "{{count}} ligne",
+      "lineCount_other": "{{count}} lignes",
+      "charCount_one": "{{count}} car.",
+      "charCount_other": "{{count}} car.",
+      "instrumental": "instrumental",
+      "addSection": "Ajouter une section",
+      "addAria": "Ajouter une section {{name}} (balise {{tag}})",
+      "paste": "Coller un texte balisé",
+      "copyLyrics": "Copier les paroles",
+      "copyWhat": "Paroles",
+      "rawSummary": "Voir le texte exactement envoyé au modèle",
+      "rawAria": "Texte envoyé au modèle",
+      "rawEmpty": "(vide)",
+      "pasteTitle": "Coller un texte balisé",
+      "pasteHelp": "Collez des paroles avec leurs balises, par exemple [verse]. Les balises sont corrigées ([Verse]) et chaque section devient une carte.",
+      "pasteLabel": "Paroles",
+      "pasteNone": "Collez du texte pour voir ce qui sera reconnu.",
+      "pasteFound_one": "{{count}} section reconnue.",
+      "pasteFound_other": "{{count}} sections reconnues.",
+      "pasteFixes": "Corrections : {{list}}.",
+      "pasteNoFix": "Aucune correction nécessaire.",
+      "pasteUnknown": "Balises inconnues traitées comme [Verse] : {{list}}.",
+      "pasteGo": "Remplacer les paroles",
+      "pasted_one": "{{count}} section importée",
+      "pasted_other": "{{count}} sections importées",
+      "abc": {
+        "title": "Partition",
+        "sub": "Sans partition, le modèle compose la mélodie lui-même. Avec une partition ABC, il la suit : vous contrôlez tempo, tonalité et mélodie.",
+        "switch": "Avec partition",
+        "switchHint": "Écrire ou générer une partition ABC avant la chanson",
+        "offHint": "Le modèle écrira sa propre partition pendant la génération. Réglage automatique du cfg : 1,01.",
+        "label": "Partition ABC",
+        "noteGenerated": "Partition écrite par le modèle : relisez-la et modifiez-la librement.",
+        "noteEmpty": "Collez une partition ou générez-en une à partir du style et des paroles.",
+        "scoreOnly": "Générer la partition seule",
+        "example": "Exemple",
+        "clear": "Effacer",
+        "preview": "Aperçu",
+        "simplified": "(rendu simplifié)",
+        "key": "{{note}}{{acc}} {{mode}}",
+        "note": {
+          "A": "La",
+          "B": "Si",
+          "C": "Do",
+          "D": "Ré",
+          "E": "Mi",
+          "F": "Fa",
+          "G": "Sol"
+        },
+        "acc": {
+          "sharp": " dièse",
+          "flat": " bémol"
+        },
+        "major": "majeur",
+        "minor": "mineur",
+        "noKeyBadge": "tonalité inconnue",
+        "bars_one": "{{count}} mesure",
+        "bars_other": "{{count}} mesures",
+        "problem": {
+          "noKey": "Il manque la ligne K: (tonalité), obligatoire en ABC.",
+          "noNotes": "Aucune note reconnue dans le corps de la partition."
+        },
+        "staffAria": "Aperçu de la partition, défilement horizontal possible",
+        "staffLabel": "Aperçu simplifié de la partition : {{notes}} notes en {{bars}} mesures",
+        "nothing": "Rien à afficher pour l’instant : écrivez ou générez une partition.",
+        "needStyle": "Décrivez d’abord le style : la partition en dépend.",
+        "ready": "Partition prête : relisez-la et modifiez-la avant de générer la chanson.",
+        "taken": "Partition reprise : la mélodie sera suivie."
+      },
+      "block": {
+        "noStyle": "Décrivez le style de la chanson.",
+        "noSection": "Ajoutez au moins une section de paroles.",
+        "noLyrics": "Écrivez les paroles d’au moins une section.",
+        "tooLong": "Les paroles dépassent 10 000 caractères.",
+        "noAbc": "Écrivez ou générez une partition, ou désactivez « Avec partition ».",
+        "abcTooLong": "La partition dépasse 12 000 caractères.",
+        "abcNeedsCot": "Une partition demande que le modèle planifie : choisissez Mélodie ou Complète, ou désactivez « Avec partition ».",
+        "busy": "Une génération est déjà en cours."
+      },
+      "quality": {
+        "title": "Qualité et vitesse",
+        "sub": "Choisissez un réglage. Les temps sont donnés pour 1 minute de chanson.",
+        "aria": "Réglage de qualité",
+        "custom": "Réglages personnalisés : aucun des trois réglages ne correspond. Rechoisissez-en un pour revenir aux valeurs recommandées."
+      },
+      "preset": {
+        "draft": {
+          "name": "Brouillon",
+          "desc": "Pour tester une idée vite, sans planification."
+        },
+        "standard": {
+          "name": "Standard",
+          "desc": "Le bon compromis pour la plupart des chansons."
+        },
+        "quality": {
+          "name": "Qualité",
+          "desc": "Pour la version finale : plus lent, plus fidèle."
+        }
+      },
+      "custom": "Personnalisé",
+      "steps_one": "{{count}} pas",
+      "steps_other": "{{count}} pas",
+      "planning": "Planification : {{name}}",
+      "perMinute": "1 min de chanson ≈ {{time}}",
+      "thisSong": "cette chanson ≈ {{time}}",
+      "cot": {
+        "title": "Planification du modèle (chain of thought)",
+        "full": {
+          "name": "Complète",
+          "desc": "Le modèle planifie paroles et mélodie avant de chanter. Plus cohérent, plus lent."
+        },
+        "melody": {
+          "name": "Mélodie",
+          "desc": "Il ne planifie que la mélodie. Bon compromis."
+        },
+        "off": {
+          "name": "Désactivée",
+          "desc": "Aucune planification. Rapide, structure moins sûre."
+        }
+      },
+      "adv": {
+        "title": "Réglages avancés",
+        "summary": "{{preset}} · {{cot}} · {{steps}} pas · cfg {{cfg}} · graine {{seed}}",
+        "steps": "Pas de calcul",
+        "stepsHint": "De {{min}} à {{max}}. Plus il y en a, plus c’est lent.",
+        "cfg": "Fidélité aux consignes (cfg)",
+        "cfgFast": "1,0 : le plus rapide (valeur automatique avec une partition).",
+        "cfgSlow": "Au-dessus de 1,0, le modèle calcule deux fois plus de jetons : plus lent.",
+        "cfgAuto": "Valeur automatique.",
+        "seed": "Graine",
+        "seedHint": "Même graine et mêmes réglages : même chanson.",
+        "dice": "Tirer une graine au hasard"
+      },
+      "sum": {
+        "style": "Style",
+        "lyrics": "Paroles",
+        "score": "Partition",
+        "setting": "Réglage",
+        "seed": "Graine",
+        "duration": "Durée de la chanson",
+        "sections_one": "{{count}} section",
+        "sections_other": "{{count}} sections",
+        "toWrite": "À écrire",
+        "scoreGiven": "Fournie",
+        "scoreModel": "Écrite par le modèle",
+        "perMinute": "1 min de chanson ≈ {{time}}"
+      },
+      "run": {
+        "stage": {
+          "abc": "Partition ABC",
+          "tokens": "Jetons",
+          "synthesis": "Synthèse",
+          "decode": "Décodage",
+          "given": "Partition fournie"
+        },
+        "titleSong": "Création de la chanson",
+        "titleScore": "Écriture de la partition",
+        "queued": "En attente d’un GPU",
+        "queuedTitle": "En file d’attente",
+        "queuedHelp": "Les GPU sont occupés. Le calcul démarrera dès qu’une carte graphique sera libre, sans rien perdre.",
+        "sub": "Tâche {{task}}",
+        "steps": "Phases",
+        "progress": "Avancement de la génération",
+        "detail": {
+          "abc": "Le modèle écrit la partition ABC : mesures, accords, tempo.",
+          "tokens": "Le modèle écrit les jetons sémantiques de la chanson.",
+          "synthesis": "Synthèse des couches audio, 48 kHz stéréo.",
+          "decode": "Décodage du signal et écriture du fichier WAV."
+        },
+        "almost": "Presque fini",
+        "left": "Reste {{time}}",
+        "leave": "Vous pouvez continuer à modifier le formulaire : la génération en cours garde ses réglages d’origine.",
+        "details": "Détails techniques",
+        "noLog": "Aucun détail fourni par le moteur.",
+        "retry": "Relancer",
+        "retryDraft": "Relancer en Brouillon",
+        "fixLyrics": "Corriger les paroles",
+        "copyLog": "Copier le détail",
+        "logName": "Détail de l’erreur",
+        "close": "Fermer",
+        "askTitle": "Annuler la génération ?",
+        "askBody": "Le travail déjà effectué sera perdu. Vos réglages sont conservés : vous pourrez relancer ensuite.",
+        "askGo": "Annuler la génération",
+        "keep": "Continuer la génération",
+        "cancelledToast": "Génération annulée. Vos réglages sont conservés.",
+        "scoreEmpty": "Le moteur n’a pas renvoyé de partition.",
+        "fail": {
+          "context": {
+            "title": "Le contexte du modèle est dépassé",
+            "text": "Les jetons des paroles, du style et de la partition dépassent ce que YuE2 peut traiter en une fois.",
+            "hint": "Raccourcissez les paroles ou retirez la partition, puis relancez."
+          },
+          "memory": {
+            "title": "Mémoire GPU saturée",
+            "text": "La carte graphique n’avait plus assez de mémoire pour terminer le calcul.",
+            "hint": "Une autre tâche occupait peut-être la carte. Réessayez, ou choisissez Brouillon qui demande moins de mémoire."
+          },
+          "weights": {
+            "title": "Poids du modèle absents",
+            "text": "Les fichiers de YuE2 ne sont pas installés sur le serveur.",
+            "hint": "Installez le modèle depuis Administration, puis relancez."
+          },
+          "other": {
+            "title": "La génération a échoué",
+            "text": "Le moteur a renvoyé une erreur. Vos réglages sont conservés.",
+            "hint": "Relancez, ou copiez le détail technique pour le signaler."
+          }
+        }
+      },
+      "result": {
+        "eyebrow": "Chanson prête",
+        "saved": "Enregistrée dans Vos chansons",
+        "duration": "Durée",
+        "format": "Format",
+        "formatValue": "WAV 48 kHz stéréo",
+        "setting": "Réglage",
+        "seed": "Graine",
+        "score": "Partition",
+        "scoreYes": "Disponible",
+        "scoreNo": "Aucune",
+        "warnings": "Remarques du moteur sur les paroles (en anglais)",
+        "live": "Chanson prête : {{title}}"
+      },
+      "act": {
+        "reuse": "Réutiliser",
+        "vary": "Varier",
+        "playlist": "Mettre dans une playlist",
+        "playlistShort": "Playlist",
+        "download": "Télécharger",
+        "score": "Voir la partition",
+        "scoreOf": "Voir la partition de {{title}}",
+        "downloadOf": "Télécharger {{title}} (WAV)",
+        "deleteOf": "Supprimer {{title}}"
+      },
+      "lib": {
+        "title": "Vos chansons",
+        "search": "Rechercher une chanson",
+        "searchPlaceholder": "Titre, style ou paroles",
+        "filter": "Filtrer les chansons",
+        "filters": {
+          "all": "Toutes",
+          "done": "Terminées",
+          "running": "En cours",
+          "failed": "Échecs"
+        },
+        "empty": "Aucune chanson pour l’instant",
+        "emptyHelp": "Décrivez un style, écrivez des paroles et lancez la génération : vos chansons apparaîtront ici.",
+        "noResult": "Aucune chanson ne correspond",
+        "noResultHelp": "Essayez un autre mot, ou retirez le filtre.",
+        "running": "En cours",
+        "failed": "Échec",
+        "cancelled": "Annulée",
+        "seed": "Graine {{seed}}",
+        "variation": "Variation",
+        "noAudioRunning": "Le son arrive à la fin du calcul.",
+        "noAudioFailed": "Pas de son : la génération n’a pas abouti."
+      },
+      "pl": {
+        "title": "Mettre dans une playlist",
+        "none": "Aucune playlist",
+        "noneHelp": "Créez une playlist, puis revenez y ajouter cette chanson.",
+        "create": "Créer une playlist",
+        "pick": "Choisissez la playlist qui accueillera « {{title}} ». Elle devient un nouveau morceau, à la fin.",
+        "added": "« {{title}} » ajoutée à « {{name}} »",
+        "failed": "La chanson n’a pas pu être ajoutée."
+      },
+      "scoreDlg": {
+        "title": "Partition de « {{title}} »",
+        "copyWhat": "Partition ABC",
+        "copy": "Copier l’ABC",
+        "use": "Utiliser cette partition",
+        "text": "Texte ABC",
+        "hint": "Partition utilisée par le moteur pour cette chanson. Rendu simplifié : sans barres de croches ni armure."
+      }
+    },
     "back": "Toutes les playlists",
     "optional": "facultatif",
     "none": "Aucun",
@@ -1413,7 +1874,8 @@
     "activity": {
       "composing": "Recomposition en cours",
       "rendering": "Vidéo en cours",
-      "drafting": "Rédaction en cours"
+      "drafting": "Rédaction en cours",
+      "song": "Chanson en cours"
     },
     "list": {
       "progress": "Avancement",

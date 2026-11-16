@@ -38,7 +38,8 @@ public sealed record EngineRequirements(
     int HostRamMib,
     string? MinComputeCapability,
     int StartupTimeoutSeconds,
-    int MaxConcurrency = 1);
+    int MaxConcurrency = 1,
+    int? IdleTimeoutSeconds = null);
 
 /// <summary>Extra command-line arguments for a profile.</summary>
 public sealed record EngineProfile(IReadOnlyList<string> Args);
