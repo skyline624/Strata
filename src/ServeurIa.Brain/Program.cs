@@ -1,5 +1,6 @@
 using ServeurIa.Brain.Access;
 using ServeurIa.Brain.Endpoints;
+using ServeurIa.Brain.Mcp;
 using ServeurIa.Core.Modules;
 using ServeurIa.Infrastructure;
 using ServeurIa.Infrastructure.Models;
@@ -15,7 +16,8 @@ builder.Services
     .AddAccess()
     .AddModelStore()
     .AddEngineRuntime(builder.Configuration)
-    .AddBrainApi();
+    .AddBrainApi()
+    .AddBrainMcp();
 
 IBrainModule[] modules = [new LlmModule(), new AudioModule()];
 foreach (var module in modules)
@@ -31,6 +33,7 @@ app.UseBrainPipeline();
 app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
 app.MapBrainApi();
 app.MapEngineRuntimeEndpoints();
+app.MapBrainMcp();
 foreach (var module in app.Services.GetServices<IBrainModule>())
 {
     module.MapEndpoints(app);

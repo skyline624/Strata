@@ -22,6 +22,9 @@ public sealed class AudioOptions
 
     /// <summary>Audio shorter than this (seconds, estimated) runs at interactive priority.</summary>
     public double InteractiveMaxSeconds { get; set; } = 300;
+
+    /// <summary>Server folders whose files API callers (MCP <c>transcribe</c>) may name by path, besides each account's own media folder.</summary>
+    public string[] MediaDirs { get; set; } = [];
 }
 
 public sealed record KnownPrint(string ModelId, float[] Vector);

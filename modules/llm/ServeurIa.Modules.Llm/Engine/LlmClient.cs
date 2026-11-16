@@ -12,16 +12,17 @@ namespace ServeurIa.Modules.Llm.Engine;
 /// </summary>
 internal sealed class LlmClient(LlmGateway gateway, ICurrentAccount current) : ILlmClient
 {
-    public IAsyncEnumerable<string> CompleteAsync(string? model, IReadOnlyList<(string role, string text)> messages, CancellationToken ct = default) =>
-        CompleteAsync(current.AccountId ?? Guid.Empty, model, messages, ct);
+    public IAsyncEnumerable<string> CompleteAsync(string? model, IReadOnlyList<(string role, string text)> messages, int? maxTokens = null, CancellationToken ct = default) =>
+        CompleteAsync(current.AccountId ?? Guid.Empty, model, messages, maxTokens, ct);
 
     public async IAsyncEnumerable<string> CompleteAsync(
         Guid accountId,
         string? model,
         IReadOnlyList<(string role, string text)> messages,
+        int? maxTokens = null,
         [EnumeratorCancellation] CancellationToken ct = default)
     {
-        var request = new GenerateRequest();
+        var request = new GenerateRequest { MaxTokens = (uint)(maxTokens ?? 0) };
         foreach (var (role, text) in messages)
         {
             request.Messages.Add(new ChatMessage

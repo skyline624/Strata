@@ -28,6 +28,8 @@ public sealed class AudioModule : IBrainModule
         services.AddSingleton<AudioEngineClient>();
         services.AddSingleton<TranscriptionPipeline>();
         services.AddScoped<PersonRegistry>();
+        services.AddScoped<SummaryService>();
+        services.AddScoped<SpeechService>();
         services.AddHostedService<InterruptedTranscriptions>();
     }
 

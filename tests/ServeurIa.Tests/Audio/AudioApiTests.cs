@@ -357,16 +357,16 @@ public sealed class AudioApiTests : IDisposable
 
     private sealed class SpyLlmClient(ILlmClient inner, ConcurrentQueue<(Type, Guid)> calls) : ILlmClient
     {
-        public IAsyncEnumerable<string> CompleteAsync(string? model, IReadOnlyList<(string role, string text)> messages, CancellationToken ct = default)
+        public IAsyncEnumerable<string> CompleteAsync(string? model, IReadOnlyList<(string role, string text)> messages, int? maxTokens = null, CancellationToken ct = default)
         {
             calls.Enqueue((inner.GetType(), Guid.Empty));
-            return inner.CompleteAsync(model, messages, ct);
+            return inner.CompleteAsync(model, messages, maxTokens, ct);
         }
 
-        public IAsyncEnumerable<string> CompleteAsync(Guid accountId, string? model, IReadOnlyList<(string role, string text)> messages, CancellationToken ct = default)
+        public IAsyncEnumerable<string> CompleteAsync(Guid accountId, string? model, IReadOnlyList<(string role, string text)> messages, int? maxTokens = null, CancellationToken ct = default)
         {
             calls.Enqueue((inner.GetType(), accountId));
-            return inner.CompleteAsync(accountId, model, messages, ct);
+            return inner.CompleteAsync(accountId, model, messages, maxTokens, ct);
         }
     }
 

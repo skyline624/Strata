@@ -9,7 +9,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using ServeurIa.Core.Access;
 using ServeurIa.Core.Domain;
-using ServeurIa.Core.Llm;
 using ServeurIa.Core.Tasks;
 using ServeurIa.Infrastructure.Persistence;
 using ServeurIa.Modules.Audio.Domain;
@@ -181,65 +180,19 @@ public static class TranscriptionEndpoints
 
     private static async Task<IResult> StartSummary(
         SummaryBody body,
-        BrainDbContext db,
+        SummaryService summaries,
         ICurrentAccount current,
         ITaskService tasks,
         IServiceScopeFactory scopes,
         CancellationToken ct)
     {
-        if (!SummaryPrompts.Styles.Contains(body.Style))
-        {
-            throw new AudioException(400, $"Unknown style. Use one of: {string.Join(", ", SummaryPrompts.Styles)}.");
-        }
-
-        if (body.Language is not null && !SummaryPrompts.Languages.Contains(body.Language))
-        {
-            throw new AudioException(400, $"Unknown language. Use one of: {string.Join(", ", SummaryPrompts.Languages)}.");
-        }
-
-        if (await Load(db, body.TranscriptionId, ct) is not { } t)
-        {
-            return NotFound();
-        }
-
-        if (t.Status != TranscriptionStatus.Succeeded)
-        {
-            throw new AudioException(409, "The transcription is not finished.");
-        }
-
-        var accountId = current.AccountId!.Value;
-        var language = body.Language ?? (t.Language?.StartsWith("fr", StringComparison.OrdinalIgnoreCase) == true ? "fr" : "en");
-        var task = await tasks.CreateAsync(accountId, "audio", "summary", TaskPriority.Interactive, ct);
-        var transcriptionId = t.Id;
+        var plan = await summaries.PlanAsync(current.AccountId!.Value, body.TranscriptionId, body.Style, body.Model, body.Language, ct);
+        var task = await tasks.CreateAsync(plan.AccountId, "audio", "summary", TaskPriority.Interactive, ct);
         tasks.Run(task.Id, async (progress, token) =>
         {
             await progress.ReportAsync(0, 1, "summarize");
             await using var scope = scopes.CreateAsyncScope();
-            var work = scope.ServiceProvider.GetRequiredService<BrainDbContext>();
-            // No current account in a background task: query explicitly and ignore the filter.
-            var source = await work.Set<Transcription>().IgnoreQueryFilters().FirstAsync(x => x.Id == transcriptionId && x.AccountId == accountId, token);
-            var names = await Views.PersonNamesAsync(work.Set<Person>().IgnoreQueryFilters().Where(p => p.AccountId == accountId), [source], token);
-            var unknown = language == "fr" ? "INCONNU" : "UNKNOWN";
-            var prompt = SummaryPrompts.Build(Formats.ToPromptDialogue(Views.DisplayTurns(source, names), unknown), body.Style, language);
-
-            var text = new StringBuilder();
-            await foreach (var delta in scope.ServiceProvider.GetRequiredService<ILlmClient>().CompleteAsync(accountId, body.Model, [("user", prompt)], token))
-            {
-                text.Append(delta);
-            }
-
-            var record = new SummaryRecord
-            {
-                AccountId = accountId,
-                TranscriptionId = transcriptionId,
-                Style = body.Style,
-                Model = body.Model,
-                Language = language,
-                Text = text.ToString().Trim(),
-                CreatedAt = DateTimeOffset.UtcNow,
-            };
-            work.Add(record);
-            await work.SaveChangesAsync(token);
+            var record = await scope.ServiceProvider.GetRequiredService<SummaryService>().RunAsync(plan, token);
             return JsonSerializer.Serialize(new { summaryId = record.Id }, Stored.Json);
         });
         return Results.Accepted($"/api/tasks/{task.Id}", new { taskId = task.Id });

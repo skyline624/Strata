@@ -1,0 +1,34 @@
+using Grpc.Core;
+using ModelContextProtocol;
+using ServeurIa.Core.Engines;
+using ServeurIa.Core.Scheduling;
+using ServeurIa.Modules.Audio;
+using ServeurIa.Modules.Llm.Http;
+
+namespace ServeurIa.Brain.Mcp;
+
+/// <summary>Turns the failures the services raise (the ones the HTTP API maps to a status) into an MCP tool error that says why.</summary>
+internal static class ToolErrors
+{
+    public static async Task<T> GuardAsync<T>(Func<Task<T>> action)
+    {
+        try
+        {
+            return await action();
+        }
+        catch (Exception e) when (Describe(e) is { } message)
+        {
+            throw new McpException(message, e);
+        }
+    }
+
+    private static string? Describe(Exception e) => e switch
+    {
+        McpException or OperationCanceledException => null,
+        AudioException audio => audio.Message,
+        LlmApiException or SchedulerRejectedException or EngineStartException or RpcException => LlmApiException.From(e).Message,
+        // Profile service contract: invalid input, unknown profile, conflict.
+        ArgumentException or KeyNotFoundException or InvalidOperationException => e.Message,
+        _ => null,
+    };
+}

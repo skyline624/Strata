@@ -21,7 +21,10 @@ public static class Scopes
     public const string Admin = "admin";
 
     /// <summary>Name of the authorization policy for a scope (modules, which cannot see the Brain, use it with <c>RequireAuthorization</c>).</summary>
-    public static string Policy(string scope) => $"scope:{scope}";
+    public static string Policy(string scope) => PolicyPrefix + scope;
+
+    /// <summary>Policy names are <see cref="PolicyPrefix"/> + scope, so attributes (which need constants) can name them.</summary>
+    public const string PolicyPrefix = "scope:";
 
     public static readonly IReadOnlyList<string> All = [Llm, Audio, Studio, Search, Osint, Mcp, Admin];
 }

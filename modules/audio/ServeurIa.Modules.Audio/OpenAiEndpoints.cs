@@ -26,8 +26,6 @@ public sealed record SpeechBody(
 /// <summary>OpenAI-compatible audio routes. Failures use the OpenAI error envelope.</summary>
 public static class OpenAiEndpoints
 {
-    private const int MaxInputChars = 4096;
-
     public static void MapOpenAiAudioEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/v1/audio")
@@ -98,46 +96,20 @@ public static class OpenAiEndpoints
         };
     }
 
-    private static async Task Speak(SpeechBody body, HttpContext http, ICurrentAccount current, BrainDbContext db, AudioEngineClient engine)
+    private static async Task Speak(SpeechBody body, HttpContext http, SpeechService speech)
     {
         var ct = http.RequestAborted;
-        if (string.IsNullOrWhiteSpace(body.Input) || body.Input.Length > MaxInputChars)
-        {
-            throw new AudioException(400, $"'input' must hold 1 to {MaxInputChars} characters.");
-        }
-
         var format = body.ResponseFormat ?? "wav";
         if (format is not ("wav" or "pcm"))
         {
             throw new AudioException(400, $"response_format '{format}' is not supported. Use wav or pcm.");
         }
 
-        var request = new SynthesizeRequest { Text = body.Input, Speed = body.Speed ?? 1f, Language = body.Language ?? "", SampleRate = 24000 };
-        var voice = body.Voice ?? "";
-        if (voice.StartsWith("ref:", StringComparison.Ordinal))
-        {
-            if (!Guid.TryParse(voice.AsSpan(4), out var id) || await db.Set<ReferenceVoice>().FirstOrDefaultAsync(v => v.Id == id, ct) is not { } reference)
-            {
-                throw new AudioException(404, "Reference voice not found.");
-            }
-
-            request.ReferenceAudio = new AudioInput { Path = reference.FilePath };
-            request.ReferenceText = reference.Text;
-            if (request.Language.Length == 0)
-            {
-                request.Language = reference.Language;
-            }
-        }
-        else
-        {
-            request.Voice = voice;
-        }
-
-        var chunks = engine.SynthesizeAsync(current.AccountId!.Value, request, ct);
+        var request = await speech.BuildRequestAsync(body.Input, body.Voice, body.Language, body.Speed, ct);
         if (format == "pcm")
         {
             http.Response.ContentType = "audio/pcm";
-            await foreach (var chunk in chunks)
+            await foreach (var chunk in speech.StreamAsync(request, ct))
             {
                 await http.Response.Body.WriteAsync(chunk.PcmS16Le.Memory, ct);
             }
@@ -145,18 +117,9 @@ public static class OpenAiEndpoints
             return;
         }
 
-        // A WAV header carries the length, so the audio is complete before the first byte goes out.
-        using var pcm = new MemoryStream();
-        var sampleRate = 24000;
-        await foreach (var chunk in chunks)
-        {
-            sampleRate = chunk.SampleRate > 0 ? (int)chunk.SampleRate : sampleRate;
-            chunk.PcmS16Le.WriteTo(pcm);
-        }
-
+        var wav = await speech.WavAsync(request, ct);
         http.Response.ContentType = "audio/wav";
-        http.Response.ContentLength = 44 + pcm.Length;
-        await http.Response.Body.WriteAsync(Wav.Header((int)pcm.Length, sampleRate), ct);
-        await http.Response.Body.WriteAsync(pcm.GetBuffer().AsMemory(0, (int)pcm.Length), ct);
+        http.Response.ContentLength = wav.Length;
+        await http.Response.Body.WriteAsync(wav, ct);
     }
 }
