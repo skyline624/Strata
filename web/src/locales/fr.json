@@ -1,0 +1,385 @@
+{
+  "app": { "name": "Serveur IA" },
+  "common": {
+    "loading": "Chargement…",
+    "retry": "Réessayer",
+    "cancel": "Annuler",
+    "save": "Enregistrer",
+    "saved": "Modifications enregistrées.",
+    "saveFailed": "L’opération a échoué. Vérifiez les informations et réessayez.",
+    "delete": "Supprimer",
+    "actions": "Actions",
+    "soon": "bientôt",
+    "newTab": "(s’ouvre dans un nouvel onglet)",
+    "brainUnreachable": "Le cerveau ne répond pas",
+    "brainUnreachableHelp": "Vérifiez que le serveur est démarré (port 5080 en développement), puis réessayez.",
+    "notFound": "Page introuvable",
+    "notFoundHelp": "Cette adresse ne correspond à aucune page de la console.",
+    "backHome": "Retour au tableau de bord"
+  },
+  "theme": {
+    "label": "Thème",
+    "system": "Thème du système",
+    "light": "Thème clair",
+    "dark": "Thème sombre"
+  },
+  "lang": { "label": "Langue", "fr": "Français", "en": "English" },
+  "nav": {
+    "main": "Navigation principale",
+    "menu": "Ouvrir le menu",
+    "skip": "Aller au contenu",
+    "dashboard": "Tableau de bord",
+    "tasks": "Tâches",
+    "modules": "Modules",
+    "llm": "LLM",
+    "audio": "Audio",
+    "system": "Système",
+    "admin": "Administration"
+  },
+  "auth": {
+    "loginTitle": "Connexion",
+    "loginIntro": "Connectez-vous à la console de votre serveur.",
+    "userName": "Nom du compte",
+    "password": "Mot de passe",
+    "login": "Se connecter",
+    "logout": "Déconnexion",
+    "badCredentials": "Nom de compte ou mot de passe incorrect."
+  },
+  "modules": {
+    "llm": {
+      "name": "LLM",
+      "desc": "Discuter avec des modèles de langage et les appeler depuis vos outils.",
+      "test": "Envoie une courte question au modèle et attend une réponse."
+    },
+    "audio": {
+      "name": "Audio",
+      "desc": "Synthèse vocale, transcription et voix.",
+      "test": "Synthétise une courte phrase et vérifie qu’un son est produit."
+    },
+    "studio": { "name": "Studio", "desc": "Création d’images et de vidéos.", "test": "" },
+    "search": { "name": "Recherche", "desc": "Recherche et synthèse sur des sources.", "test": "" },
+    "engine": "Moteur",
+    "gpus": "Cartes",
+    "vram": "VRAM par carte",
+    "ram": "RAM hôte",
+    "fit": "Compatibilité avec cet hôte",
+    "fits": "Compatible",
+    "tooSmall": "Hôte insuffisant",
+    "noEngine": "Aucun moteur installé pour ce module pour l’instant.",
+    "requirements": "Besoins du module {{name}}",
+    "fit_partial": "Certains moteurs de ce module ne tiendront pas sur cet hôte.",
+    "fit_none": "Aucun moteur de ce module ne tient sur cet hôte.",
+    "issue_gpus": "L’hôte a moins de cartes que demandé.",
+    "issue_vram": "Aucune carte n’a assez de mémoire vidéo.",
+    "issue_cc": "Les cartes sont trop anciennes pour ce moteur.",
+    "issue_ram": "La mémoire de l’hôte est insuffisante."
+  },
+  "placeholder": {
+    "title": "La page {{name}} arrive bientôt",
+    "body": "Le module est prévu dans une prochaine version de la console. Ses moteurs et son API se configurent déjà depuis l’administration.",
+    "enable": "Activer le module"
+  },
+  "setup": {
+    "title": "Installation du serveur",
+    "subtitle": "Cinq étapes pour passer d’une machine vierge à un serveur qui répond. Vous pouvez quitter et reprendre à tout moment.",
+    "stepsLabel": "Étapes de l’installation",
+    "stepOf": "Étape {{current}} sur {{total}}",
+    "steps": {
+      "admin": "Compte administrateur",
+      "host": "Votre machine",
+      "modules": "Modules",
+      "models": "Modèles et licences",
+      "test": "Tests"
+    },
+    "back": "Précédent",
+    "next": "Continuer",
+    "finish": "Terminer l’installation",
+    "admin": {
+      "intro": "Ce compte gère le serveur : comptes, clés d’accès, modules. Choisissez un mot de passe que vous n’utilisez nulle part ailleurs.",
+      "submit": "Créer le compte",
+      "confirm": "Confirmer le mot de passe",
+      "passwordHint": "{{min}} caractères au minimum.",
+      "errName": "Le nom doit comporter au moins 3 caractères.",
+      "errPassword": "Le mot de passe doit comporter au moins {{min}} caractères.",
+      "errConfirm": "Les deux mots de passe ne correspondent pas.",
+      "created": "Compte administrateur créé",
+      "createdHelp": "Vous êtes connecté en tant que {{name}}."
+    },
+    "host": {
+      "intro": "Le serveur a examiné votre machine. Voici ce qu’il a trouvé et ce qui pourrait poser problème.",
+      "diagnostics": "Diagnostic de la machine",
+      "failed": "Impossible de lire les informations de la machine",
+      "os": "Système",
+      "cpu": "Processeur",
+      "cores_one": "{{count}} cœur",
+      "cores_other": "{{count}} cœurs",
+      "ram": "Mémoire",
+      "ramUse": "{{used}} utilisés sur {{total}}",
+      "gpus": "Cartes graphiques",
+      "rescan": "Relancer la détection",
+      "continueAnyway": "Vous pouvez continuer sans carte détectée, mais aucun modèle ne pourra démarrer avant d’avoir corrigé ce point.",
+      "diag": {
+        "gpu": {
+          "ok": {
+            "title_one": "{{count}} carte NVIDIA détectée",
+            "title_other": "{{count}} cartes NVIDIA détectées",
+            "help": "Le pilote répond et le serveur peut y placer des modèles."
+          },
+          "fail": {
+            "title": "Aucune carte NVIDIA détectée",
+            "help": "Installez le pilote NVIDIA à jour, puis vérifiez que la commande nvidia-smi affiche votre carte. Sous Windows, le pilote se pose côté Windows : WSL2 le partage."
+          }
+        },
+        "platform": {
+          "ok": {
+            "title": "Système compatible : {{os}}",
+            "help": "Les moteurs peuvent y tourner."
+          },
+          "warn": {
+            "title": "Windows sans WSL2 : {{os}}",
+            "help": "Les moteurs sont prévus pour Linux. Lancez le serveur dans WSL2 (Ubuntu) pour qu’ils démarrent sans bricolage."
+          }
+        },
+        "ram": {
+          "ok": {
+            "title": "{{gib}} Gio de mémoire",
+            "help": "Largement assez pour charger les modèles."
+          },
+          "warn": {
+            "title": "{{gib}} Gio de mémoire : un peu juste",
+            "help": "Prévoyez au moins {{min}} Gio pour charger de gros modèles sans ralentir la machine."
+          },
+          "fail": {
+            "title": "{{gib}} Gio de mémoire : insuffisant",
+            "help": "Avec si peu de mémoire, les moteurs risquent de ne pas démarrer. Ajoutez de la mémoire vive."
+          }
+        },
+        "vram": {
+          "ok": {
+            "title": "{{gib}} Gio de mémoire vidéo",
+            "help": "De quoi faire tourner des modèles de taille courante."
+          },
+          "warn": {
+            "title": "{{gib}} Gio de mémoire vidéo : limité",
+            "help": "Sous {{min}} Gio, seuls les petits modèles tiendront. Les besoins de chaque module sont détaillés à l’étape suivante."
+          }
+        },
+        "temperature": {
+          "ok": {
+            "title": "Températures normales",
+            "help": "Maximum relevé : {{max}} °C."
+          },
+          "warn": {
+            "title": "Carte chaude : {{max}} °C",
+            "help": "Au-delà de {{limit}} °C le serveur évite de placer de nouveaux modèles sur cette carte. Vérifiez le refroidissement."
+          }
+        }
+      }
+    },
+    "modules": {
+      "intro": "Choisissez les modules à activer. Chacun indique ce qu’il demande à votre machine ; vous pourrez changer d’avis dans l’administration.",
+      "none": "Activez au moins un module pour continuer."
+    },
+    "models": {
+      "intro": "Les modèles sont téléchargés une fois, puis servis depuis votre disque. Chacun a sa licence : lisez-la et acceptez-la avant le téléchargement.",
+      "accept": "J’ai lu et j’accepte la licence",
+      "acceptNamed": "J’ai lu et j’accepte la licence {{license}}",
+      "download": "Télécharger",
+      "empty": "Les modules choisis n’ont aucun modèle à télécharger pour l’instant.",
+      "summary": "{{ready}} modèle(s) prêt(s) sur {{total}}.",
+      "notAllReady": "Certains modèles ne sont pas prêts. Vous pouvez continuer, mais les tests de l’étape suivante échoueront pour les modules concernés."
+    },
+    "test": {
+      "intro": "Chaque module activé fait un appel simple de bout en bout. Une coche verte veut dire que tout fonctionne.",
+      "generic": "Fait un appel simple au module.",
+      "run": "Lancer le test",
+      "rerun": "Relancer",
+      "runAll": "Tout tester",
+      "ok": "Réussi",
+      "fail": "Échec",
+      "allOkTitle": "Tout fonctionne",
+      "allOk": "Chaque module répond. Votre serveur est prêt.",
+      "someFail": "Un test a échoué. Corrigez la cause (modèle manquant, carte indisponible…) puis relancez-le, ou terminez et revenez plus tard."
+    }
+  },
+  "dashboard": {
+    "title": "Tableau de bord",
+    "subtitle": "L’état du serveur en direct.",
+    "profile": "Profil actif",
+    "profileActivated": "Profil « {{name}} » activé.",
+    "live_open": "Temps réel",
+    "live_connecting": "Reconnexion…",
+    "live_closed": "Hors ligne",
+    "setupUnfinished": "L’installation n’est pas terminée.",
+    "setupResume": "Reprendre l’installation",
+    "gpus": "Cartes",
+    "noGpu": "Aucune carte détectée",
+    "noGpuHelp": "Vérifiez le pilote NVIDIA avec la commande nvidia-smi, puis relancez le serveur.",
+    "vramOf": "Mémoire vidéo de {{name}}",
+    "free": "Libre",
+    "temp_ok": "(normale)",
+    "temp_warn": "(élevée)",
+    "temp_danger": "(critique)",
+    "engines": "Moteurs",
+    "engine": "Moteur",
+    "state": "État",
+    "gpusUsed": "Cartes",
+    "log": "Journal",
+    "logOf": "Journal du moteur {{engine}}",
+    "lastLines": "Dernières lignes ({{count}})",
+    "exitCode": "(code {{code}})",
+    "noEngine": "Aucun moteur lancé",
+    "noEngineHelp": "Les moteurs démarrent à la première demande, puis s’arrêtent quand la place manque.",
+    "instance": {
+      "Starting": "Démarrage",
+      "Ready": "Prêt",
+      "Busy": "Occupé",
+      "Stopping": "Arrêt",
+      "Failed": "En échec",
+      "Exited": "Arrêté"
+    },
+    "queue": "File d’attente",
+    "queueEmpty": "Rien en attente",
+    "queueEmptyHelp": "Les demandes qui attendent une carte apparaissent ici.",
+    "priority": { "Interactive": "Interactif", "Batch": "Lot" }
+  },
+  "tasks": {
+    "title": "Tâches",
+    "subtitle": "Les traitements longs lancés depuis la console ou l’API.",
+    "task": "Tâche",
+    "module": "Module",
+    "state": "État",
+    "progress": "Progression",
+    "progressOf": "Progression de la tâche {{kind}}",
+    "created": "Créée",
+    "started": "Démarrée",
+    "ended": "Terminée",
+    "priority": "Priorité",
+    "id": "Identifiant",
+    "info": "Détails",
+    "result": "Résultat",
+    "error": "La tâche a échoué",
+    "cancel": "Annuler la tâche",
+    "empty": "Aucune tâche",
+    "emptyHelp": "Les tâches apparaissent ici dès qu’un module en lance une.",
+    "backToList": "Toutes les tâches",
+    "detailSubtitle": "Module {{module}}",
+    "notFound": "Tâche introuvable",
+    "notFoundHelp": "Elle n’existe pas, ou elle appartient à un autre compte.",
+    "states": {
+      "Queued": "En attente",
+      "Running": "En cours",
+      "Succeeded": "Terminée",
+      "Failed": "Échec",
+      "Cancelled": "Annulée"
+    }
+  },
+  "admin": {
+    "title": "Administration",
+    "subtitle": "Comptes, clés d’accès, profils, modules et modèles.",
+    "sections": "Sections de l’administration",
+    "tabs": {
+      "accounts": "Comptes",
+      "keys": "Clés",
+      "profiles": "Profils",
+      "modules": "Modules",
+      "models": "Modèles"
+    },
+    "forbiddenTitle": "Accès réservé",
+    "forbidden": "Cette section est réservée aux administrateurs."
+  },
+  "accounts": {
+    "title": "Comptes",
+    "intro": "Chaque personne qui se connecte à la console a son compte et ses propres données.",
+    "new": "Nouveau compte",
+    "createTitle": "Nouveau compte",
+    "create": "Créer le compte",
+    "created": "Compte « {{name}} » créé.",
+    "role": "Rôle",
+    "roleAdmin": "Administrateur",
+    "roleUser": "Utilisateur",
+    "createdAt": "Créé le",
+    "you": "vous",
+    "disable": "Désactiver",
+    "disableAria": "Désactiver le compte {{name}}",
+    "disabled": "Désactivé"
+  },
+  "keys": {
+    "title": "Clés d’accès",
+    "intro": "Une clé donne à un outil (SillyTavern, un script…) l’accès à l’API, pour les portées choisies.",
+    "new": "Nouvelle clé",
+    "createTitle": "Nouvelle clé d’accès",
+    "create": "Créer la clé",
+    "name": "Nom",
+    "nameHint": "Pour reconnaître l’outil qui l’utilise, par exemple « SillyTavern ».",
+    "scopes": "Portées",
+    "scope": {
+      "llm": "Discussion et génération de texte.",
+      "audio": "Synthèse vocale et transcription.",
+      "mcp": "Outils exposés en MCP.",
+      "admin": "Administration du serveur. À réserver aux clés de confiance."
+    },
+    "prefix": "Début de la clé",
+    "lastUsed": "Dernier usage",
+    "never": "Jamais",
+    "revoke": "Révoquer",
+    "revokeAria": "Révoquer la clé {{name}}",
+    "revokeTitle": "Révoquer la clé « {{name}} » ?",
+    "revokeHelp": "Les outils qui utilisent cette clé perdront l’accès immédiatement. Cette action est définitive.",
+    "revoked": "Clé révoquée.",
+    "revokedBadge": "Révoquée",
+    "empty": "Aucune clé",
+    "emptyHelp": "Créez une clé pour brancher un outil externe sur l’API.",
+    "secretTitle": "Copiez votre clé",
+    "secretOnce": "Cette clé ne sera plus jamais affichée.",
+    "secretOnceHelp": "Copiez-la maintenant et gardez-la en lieu sûr. Si vous la perdez, révoquez-la et créez-en une autre.",
+    "secretLabel": "Clé secrète",
+    "copy": "Copier",
+    "copied": "Clé copiée dans le presse-papiers.",
+    "copyFailed": "Copie impossible : sélectionnez la clé et copiez-la à la main.",
+    "secretDone": "J’ai copié la clé"
+  },
+  "profiles": {
+    "title": "Profils",
+    "intro": "Un profil fixe quels moteurs ont droit à quelles cartes : usage normal, jeu…",
+    "new": "Nouveau profil",
+    "createTitle": "Nouveau profil",
+    "create": "Créer le profil",
+    "name": "Nom",
+    "argsProfile": "Réglages des moteurs",
+    "argsProfileHint": "Nom du jeu de réglages transmis aux moteurs. Par défaut, le nom du profil.",
+    "allowed": "Moteurs autorisés",
+    "anyEngine": "Tous les moteurs, sur toutes les cartes",
+    "active": "Actif",
+    "activate": "Activer",
+    "activateAria": "Activer le profil {{name}}",
+    "deleteAria": "Supprimer le profil {{name}}"
+  },
+  "modulesAdmin": {
+    "title": "Modules activés",
+    "intro": "Activer un module rend ses moteurs disponibles ; le désactiver ne supprime aucune donnée."
+  },
+  "models": {
+    "failed": "Le téléchargement a échoué",
+    "progressLabel": "Téléchargement de {{id}}",
+    "state": {
+      "None": "Non téléchargé",
+      "Pending": "En attente",
+      "Downloading": "Téléchargement",
+      "Verifying": "Vérification",
+      "Ready": "Prêt",
+      "Failed": "Échec"
+    }
+  },
+  "modelsAdmin": {
+    "title": "Modèles",
+    "disk": "Espace disque",
+    "diskUse": "{{used}} utilisés par les modèles, {{free}} libres",
+    "model": "Modèle",
+    "module": "Module",
+    "size": "Taille",
+    "state": "État",
+    "empty": "Aucun modèle déclaré",
+    "emptyHelp": "Les modèles apparaissent dès qu’un moteur installé en déclare."
+  }
+}

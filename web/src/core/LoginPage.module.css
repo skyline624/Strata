@@ -1,0 +1,8 @@
+.form {
+  display: grid;
+  gap: var(--space-4);
+}
+.sub {
+  margin-top: var(--space-1);
+  color: var(--text-muted);
+}
