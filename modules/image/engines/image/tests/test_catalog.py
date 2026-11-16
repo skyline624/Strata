@@ -20,20 +20,19 @@ def manifest_files() -> dict[str, int]:
 
 def test_catalog_files_are_in_the_manifest_with_the_same_size():
     manifest = manifest_files()
-    for file in (*catalog.DIT_SHARDS, *catalog.WEIGHTS):
+    for file in (*catalog.DIT_SHARDS, *catalog.WEIGHTS, *catalog.PROCESSOR):
         assert manifest.get(file.path) == file.bytes, file
 
 
 def test_every_manifest_file_is_known_to_the_catalog():
-    assert set(manifest_files()) == {f.path for f in (*catalog.DIT_SHARDS, *catalog.WEIGHTS)}
+    assert set(manifest_files()) == {f.path for f in (*catalog.DIT_SHARDS, *catalog.WEIGHTS, *catalog.PROCESSOR)}
 
 
-def test_the_processor_is_outside_the_manifest_and_pinned_by_the_fetch_script():
+def test_the_processor_is_pinned_by_the_fetch_script():
     script = (ROOT / "scripts" / "fetch-processor.sh").read_text(encoding="utf-8")
-    assert not any(f.path in manifest_files() for f in catalog.PROCESSOR)
     for file in catalog.PROCESSOR:
         name = file.path.removeprefix("processor/")
-        assert re.search(rf"^{re.escape(name)} {file.bytes} [0-9a-f]{{40}}$", script, re.M), file
+        assert re.search(rf"^{re.escape(name)} {file.bytes} [0-9a-f]{{40}}([0-9a-f]{{24}})?$", script, re.M), file
 
 
 def test_manifest_follows_the_loader_rules():
@@ -52,7 +51,7 @@ def test_manifest_follows_the_loader_rules():
 
 
 def test_manifest_requirements_and_licence():
-    assert "gpus: { min: 1, max: 2 }" in TEXT and "maxConcurrency: 1" in TEXT
+    assert "gpus: { min: 1, max: 1 }" in TEXT and "maxConcurrency: 1" in TEXT
     assert re.search(r"vramMibPerGpu: \d+", TEXT) and re.search(r"hostRamMib: \d+", TEXT)
     assert re.search(r"startupTimeoutSeconds: [1-9]\d*", TEXT)
     assert "license: { id: qwen-research," in TEXT and "Qwen-Image-2.1/blob/" in TEXT and "non-commercial" in TEXT

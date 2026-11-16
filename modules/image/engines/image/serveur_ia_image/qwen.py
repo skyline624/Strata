@@ -210,10 +210,22 @@ class QwenImageEngine:
             setattr(pipe, name, model)
             job.metrics.setdefault("placement", {})[f"{stage}.{name}"] = {
                 "device": index, "mode": "whole" if limit is None else "streamed"}
+            log.info("%s.%s on cuda:%d (%s)", stage, name, index, "whole" if limit is None else "streamed")
             del pool
         job.metrics.setdefault("load_s", {})[stage] = round(time.monotonic() - started, 1)
         pipe.vram_management_enabled = pipe.check_vram_management_state()
         return pipe
+
+    @staticmethod
+    def _unmount(pipe) -> None:
+        """Offload the models of a stage before its pipeline is dropped, also after a cancel or a failure: dropping a
+        mounted DiT corrupted the CUDA context (illegal memory access at the next sync) and left ~14 GiB taken."""
+        if pipe is None:
+            return
+        try:
+            pipe.load_models_to_device([])
+        except Exception:  # noqa: BLE001 - best effort, the original error is the one to report
+            log.warning("could not offload the models of the stage", exc_info=True)
 
     @staticmethod
     def _devices() -> tuple[int, ...]:
@@ -257,6 +269,7 @@ class QwenImageEngine:
                     negative={k: _cpu(negative.get(k)) for k in PROMPT_OUTPUTS} if plan.guidance != 1.0 else {},
                     edit_latents=_cpu(shared.get("edit_latents")), start_latents=_cpu(start_latents))
             finally:
+                self._unmount(pipe)
                 pipe = shared = positive = negative = start_latents = None  # noqa: F841
                 release_gpu()
 
@@ -285,6 +298,7 @@ class QwenImageEngine:
                 job.abort()
                 raise
             finally:
+                self._unmount(pipe)
                 pipe = advance = None  # noqa: F841
                 release_gpu()
         return latents
@@ -346,6 +360,7 @@ class QwenImageEngine:
                         job.check()
                 pipe.load_models_to_device([])
             finally:
+                self._unmount(pipe)
                 pipe = decoded = None  # noqa: F841
                 release_gpu()
         return images

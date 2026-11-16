@@ -23,8 +23,8 @@ TEXT_ENCODER = (
     ModelFile(MODEL, "text_encoder/model-00004-of-00004.safetensors", 2704357976),
 )
 VAE = ModelFile(MODEL, "vae/diffusion_pytorch_model.safetensors", 1350989512)
-# Not in engine.yaml (small files outside Git LFS: Hugging Face gives their git blob id but no sha256, see the header of
-# engine.yaml). Sizes and blob ids are pinned in scripts/fetch-processor.sh.
+# Small files: Hugging Face gives their git blob id (tokenizer.json: LFS sha256), pinned with the sizes in
+# scripts/fetch-processor.sh, which printed the sha256 lines of engine.yaml.
 PROCESSOR = tuple(
     ModelFile(MODEL, f"processor/{name}", size)
     for name, size in (

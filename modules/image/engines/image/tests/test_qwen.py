@@ -97,3 +97,20 @@ def test_png_keeps_alpha_only_when_the_image_uses_it(tmp_path):
     with Image.open(tmp_path / "clear.png") as saved:
         assert saved.mode == "RGBA" and saved.getpixel((0, 0))[3] == 0
     assert sorted(p.name for p in tmp_path.iterdir()) == ["clear.png", "opaque.png"]  # no temp file left
+
+
+def test_unmount_offloads_the_models_and_never_hides_the_original_error():
+    calls = []
+
+    class Pipe:
+        def load_models_to_device(self, names):
+            calls.append(names)
+
+    class Broken:
+        def load_models_to_device(self, names):
+            raise RuntimeError("CUDA context is gone")
+
+    qwen.QwenImageEngine._unmount(Pipe())
+    qwen.QwenImageEngine._unmount(Broken())  # best effort: no exception out of a finally block
+    qwen.QwenImageEngine._unmount(None)
+    assert calls == [[]]
