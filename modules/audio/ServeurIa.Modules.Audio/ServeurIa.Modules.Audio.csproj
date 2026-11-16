@@ -7,6 +7,7 @@
   <ItemGroup>
     <ProjectReference Include="../../../src/ServeurIa.Core/ServeurIa.Core.csproj" />
     <ProjectReference Include="../../../src/ServeurIa.Contracts/ServeurIa.Contracts.csproj" />
+    <ProjectReference Include="../../../src/ServeurIa.Infrastructure/ServeurIa.Infrastructure.csproj" />
   </ItemGroup>
 
 </Project>

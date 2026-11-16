@@ -14,12 +14,22 @@ public class BrainDbContext : DbContext
 {
     private readonly ICurrentAccount _currentAccount;
 
-    public BrainDbContext(DbContextOptions<BrainDbContext> options, ICurrentAccount currentAccount)
-        : base(options) => _currentAccount = currentAccount;
+    private readonly IReadOnlyList<IModelContributor> _contributors;
+
+    public BrainDbContext(DbContextOptions<BrainDbContext> options, ICurrentAccount currentAccount, IEnumerable<IModelContributor>? contributors = null)
+        : base(options)
+    {
+        _currentAccount = currentAccount;
+        _contributors = [.. contributors ?? []];
+    }
 
     /// <summary>For derived contexts (tests add their own entities).</summary>
     protected BrainDbContext(DbContextOptions options, ICurrentAccount currentAccount)
-        : base(options) => _currentAccount = currentAccount;
+        : base(options)
+    {
+        _currentAccount = currentAccount;
+        _contributors = [];
+    }
 
     public DbSet<Account> Accounts => Set<Account>();
 
@@ -97,6 +107,11 @@ public class BrainDbContext : DbContext
             e.ToTable("AuditLog");
             e.HasIndex(a => a.At);
         });
+
+        foreach (var contributor in _contributors)
+        {
+            contributor.Configure(modelBuilder);
+        }
 
         foreach (var type in modelBuilder.Model.GetEntityTypes().Select(t => t.ClrType).Where(t => typeof(IAccountOwned).IsAssignableFrom(t)).ToList())
         {

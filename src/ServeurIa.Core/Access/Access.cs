@@ -20,6 +20,9 @@ public static class Scopes
     public const string Mcp = "mcp";
     public const string Admin = "admin";
 
+    /// <summary>Name of the authorization policy for a scope (modules, which cannot see the Brain, use it with <c>RequireAuthorization</c>).</summary>
+    public static string Policy(string scope) => $"scope:{scope}";
+
     public static readonly IReadOnlyList<string> All = [Llm, Audio, Studio, Search, Osint, Mcp, Admin];
 }
 
