@@ -49,6 +49,56 @@ public sealed class TranscriptionPipeline(
         return path;
     }
 
+    /// <summary>
+    /// A server-side file an API caller may transcribe: it must lie under the account's own media folder or one of
+    /// <see cref="AudioOptions.MediaDirs"/>. Anything else (including <c>..</c> tricks) is refused.
+    /// </summary>
+    public string ResolveMediaPath(Guid accountId, string path)
+    {
+        // shortcut: lexical check only, a symlink inside an allowed folder can point outside; upgrade by resolving link targets.
+        var full = Path.GetFullPath(path);
+        var allowed = new[] { MediaDir(accountId) }.Concat(_options.MediaDirs)
+            .Select(d => Path.GetFullPath(d).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar);
+        if (!allowed.Any(root => full.StartsWith(root, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)))
+        {
+            throw new AudioException(403, "This path is not under an allowed media folder.");
+        }
+
+        return File.Exists(full) ? full : throw new AudioException(404, "File not found.");
+    }
+
+    /// <summary>
+    /// Transcribes and waits: returns once the transcription is stored (or has failed), with the id and the ended task.
+    /// Leaving early (<paramref name="ct"/>) cancels the work, so a caller that gave up does not keep an engine busy.
+    /// </summary>
+    public async Task<(Guid TranscriptionId, TaskInfo Task)> TranscribeAsync(Guid accountId, string mediaPath, string title, TranscriptionRequest request, CancellationToken ct)
+    {
+        var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var (id, taskId) = await StartAsync(accountId, mediaPath, title, request, finished, ct);
+        try
+        {
+            TaskInfo? ended = null;
+            await foreach (var info in tasks.WatchAsync(taskId, ct))
+            {
+                ended = info;
+            }
+
+            ended ??= await tasks.GetAsync(taskId, ct) ?? throw new AudioException(404, "Task not found.");
+            // The task ends before the transcription is stored; a task cancelled while queued never runs, so there is nothing to wait for.
+            if (ended.State != TaskState.Cancelled)
+            {
+                await finished.Task.WaitAsync(ct);
+            }
+
+            return (id, ended);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            await tasks.CancelAsync(taskId, CancellationToken.None);
+            throw;
+        }
+    }
+
     /// <summary>Interactive for short audio, batch for long. Length is estimated before decoding (WAV header, else a typical compressed bitrate).</summary>
     public WorkPriority PriorityFor(string path)
     {
@@ -58,7 +108,11 @@ public sealed class TranscriptionPipeline(
         return seconds < _options.InteractiveMaxSeconds ? WorkPriority.Interactive : WorkPriority.Batch;
     }
 
-    public async Task<(Guid TranscriptionId, Guid TaskId)> StartAsync(Guid accountId, string mediaPath, string title, TranscriptionRequest request, CancellationToken ct)
+    public Task<(Guid TranscriptionId, Guid TaskId)> StartAsync(Guid accountId, string mediaPath, string title, TranscriptionRequest request, CancellationToken ct) =>
+        StartAsync(accountId, mediaPath, title, request, null, ct);
+
+    /// <param name="finished">Completed once the work has written its last state (success, failure or cancellation).</param>
+    private async Task<(Guid TranscriptionId, Guid TaskId)> StartAsync(Guid accountId, string mediaPath, string title, TranscriptionRequest request, TaskCompletionSource? finished, CancellationToken ct)
     {
         var priority = PriorityFor(mediaPath);
         var task = await tasks.CreateAsync(accountId, "audio", "transcription", priority == WorkPriority.Interactive ? TaskPriority.Interactive : TaskPriority.Batch, ct);
@@ -80,10 +134,11 @@ public sealed class TranscriptionPipeline(
 
         tasks.Run(task.Id, async (progress, token) =>
         {
-            await Update(transcription.Id, t => t.Status = TranscriptionStatus.Running);
             try
             {
-                await ExecuteAsync(transcription.Id, accountId, mediaPath, priority, request, progress, token);
+                await Update(transcription.Id, t => t.Status = TranscriptionStatus.Running);
+                await ExecuteAsync(transcription.Id, task.Id, accountId, mediaPath, priority, request, progress, token);
+                return JsonSerializer.Serialize(new { transcriptionId = transcription.Id }, Stored.Json);
             }
             catch (OperationCanceledException)
             {
@@ -92,6 +147,8 @@ public sealed class TranscriptionPipeline(
             }
             catch (Exception ex)
             {
+                // The task ends first: whoever sees the transcription failed must never find its task still running.
+                await tasks.FailAsync(task.Id, ex.Message, CancellationToken.None);
                 await Update(transcription.Id, t =>
                 {
                     t.Status = TranscriptionStatus.Failed;
@@ -99,13 +156,15 @@ public sealed class TranscriptionPipeline(
                 });
                 throw;
             }
-
-            return JsonSerializer.Serialize(new { transcriptionId = transcription.Id }, Stored.Json);
+            finally
+            {
+                finished?.TrySetResult();
+            }
         });
         return (transcription.Id, task.Id);
     }
 
-    private async Task ExecuteAsync(Guid id, Guid accountId, string path, WorkPriority priority, TranscriptionRequest request, ITaskProgress progress, CancellationToken ct)
+    private async Task ExecuteAsync(Guid id, Guid taskId, Guid accountId, string path, WorkPriority priority, TranscriptionRequest request, ITaskProgress progress, CancellationToken ct)
     {
         var analysis = await engine.AnalyzeAsync(
             accountId,
@@ -139,9 +198,11 @@ public sealed class TranscriptionPipeline(
         transcription.Language = new[] { analysis.Transcript.Language, request.Language }.FirstOrDefault(l => !string.IsNullOrEmpty(l))
             ?? LanguageDetector.Detect(analysis.Transcript.Text);
         transcription.DurationSeconds = analysis.Transcript.DurationSeconds;
+        await progress.ReportAsync(100, 100, "done");
+        // The task ends first (see the failure path): a finished transcription always has a finished task.
+        await tasks.CompleteAsync(taskId, JsonSerializer.Serialize(new { transcriptionId = id }, Stored.Json), CancellationToken.None);
         transcription.Status = TranscriptionStatus.Succeeded;
         await db.SaveChangesAsync(ct);
-        await progress.ReportAsync(100, 100, "done");
     }
 
     /// <summary>Alignment and turn grouping, and the speakers found in the turns (with their embeddings when diarization gave them).</summary>

@@ -1,13 +1,15 @@
 using System.Net;
-using Microsoft.AspNetCore.Mvc.Testing;
+using ServeurIa.Tests.Brain;
 
 namespace ServeurIa.Tests;
 
-public class HealthTests(WebApplicationFactory<Program> factory) : IClassFixture<WebApplicationFactory<Program>>
+public class HealthTests
 {
     [Fact]
     public async Task HealthReturnsOk()
     {
+        // The brain gets its own temporary data folder: a bare factory would write ./data next to the test binaries.
+        using var factory = new BrainFactory();
         using var client = factory.CreateClient();
 
         var response = await client.GetAsync("/health");
