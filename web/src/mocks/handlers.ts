@@ -4,6 +4,7 @@ import { llmHandlers } from '../modules/llm/mocks'
 import { audioHandlers } from '../modules/audio/mocks'
 import { imageHandlers } from '../modules/image/mocks'
 import { mediaHandlers } from '../modules/media/mocks'
+import { musicHandlers } from '../modules/music/mocks'
 import { videoHandlers } from '../modules/video/mocks'
 import { db } from './db'
 
@@ -31,6 +32,7 @@ export const handlers: HttpHandler[] = [
   ...mediaHandlers,
   ...videoHandlers,
   ...imageHandlers,
+  ...musicHandlers,
   // ---- setup & auth ----
   http.get('/api/setup/state', () => HttpResponse.json({ needsAdmin: db.accounts.length === 0 })),
   http.get('/api/auth/csrf', () => HttpResponse.json({ token: CSRF })),

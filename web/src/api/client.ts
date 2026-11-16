@@ -85,6 +85,38 @@ export async function apiForm<T>(path: string, form: FormData, method: 'POST' | 
   return (text ? JSON.parse(text) : undefined) as T
 }
 
+/**
+ * Multipart upload with progress (fetch has no upload events): `onProgress` gets 0..1 while the bytes leave.
+ * Same CSRF and error handling as apiForm().
+ */
+export async function apiUpload<T>(path: string, form: FormData, onProgress?: (fraction: number) => void): Promise<T> {
+  const csrf = await fetchCsrf()
+  return new Promise<T>((resolve, reject) => {
+    const xhr = new XMLHttpRequest()
+    xhr.open('POST', path)
+    xhr.withCredentials = true
+    xhr.setRequestHeader('Accept', 'application/json')
+    xhr.setRequestHeader('X-CSRF', csrf)
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable) onProgress?.(e.loaded / e.total)
+    }
+    xhr.onerror = () => {
+      reject(new ApiError(0, { status: 0, title: 'Network error' }))
+    }
+    xhr.onload = () => {
+      let body: unknown
+      try {
+        body = xhr.responseText ? JSON.parse(xhr.responseText) : undefined
+      } catch {
+        body = undefined
+      }
+      if (xhr.status >= 200 && xhr.status < 300) resolve(body as T)
+      else reject(new ApiError(xhr.status, body && typeof body === 'object' ? body : { status: xhr.status, title: xhr.statusText }))
+    }
+    xhr.send(form)
+  })
+}
+
 /** POST a JSON body and get bytes back (audio). Understands the OpenAI error envelope of /v1. */
 export async function apiBlob(path: string, body: unknown): Promise<Blob> {
   const res = await sendRaw(path, 'POST', {

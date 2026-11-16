@@ -25,6 +25,21 @@
   flex: none;
   margin-top: 1px;
 }
+.action {
+  margin-left: auto;
+  align-self: center;
+  padding: 0 var(--space-2);
+  min-height: 1.75rem;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--accent);
+  font-weight: 650;
+  cursor: pointer;
+}
+.action:hover {
+  background: var(--accent-soft);
+}
 .ok svg {
   color: var(--ok);
 }

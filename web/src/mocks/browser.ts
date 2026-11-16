@@ -2,6 +2,7 @@ import { getResponse } from 'msw'
 import { setupWorker } from 'msw/browser'
 import { seedImageDemo } from '../modules/image/mocks'
 import { seedMediaDemo } from '../modules/media/mocks'
+import { seedMusicDemo } from '../modules/music/mocks'
 import { seedVideoDemo } from '../modules/video/mocks'
 import { createSseHandlers, handlers } from './handlers'
 
@@ -15,6 +16,7 @@ export async function startMocks(): Promise<void> {
   seedMediaDemo()
   seedVideoDemo()
   seedImageDemo()
+  seedMusicDemo()
   try {
     await setupWorker(...handlers, ...createSseHandlers()).start({ onUnhandledFrame: 'bypass' })
   } catch {
