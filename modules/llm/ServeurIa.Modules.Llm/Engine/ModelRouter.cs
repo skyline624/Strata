@@ -4,8 +4,8 @@ using ServeurIa.Core.Profiles;
 using ServeurIa.Core.Settings;
 using ServeurIa.Infrastructure.Engines;
 using ServeurIa.Modules.Llm.Http;
-using LlmGrpc = ServeurIa.Contracts.Llm.V1.Llm;
 using ListModelsRequest = ServeurIa.Contracts.Llm.V1.ListModelsRequest;
+using LlmGrpc = ServeurIa.Contracts.Llm.V1.Llm;
 
 namespace ServeurIa.Modules.Llm.Engine;
 
