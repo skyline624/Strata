@@ -6,6 +6,7 @@ import { ModelsAdminPage } from '../core/admin/ModelsAdminPage'
 import { ModulesPage } from '../core/admin/ModulesPage'
 import { ProfilesPage } from '../core/admin/ProfilesPage'
 import { DashboardPage } from '../core/dashboard/DashboardPage'
+import { IntegrationsPage } from '../core/integrations/IntegrationsPage'
 import { LoginPage } from '../core/LoginPage'
 import { SetupPage } from '../core/setup/SetupPage'
 import { TaskDetailPage } from '../core/tasks/TaskDetailPage'
@@ -27,6 +28,7 @@ export const routes: RouteObject[] = [
         children: [
           { index: true, element: <DashboardPage /> },
           { path: 'tasks', element: <TasksPage /> },
+          { path: 'integrations', element: <IntegrationsPage /> },
           { path: 'tasks/:id', element: <TaskDetailPage /> },
           { path: 'llm', element: <LlmPage /> },
           audioRoute,

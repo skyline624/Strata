@@ -27,6 +27,7 @@ export function Shell() {
   const main: NavItem[] = [
     { to: '/', label: t('nav.dashboard'), icon: 'dashboard', end: true },
     { to: '/tasks', label: t('nav.tasks'), icon: 'tasks' },
+    { to: '/integrations', label: t('nav.integrations'), icon: 'key' },
   ]
   const modules: NavItem[] = [
     { to: '/llm', label: t('nav.llm'), icon: 'chat' },

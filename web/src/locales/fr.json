@@ -17,6 +17,28 @@
     "notFoundHelp": "Cette adresse ne correspond à aucune page de la console.",
     "backHome": "Retour au tableau de bord"
   },
+  "integrations": {
+    "title": "Intégrations",
+    "subtitle": "Branchez vos outils sur ce serveur.",
+    "copy": "Copier",
+    "copied": "Copié.",
+    "copyFailed": "Copie impossible. Sélectionnez le texte et copiez-le à la main.",
+    "keyPlaceholder": "<clé>",
+    "mcp": {
+      "title": "MCP (Claude Code et autres agents)",
+      "intro": "Le serveur parle le protocole MCP (Model Context Protocol) en HTTP. Les agents obtiennent des outils pour discuter, transcrire, résumer, parler et gérer les profils.",
+      "url": "Adresse MCP",
+      "claudeCode": "Pour l’ajouter à Claude Code, remplacez la clé par une clé créée dans Administration, Clés :",
+      "command": "Commande Claude Code",
+      "scopes": "La clé doit avoir la portée mcp, plus celle de chaque outil voulu : llm pour chat, audio pour transcribe, summarize et speak, admin pour changer de profil."
+    },
+    "openai": {
+      "title": "Clients compatibles OpenAI",
+      "intro": "SillyTavern, les scripts et tout SDK OpenAI fonctionnent en pointant leur URL de base ici. La clé doit avoir la portée llm (audio pour la parole).",
+      "baseUrl": "URL de base",
+      "example": "Exemple Python"
+    }
+  },
   "theme": {
     "label": "Thème",
     "system": "Thème du système",
@@ -29,6 +51,7 @@
     "menu": "Ouvrir le menu",
     "skip": "Aller au contenu",
     "dashboard": "Tableau de bord",
+    "integrations": "Intégrations",
     "tasks": "Tâches",
     "modules": "Modules",
     "llm": "LLM",
