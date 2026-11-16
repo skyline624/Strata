@@ -49,11 +49,8 @@ def test_the_small_files_are_pinned_by_the_fetch_script():
     assert "REVISION=14fc6c6f146441b1dd6363fcb2e01e82a6914cb7\n" in script and "m-a-p/YuE2-3B/resolve/$REVISION" in script
 
 
-def test_unchecked_hashes_are_only_the_files_the_fetch_script_can_fill():
-    zero = {path for files in manifest_models().values() for path, (_, sha) in files.items() if sha == ZERO}
-    assert zero <= {f.path for f in catalog.SMALL}
-    assert all(sha != ZERO for path, (_, sha) in manifest_models()[catalog.MODEL].items() if path == "model.safetensors")
-    assert all(sha != ZERO for _, sha in manifest_models()[catalog.VAE_MODEL].values())
+def test_every_file_has_a_real_sha256():
+    assert all(sha != ZERO for files in manifest_models().values() for _, sha in files.values())
 
 
 def test_manifest_follows_the_loader_rules():

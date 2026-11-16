@@ -6,8 +6,7 @@
 # Both repositories ship a model.safetensors, so the engine reads {modelsDir}/<model id>/<file path> and ignores the path-keyed
 # SERVEURIA_MODELS_JSON (serveur_ia_diffsynth.models.ModelPaths.in_store).
 # qwen.tiktoken and yue2_generation_config.json are small and not in Git LFS: Hugging Face gives their git blob id but no
-# sha256. scripts/fetch-small-files.sh downloads them, checks the pinned blob ids and prints the two sha256 lines. Until it was
-# run the two lines below carry an all-zero sha256 (marked TODO): the model store refuses the file on its checksum, loudly.
+# sha256. scripts/fetch-small-files.sh downloaded them, checked the pinned blob ids and printed the two sha256 lines below.
 # Budget: studio-sequences measured 11-14 GiB of VRAM at the peak with the MoT mounted whole (7.9 GiB in the 24/09 qualification
 # run: 53.9 s of music in 120 s on a 3090); the MoT (7.3 GB) plus its working memory (5 GiB estimated: KV caches of up to
 # 24 576 positions, doubled by cfg) is the peak, the FP32 VAE (0.5 GB + tiles) goes up after it came down. Re-measure on the
@@ -50,9 +49,8 @@ models:
     license: { id: cc-by-nc-4.0, url: "https://huggingface.co/m-a-p/YuE2-3B/blob/14fc6c6f146441b1dd6363fcb2e01e82a6914cb7/LICENSE" }
     files:
       - { path: model.safetensors, bytes: 7261441640, sha256: 1d55c42c1a9875c34f5d736e15078449992b044e807ce2a138e6cf289a1e59e9 }
-      # TODO sha256 of the next two: run scripts/fetch-small-files.sh and paste its lines (all-zero = not checked yet).
-      - { path: qwen.tiktoken, bytes: 2561218, sha256: 0000000000000000000000000000000000000000000000000000000000000000 }
-      - { path: yue2_generation_config.json, bytes: 466, sha256: 0000000000000000000000000000000000000000000000000000000000000000 }
+      - { path: qwen.tiktoken, bytes: 2561218, sha256: b2b1b8dfb5cc5f024bafc373121c6aba3f66f9a5a0269e243470a1de16a33186 }
+      - { path: yue2_generation_config.json, bytes: 466, sha256: 203830cebde6e3644eb291925362990d198e66c3b6006cd11f1aaa21904bcc61 }
   # The decoder is another repository: a model has one repo and one revision.
   - id: yue2-vae
     repo: m-a-p/YuE2-Vae
