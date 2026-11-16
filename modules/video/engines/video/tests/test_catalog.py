@@ -29,8 +29,6 @@ def manifest_files(family: str) -> dict[tuple[str, str], int]:
 def test_catalog_files_are_in_the_manifest_with_the_same_size(family, table):
     manifest = manifest_files(family)
     for file in table:
-        if file in catalog.H3_PROCESSOR:
-            continue  # pinned by scripts/fetch-processor.sh, no sha256 yet
         assert manifest.get((file.model, file.path)) == file.bytes, file
 
 

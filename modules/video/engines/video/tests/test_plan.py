@@ -66,7 +66,7 @@ def test_turbo_defaults_to_six_steps_and_explicit_steps_win():
 
 def test_size_is_snapped_to_the_model_multiple_and_clamped():
     h3 = build_plan(request(width=1010, height=250), "h3")
-    assert (h3.width, h3.height) == (1008, 256)
+    assert (h3.width, h3.height) == (1024, 256)
     ltx = build_plan(request(width=1000, height=700), "ltx")
     assert (ltx.width, ltx.height) == (1024, 704)
     assert build_plan(request(width=5000, height=5000), "ltx").width == 1920

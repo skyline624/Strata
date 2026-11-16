@@ -56,7 +56,8 @@ class FrameGrid:
 H3_GRID = FrameGrid(17, 5, 362)
 LTX_GRID = FrameGrid(8, 1, 481)
 GRIDS = {"h3": H3_GRID, "ltx": LTX_GRID}
-SIZE_MULTIPLE = {"h3": 16, "ltx": 64}
+# DiffSynth rounds H3 sizes up to a multiple of 32 itself (432 became 448): snap here so the reported size is the real one.
+SIZE_MULTIPLE = {"h3": 32, "ltx": 64}
 MODEL_PREFIX = {"h3": "minimax-h3", "ltx": "ltx-2.5"}
 DEFAULT_MODEL = {"h3": "minimax-h3", "ltx": "ltx-2.5"}
 # Frames of the previous sequence reused by a continuation.

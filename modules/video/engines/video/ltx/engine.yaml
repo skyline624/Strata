@@ -27,9 +27,9 @@ runtime:
 requirements:
   gpus: { min: 1, max: 2 }
   vramMibPerGpu: 22000
-  hostRamMib: 40000
+  hostRamMib: 16000
   minComputeCapability: "8.0"
-  startupTimeoutSeconds: 1200
+  startupTimeoutSeconds: 600
   maxConcurrency: 1
 profiles:
   normal:

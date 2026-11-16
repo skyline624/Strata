@@ -4,9 +4,8 @@
 # Layout on disk: {modelsDir}/<model id>/<file path>. SERVEURIA_MODELS_JSON maps the files of the started model; the
 # files of the other models of this engine are found under {modelsDir}/<model id>/ (see catalog.py).
 # Both cards, always: the encoder (25 GiB) and the DiT (19.5 GiB) are split across them, one stage at a time.
-# Not in "files" below: the 7 processor files of MiniMaxAI/MiniMax-H3 FL2VA/processor/ (small, not LFS, so Hugging Face
-# gives their git blob id but no sha256). The engine reads them from {modelsDir}/minimax-h3-support/FL2VA/processor/ or
-# from SERVEURIA_MODELS_JSON; scripts/fetch-processor.sh downloads them and prints the lines to paste here.
+# The 7 processor files of MiniMaxAI/MiniMax-H3 FL2VA/processor/ are small and not in LFS (Hugging Face gives their git
+# blob id, no sha256): their sha256 lines come from scripts/fetch-processor.sh, which checks them against the pinned blob ids.
 id: video-h3
 module: video
 version: 0.1.0
@@ -30,9 +29,9 @@ runtime:
 requirements:
   gpus: { min: 2, max: 2 }
   vramMibPerGpu: 22000   # budget per card; from the 2x RTX 3090 measurements of studio-sequences, to re-measure on the server
-  hostRamMib: 40000
+  hostRamMib: 32000
   minComputeCapability: "8.0"   # int8 ConvRot kernels and BF16 need Ampere or later
-  startupTimeoutSeconds: 1200   # imports, CUDA context, the weights read once to warm the page cache
+  startupTimeoutSeconds: 600    # measured < 20 s warm; reads ~20 GB at ~1.6 GB/s cold
   maxConcurrency: 1
 profiles:
   normal:
@@ -54,6 +53,13 @@ models:
     files:
       - { path: FL2VA/video_vae/source/model.safetensors, bytes: 10415548320, sha256: 5f0c2e161d895a9fee7645ca32d4a7e3a22b90cacfcbeba62ec999cdbbefe0d3 }
       - { path: FL2VA/audio_vae/model.safetensors, bytes: 605429308, sha256: 37dddc2f3e6d5d5139d823d5ea283bbf304dadcb885b1ccda818aa13dade5ea2 }
+      - { path: FL2VA/processor/chat_template.json, bytes: 5499, sha256: 5c72a170d2a4a1a3bc5adad2e689ae28138a9700e5b8c96c0266331e86c0acce }
+      - { path: FL2VA/processor/merges.txt, bytes: 1671839, sha256: 599bab54075088774b1733fde865d5bd747cbcc7a547c5bc12610e874e26f5e3 }
+      - { path: FL2VA/processor/preprocessor_config.json, bytes: 390, sha256: 27225450ac9c6529872ee1924fcb0962ff5634834f817040f444118116f4e516 }
+      - { path: FL2VA/processor/tokenizer.json, bytes: 7032403, sha256: a5d85b6dcc535e6b93115a9ef287e6132fdbf30270da6218194ba742261173c7 }
+      - { path: FL2VA/processor/tokenizer_config.json, bytes: 11003, sha256: a07e942ac874baa13758de8d1fbdb186683cc03416b5589e1b6671c6b3057c68 }
+      - { path: FL2VA/processor/video_preprocessor_config.json, bytes: 385, sha256: 7768af27c1fafa9cc9011c1dc20067e03f8915e03b63504550e11d5066986d13 }
+      - { path: FL2VA/processor/vocab.json, bytes: 2776833, sha256: ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910 }
   # Turbo LoRA (LightX2V, distilled from ref2va, validated at 6 steps on 2x RTX 3090).
   - id: minimax-h3-turbo
     repo: lightx2v/Minimax-h3-Turbo
