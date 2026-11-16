@@ -8,12 +8,12 @@ It records what runs now, what each client must change, how to go back, and how 
 | | |
 |---|---|
 | Folder | `/mnt/donnees/serveur-ia-prod` |
-| Code | `repo/`: clone of `main`, local tag `prod-2026-11-16` (no GitHub release). Image `ghcr.io/skyline624/serveur-ia:prod-2026-11-16c` (Video, Image and Music modules), built from `main` 9bcdd3a32 (local tag `prod-2026-11-16c`, tree clean: the two patches below are upstream since e9e7f944b). Previous images kept for the rollback: `prod-2026-11-16b` (id `c840660c5ffd`, Video and Image), `prod-2026-11-16` (id `6af7d8ba6dc4`) |
+| Code | `repo/`: clone of `main`, local tag `prod-2026-11-16` (no GitHub release). Image `ghcr.io/skyline624/serveur-ia:prod-2026-11-16d` (Video, Image and Music modules, with songs), built from `main` e59495318 (local tag `prod-2026-11-16d`, tree clean). Previous images kept for the rollback: `prod-2026-11-16c` (Video, Image, Music playlists; built from 9bcdd3a32), `prod-2026-11-16b` (id `c840660c5ffd`, Video and Image), `prod-2026-11-16` (id `6af7d8ba6dc4`) |
 | Compose | `repo/deploy/compose.yaml` plus `compose.prod.yaml` (next to `repo/`); `repo/deploy/.env` selects both through `COMPOSE_FILE` |
 | Address | `https://192.168.1.33` (port 443, also `https://127.0.0.1`), self-signed certificate (names `192.168.1.33`, `serveur-ia`) |
-| Data | `data/` (database, media, TLS, links to the Strata and Maya packs), `models/` (links), `engines/` (voice, strata, maya, video-h3, video-ltx, image-qwen), `backups/<timestamp>/` (database copies taken before an update) |
-| Weights | read only: `/mnt/donnees/strata`, `/mnt/donnees/maya/models/Maya-S24`, `voice-models/` (copy of the voice models), `/mnt/donnees/studio/modeles` (old studio weights and LoRA, mounted at `/studio`). Imported without copy |
-| Engine artifacts | `artifacts/` (`voice-0.1.0`, `strata-0.1.58`, `maya-1.1.56`, `video-h3-0.1.0`, `video-ltx-0.1.0`, `image-qwen-0.1.0`, each with its `.sha256`) |
+| Data | `data/` (database, media, TLS, links to the Strata and Maya packs), `models/` (links), `engines/` (voice, strata, maya, video-h3, video-ltx, image-qwen, music-yue2), `backups/<timestamp>/` (database copies taken before an update) |
+| Weights | read only: `/mnt/donnees/strata`, `/mnt/donnees/maya/models/Maya-S24`, `voice-models/` (copy of the voice models), `/mnt/donnees/studio/modeles` (old studio weights, LoRA and the YuE2 models under `musique/`, mounted at `/studio`). Imported without copy |
+| Engine artifacts | `artifacts/` (`voice-0.1.0`, `strata-0.1.58`, `maya-1.1.56`, `video-h3-0.1.0`, `video-ltx-0.1.0`, `image-qwen-0.1.0`, `music-yue2-0.1.0`, each with its `.sha256`) |
 | Accounts, keys | `IDENTIFIANTS.txt` (mode 600, owner `pc`): the `admin` console account and one key per client |
 | Profile, modules | profile `normal`; modules LLM, Audio, Video, Image and Music enabled |
 | Restart | `restart: unless-stopped`; the container comes back with the machine |
@@ -29,8 +29,10 @@ The certificate to trust on clients is `/mnt/donnees/serveur-ia-prod/data/tls/ce
 
 ## Behaviour to know
 
-- The brain never unloads an engine on a timer. An LLM engine (and the voice engine) stays loaded until another request
-  needs the cards. Restart the container to get the cards back at once.
+- Since `prod-2026-11-16d` the brain unloads an engine nobody has used for 900 s (setting `idleTimeoutSeconds`,
+  `GET`/`PUT /api/scheduler/settings`, 0 = never; an engine manifest may set its own). This includes Maya and Strata: the
+  next request then pays the cold start again (see below). A request that needs the cards still stops an idle engine at once.
+  `POST /api/scheduler/instances/{id}/stop` (admin or console) stops an idle engine by hand: 202, 409 while it serves a request, 404 unknown.
 - Strata and Maya exclude each other: a request for the other one stops the idle engine and starts the new one.
   Measured: cold start of Strata about 135 s, of Maya about 110-150 s. Clients that time out before that fail on the
   first request after a switch: use a read timeout of at least 5 minutes.
@@ -168,6 +170,52 @@ Update done as in "Updating": the brain was stopped (21 s), `data/serveur-ia.db`
 set to `prod-2026-11-16c`, `docker compose up -d`. The migration `Music` (tables `music_Playlists`, `music_PlaylistTracks`) applied at start; `/health` 200; SkiaSharp
 native (`/opt/serveur-ia/app/libSkiaSharp.so`) loads (the thumbnail endpoint answers). The Music module needs no engine and no new model.
 `ops/e2e-music.py` is the end-to-end script (console session, data created and removed through the API).
+
+## Songs (YuE2) (deployed 2026-11-16, image `prod-2026-11-16d`)
+
+Update done as in "Updating", building before stopping: `repo/` fast-forwarded to `origin/main` e59495318 (tree clean, only the untracked `deploy/.env`),
+`SERVEURIA_TAG=prod-2026-11-16d docker compose build`, brain stopped (22 s), `data/serveur-ia.db` copied to `backups/20261116-185713/` (integrity check ok),
+`.env` set to `prod-2026-11-16d`, `docker compose up -d`. The migration `MusicSongs` (table `music_Songs`) applied at start; `/health` 200; no `fail` line in the log
+(the DataProtection "No XML encryptor" warning is old). `GET /api/scheduler/settings` answers `{"idleTimeoutSeconds":900}`, the video, image and playlist lists and `/v1/models` answer 200.
+
+1. Artifact: `sh repo/deploy/engines/build-artifact-music.sh artifacts/` (49 KB, no weights), then `POST /api/engines/music-yue2/install` with `{"artifact": "/artifacts/music-yue2-0.1.0-linux-x64.tar.gz"}`:
+   408 s (venv, torch cu130 and diffsynth from PyPI).
+2. Models, without copy, `POST /api/models/import` (admin) with the studio files as they are (no `alternatives`: every sha256 equals the manifest, the two small files `qwen.tiktoken` and
+   `yue2_generation_config.json` are already in the studio folder, nothing was copied into `import/`):
+   `music-yue2/yue2-3b` = `/studio/musique/yue2-3b/{model.safetensors,qwen.tiktoken,yue2_generation_config.json}`, `music-yue2/yue2-vae` = `/studio/musique/yue2-vae/model.safetensors`.
+   Both `Ready` (source `Imported`).
+3. Licences (admin): `POST /api/models/music-yue2/yue2-3b/accept-license` and `.../yue2-vae/accept-license` (CC BY-NC 4.0, non-commercial use only). `GET /api/music/models` then shows `yue2-3b` `Ready`, `licenseAccepted: true`.
+
+Checked on the day (console session of `admin`, real engine; the test data was deleted through the API afterwards):
+
+| Check | Result |
+|---|---|
+| Maya loaded by a chat (`glm-5.3-flash`, 110 s cold), then a song (EN verse and chorus, chain of thought full, 30 steps) | Maya `Stopping` reason `Eviction` after 2 s; it ignored Shutdown and SIGTERM and was killed at +20 s (exit 137, as before; both cards were free about 18 s after the stop began); `music-yue2` started at +22 s on GPU 1, ready after 13.5 s. Task stages (s after the request): `queued` 0, `abc` 43.6, `tokens` 60.9, `synthesis` 109.5, `decode` 116.3, `import` 118.4, `done` 118.7. **Total wait 119 s** for 60.9 s of audio |
+| Peak VRAM (nvidia-smi every second) | `music-yue2`: 8.4 GiB (8396 MiB) on one card, the other card stays free; Maya before it: 22.8 GiB on each card |
+| Stored WAV | pcm_s16le, 48 kHz, 2 channels, 60.92 s, 11.7 MB; RMS -15.9 dB, peak 0 dB (not silence) |
+| Warm songs (engine already loaded) | with a given ABC score (the one returned by `/api/music/scores`): 76 s, 74.9 s of audio, score kept as given; vary of the first song: 64 s, 61.5 s of audio, new seed, same score |
+| `POST /api/music/scores` | 202; warm 25-31 s (`queued`, `abc`, `done`); `resultJson` has `abcScore` (959 characters) and `seed` |
+| Cancel during `tokens` | task `Cancelled` at once (204), song `Cancelled`; the card fell from 8.4 GiB to 372 MiB (the CUDA context of the engine, which stays `Ready`); the next score ran (25 s) |
+| Playlist | `POST /api/music/playlists/{id}/tracks/from-song` 200 (title from the first lyrics line, notes = style); deleting the song while the playlist holds it 409; playlist deleted 204 |
+| Manual stop | idle `music-yue2`: 202, `Stopping` reason `Manual`, gone after 3 s, both cards 1 MiB; busy: 409; unknown id: 404 |
+| Idle unload (setting 120 s) | `Stopping` reason `Idle` 121.9 s after the last request, gone at 123.9 s, both cards 1 MiB. Setting restored to 900 s (`GET` confirms) |
+| Console | `/music/create` and `/music/playlists` 200; the bundle `index-*.js` holds `music/create`, the non-commercial banner, `idleTimeoutSeconds` and `from-song` (not rendered in a browser) |
+
+Cleanup: the four songs (one cancelled) and the test playlist were deleted through the API; the library holds no audio file; no key was created (console session, no cookie file).
+Scripts: `ops/e2e-songs-a.py` (Maya then song), `e2e-songs-b.py` (scores, given score, vary, cancel, playlist), `e2e-songs-c.py` (manual stop, idle unload); logs `e2e-songs-{a,b,c}.log` next to `ops/`.
+
+## Rolling back from Songs
+
+The `MusicSongs` migration changes the database: restore the copy taken before the update and start the previous image (Music playlists, no songs).
+
+```sh
+cd /mnt/donnees/serveur-ia-prod/repo/deploy && docker compose stop
+cp -a /mnt/donnees/serveur-ia-prod/backups/20261116-185713/serveur-ia.db /mnt/donnees/serveur-ia-prod/data/serveur-ia.db
+sed -i "s/^SERVEURIA_TAG=.*/SERVEURIA_TAG=prod-2026-11-16c/" .env && docker compose up -d
+```
+
+Everything written since the backup (songs, playlists, media records, keys, accounts, the idle setting) is lost with the database copy; library files stay on disk. The engine `music-yue2` and its
+models stay in `engines/` and the model store (the old brain ignores them).
 
 ## Rolling back from Music
 
