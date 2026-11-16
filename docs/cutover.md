@@ -204,6 +204,33 @@ Checked on the day (console session of `admin`, real engine; the test data was d
 Cleanup: the four songs (one cancelled) and the test playlist were deleted through the API; the library holds no audio file; no key was created (console session, no cookie file).
 Scripts: `ops/e2e-songs-a.py` (Maya then song), `e2e-songs-b.py` (scores, given score, vary, cancel, playlist), `e2e-songs-c.py` (manual stop, idle unload); logs `e2e-songs-{a,b,c}.log` next to `ops/`.
 
+## Maya vision on the installed Maya 1.1.56 (2026-11-16, evening)
+
+Done on prod without a new image or artifact (same engine version, so no install). Source: repo `8358d031c`.
+
+- Backup before: `backups/20261116-231803/` (`serveur-ia.db` through the sqlite backup API, integrity ok; `maya-engine/engine.yaml` and `maya-engine/config/maya-s24*.json`, the previous versions).
+- Copied (sha256 checked after the copy): `engines/maya/1.1.56/build/maya-vision` (66961f2d...5bc43; the CUDA libraries next to it were already identical, `ldd` inside the container resolves everything with `LD_LIBRARY_PATH=build`), `engines/maya/1.1.56/engine.yaml` (= repo version, it already held the `idleTimeoutSeconds: 0` / `startupTimeoutSeconds: 1200` edits), `config/maya-s24.json`, `config/maya-s24.game.json`.
+- Added only (nothing existing touched): `/mnt/donnees/maya/models/Maya-S24/vision/mmproj-GLM-5.3-Flash-F16.gguf` (3627575d...fde882) and `GLM-5.3-Flash-vocab.gguf` (8f53cb1b...105912), seen as `/weights/maya/vision/`.
+- `docker compose stop` + `up -d`: healthy after 37 s. The model then showed `Downloading` (two vision files `Pending`), as expected.
+- `POST /api/models/import` with the 3 GGUF paths as registered plus the 2 vision paths: task Succeeded in 162 s, model `glm-5.3-flash` Ready, 5 files Ready, 95 839 150 048 bytes.
+- Checked: `/v1/models` says `vision: true` for `glm-5.3-flash` once READY; `/v1/chat/completions` with a PNG (text "MAYA 4721" and a red rectangle): right answer in 5.7 s; with a photo (cat): right description in 6.2 s; Anthropic `/v1/messages` image block: right answer in 4.9 s. VRAM 22.8 GB on each card, unchanged after image requests (the encoder borrows 2.19 GB from the expert cache of card 0 and gives it back). Text speed warm: 31.5 tok/s (253 tokens, 8.0 s). Cold start of Maya with the first request: about 126 s. Maya is left loaded (idle timeout 0).
+
+### Rolling back the Maya vision
+
+No database change was made except the model record (files list), so the copy in `backups/20261116-231803/` is only needed to restore that record.
+
+```sh
+cd /mnt/donnees/serveur-ia-prod/repo/deploy && docker compose stop
+B=/mnt/donnees/serveur-ia-prod/backups/20261116-231803; E=/mnt/donnees/serveur-ia-prod/engines/maya/1.1.56
+cp -a $B/maya-engine/engine.yaml $E/engine.yaml
+cp -a $B/maya-engine/config/*.json $E/config/
+rm $E/build/maya-vision                                    # optional, unused without the "vision" entry
+cp -a $B/serveur-ia.db /mnt/donnees/serveur-ia-prod/data/serveur-ia.db   # drops the 2 vision files from the model record; loses anything written since
+docker compose up -d
+```
+
+Without the database restore, the model keeps two extra files and the old manifest lists three: re-import it with the 3 GGUF paths only. The files under `/mnt/donnees/maya/models/Maya-S24/vision/` can stay.
+
 ## Rolling back from Songs
 
 The `MusicSongs` migration changes the database: restore the copy taken before the update and start the previous image (Music playlists, no songs).
