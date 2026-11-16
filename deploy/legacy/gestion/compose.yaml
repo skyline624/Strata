@@ -1,0 +1,89 @@
+# Serveur de gestion : la passerelle (gestion), Caddy devant elle, et le proxy Docker qui lui permet de demarrer et
+# redemarrer les conteneurs des services.
+# Reglages dans .env (voir .env.exemple). Premiere installation : scripts/creer-reseaux.sh, puis
+# docker compose up -d --build
+#
+# J4 (specification, section 17) : la gestion joint chaque projet par un reseau dedie (inference-<projet>), et les
+# services ne publient plus aucun port. Seule la gestion est joignable depuis l'hote, sur 127.0.0.1:9000.
+name: gestion
+
+services:
+  gestion:
+    build: .
+    image: serveur-gestion:latest
+    container_name: gestion
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      GESTION_DONNEES: /donnees
+      # NVML seulement (lecture des GPU pour /gestion/etat), sans contexte CUDA.
+      NVIDIA_VISIBLE_DEVICES: all
+      NVIDIA_DRIVER_CAPABILITIES: utility
+    runtime: nvidia
+    ports:
+      # Caddy (reseau de l'hote) et les scripts du serveur.
+      - "127.0.0.1:9000:9000"
+    networks:
+      # Reseau du compose : le proxy Docker, et la publication du port.
+      - default
+      # Un reseau par projet : chacun ne voit que la gestion (http://gestion:9000).
+      - inference-llm
+      - inference-audio
+      - inference-studio
+      - inference-vane
+      - inference-sillytavern
+      - inference-hermes
+    volumes:
+      - ./donnees:/donnees
+      - /mnt/donnees/strata/.api-key:/run/secrets/strata-api-key:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9000/gestion/sante')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  caddy:
+    image: caddy:2.11.7
+    container_name: gestion-caddy
+    restart: unless-stopped
+    network_mode: host
+    env_file: .env
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # Autorite de certification interne et certificats : root.crt est a installer sur les postes clients.
+      - ./donnees/caddy:/data
+    depends_on:
+      - gestion
+
+  # Acces restreint a l'API Docker : lire l'etat des conteneurs, les demarrer et les redemarrer (liberer l'audio).
+  # Rien d'autre (ni exec, ni images, ni creation) ; la gestion n'a pas le socket. Joignable par la gestion seule,
+  # sur le reseau du compose (http://docker:2375).
+  docker:
+    image: lscr.io/linuxserver/socket-proxy:3.4.7
+    container_name: gestion-docker
+    restart: unless-stopped
+    environment:
+      CONTAINERS: 1
+      ALLOW_START: 1
+      ALLOW_RESTARTS: 1
+      POST: 0
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    read_only: true
+    tmpfs:
+      - /run
+
+# Crees par scripts/creer-reseaux.sh, partages avec les compose des projets.
+networks:
+  inference-llm:
+    external: true
+  inference-audio:
+    external: true
+  inference-studio:
+    external: true
+  inference-vane:
+    external: true
+  inference-sillytavern:
+    external: true
+  inference-hermes:
+    external: true

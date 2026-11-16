@@ -1,0 +1,24 @@
+<Solution>
+  <Folder Name="/modules/" />
+  <Folder Name="/modules/audio/">
+    <Project Path="modules/audio/ServeurIa.Modules.Audio/ServeurIa.Modules.Audio.csproj" />
+  </Folder>
+  <Folder Name="/modules/audio/engines/" />
+  <Folder Name="/modules/audio/engines/voice/">
+    <Project Path="modules/audio/engines/voice/ServeurIa.Engines.Voice/ServeurIa.Engines.Voice.csproj" />
+  </Folder>
+  <Folder Name="/modules/llm/">
+    <Project Path="modules/llm/ServeurIa.Modules.Llm/ServeurIa.Modules.Llm.csproj" />
+  </Folder>
+  <Folder Name="/src/">
+    <Project Path="src/ServeurIa.Brain/ServeurIa.Brain.csproj" />
+    <Project Path="src/ServeurIa.Contracts/ServeurIa.Contracts.csproj" />
+    <Project Path="src/ServeurIa.Core/ServeurIa.Core.csproj" />
+    <Project Path="src/ServeurIa.Engine.Sdk/ServeurIa.Engine.Sdk.csproj" />
+    <Project Path="src/ServeurIa.Infrastructure/ServeurIa.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/ServeurIa.FakeEngine/ServeurIa.FakeEngine.csproj" />
+    <Project Path="tests/ServeurIa.Tests/ServeurIa.Tests.csproj" />
+  </Folder>
+</Solution>

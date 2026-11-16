@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/ServeurIa.Engine.Sdk/ServeurIa.Engine.Sdk.csproj" />
+  </ItemGroup>
+
+</Project>

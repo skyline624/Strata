@@ -1,0 +1,26 @@
+# Propre au serveur (non suivi par git) : les volumes du studio vivent dans /mnt/donnees/studio.
+services:
+  web:
+    # Gestion, jalon J4 : aucun port publie. Seule la gestion joint l'API et l'interface du studio, par son reseau
+    # dedie (http://studio:8080, avec Host: 127.0.0.1).
+    ports: !reset []
+    networks:
+      default: {}
+      inference-studio:
+        aliases: [studio]
+
+# Cree par /mnt/donnees/gestion/scripts/creer-reseaux.sh.
+networks:
+  inference-studio:
+    external: true
+
+volumes:
+  modeles:
+    driver: local
+    driver_opts: {type: none, o: bind, device: /mnt/donnees/studio/modeles}
+  donnees:
+    driver: local
+    driver_opts: {type: none, o: bind, device: /mnt/donnees/studio/donnees}
+  runtime:
+    driver: local
+    driver_opts: {type: none, o: bind, device: /mnt/donnees/studio/runtime}

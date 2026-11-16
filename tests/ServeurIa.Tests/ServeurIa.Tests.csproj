@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="coverlet.collector" />
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/ServeurIa.Brain/ServeurIa.Brain.csproj" />
+    <ProjectReference Include="../../src/ServeurIa.Infrastructure/ServeurIa.Infrastructure.csproj" />
+    <ProjectReference Include="../../src/ServeurIa.Core/ServeurIa.Core.csproj" />
+    <ProjectReference Include="../../src/ServeurIa.Engine.Sdk/ServeurIa.Engine.Sdk.csproj" />
+    <ProjectReference Include="../ServeurIa.FakeEngine/ServeurIa.FakeEngine.csproj" Aliases="FakeEngine" />
+  </ItemGroup>
+
+</Project>

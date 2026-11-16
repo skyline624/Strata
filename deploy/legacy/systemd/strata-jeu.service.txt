@@ -1,0 +1,22 @@
+# /home/pc/.config/systemd/user/strata-jeu.service
+[Unit]
+Description=Strata OrcaRouter OpenAI local (profil jeu : 64k de contexte, VRAM reduite)
+After=network-online.target
+# Meme moteur que strata-orca.service : les deux ne tournent jamais ensemble (port 18080, memes cartes).
+Conflicts=strata-orca.service
+
+[Service]
+Type=simple
+WorkingDirectory=/mnt/donnees/strata
+Environment=STRATA_CONFIG=../strata-ista-iq3_s.jeu.json
+ExecStart=/mnt/donnees/strata/lancer-orca.sh
+# Pas de redemarrage automatique : la gestion pilote le moteur (comme le drop-in gestion.conf de strata-orca).
+Restart=no
+RestartSec=15
+TimeoutStopSec=60
+KillMode=control-group
+StandardOutput=append:/mnt/donnees/strata/logs/service.log
+StandardError=append:/mnt/donnees/strata/logs/service.log
+
+[Install]
+WantedBy=default.target
