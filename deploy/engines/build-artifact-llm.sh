@@ -13,7 +13,7 @@ SRC=$ROOT/modules/llm/engines/$ENGINE_ID
 BUILD_DIR=${BUILD_DIR:-$SRC/build}
 case "$ENGINE_ID" in
   strata) BINARIES="strata strata-vision libstrata_kq.so libcublas.so.13 libcublasLt.so.13 libcudart.so.13" ;;
-  maya)   BINARIES="maya maya-ds4 libcublas.so.13 libcublasLt.so.13 libcudart.so.13" ;;
+  maya)   BINARIES="maya maya-ds4 maya-vision libcublas.so.13 libcublasLt.so.13 libcudart.so.13" ;;
   *) echo "unknown engine '$ENGINE_ID' (strata or maya)" >&2; exit 1 ;;
 esac
 
