@@ -22,7 +22,8 @@ runtime:
   workingDir: "{engineDir}"
   env: {}
 requirements:
-  gpus: { min: 1, max: 2 }
+  # Both cards: the config templates ("gpu": [0, 1]) and every measurement below are for two 3090s; one card was never run.
+  gpus: { min: 2, max: 2 }
   vramMibPerGpu: 23200   # measured on 2x RTX 3090, normal profile (game: about 21000 with an image)
   hostRamMib: 73728   # measured: 69 GB of RAM lost on the host (the process maps about 94 GB)
   minComputeCapability: "8.6"

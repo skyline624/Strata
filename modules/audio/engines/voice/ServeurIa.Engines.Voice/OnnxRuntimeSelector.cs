@@ -52,9 +52,19 @@ public sealed class OnnxRuntimeSelector
         return options;
     }
 
-    /// <summary>CUDA is usable when the provider library and its CUDA/cuDNN dependencies load.</summary>
+    /// <summary>The brain starts the engine with <c>CUDA_VISIBLE_DEVICES=</c> (empty) when it gives it no card.</summary>
+    internal static bool HidesEveryDevice(string? cudaVisibleDevices) =>
+        cudaVisibleDevices is not null && cudaVisibleDevices.Trim() is "" or "-1";
+
+    /// <summary>CUDA is usable when a card is visible and the provider library and its CUDA/cuDNN dependencies load.</summary>
     private static bool ProbeCuda(out string error)
     {
+        if (HidesEveryDevice(Environment.GetEnvironmentVariable("CUDA_VISIBLE_DEVICES")))
+        {
+            error = "CUDA_VISIBLE_DEVICES leaves no card to this engine";
+            return false;
+        }
+
         try
         {
             using var options = new SessionOptions();

@@ -1,0 +1,53 @@
+name: Release
+
+# Push a tag v* to publish the image and the voice engine artifact. The Strata and Maya artifacts need a CUDA toolchain
+# and a GPU host: build them there and attach them by hand (docs/guide/quickstart.md, "Engine artifacts").
+on:
+  push:
+    tags: ["v*"]
+
+env:
+  IMAGE: ghcr.io/skyline624/serveur-ia
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/Dockerfile
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:${{ github.ref_name }}
+            ${{ env.IMAGE }}:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  voice-artifact:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.x
+      - run: deploy/engines/build-artifact-voice.sh out/artifacts
+      - name: Create the release and attach the artifact
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          notes="Image: \`${IMAGE}:${GITHUB_REF_NAME}\`. The voice engine artifact is attached. Strata and Maya artifacts are built on a GPU host and attached by hand (see docs/guide/quickstart.md)."
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes "$notes"
+          gh release upload "$GITHUB_REF_NAME" out/artifacts/* --clobber

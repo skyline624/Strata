@@ -7,6 +7,16 @@ namespace ServeurIa.Engines.Voice.Tests;
 
 public class TextAndMappingTests
 {
+    [Theory]
+    [InlineData("", true)]
+    [InlineData("  ", true)]
+    [InlineData("-1", true)]
+    [InlineData("0", false)]
+    [InlineData("0,1", false)]
+    [InlineData(null, false)]
+    public void NoCardIsVisibleWhenTheBrainLeavesTheListEmpty(string? cudaVisibleDevices, bool hidden) =>
+        Assert.Equal(hidden, OnnxRuntimeSelector.HidesEveryDevice(cudaVisibleDevices));
+
     [Fact]
     public void SplitsOnSentenceEndsAndKeepsPunctuation()
     {
