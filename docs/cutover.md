@@ -8,7 +8,7 @@ It records what runs now, what each client must change, how to go back, and how 
 | | |
 |---|---|
 | Folder | `/mnt/donnees/serveur-ia-prod` |
-| Code | `repo/`: clone of `main`, local tag `prod-2026-11-16` (no GitHub release). Image `ghcr.io/skyline624/serveur-ia:prod-2026-11-16d` (Video, Image and Music modules, with songs), built from `main` e59495318 (local tag `prod-2026-11-16d`, tree clean). Previous images kept for the rollback: `prod-2026-11-16c` (Video, Image, Music playlists; built from 9bcdd3a32), `prod-2026-11-16b` (id `c840660c5ffd`, Video and Image), `prod-2026-11-16` (id `6af7d8ba6dc4`) |
+| Code | `repo/`: clone of `main`, local tag `prod-2026-11-16` (no GitHub release). Image `ghcr.io/skyline624/serveur-ia:prod-2026-11-16e` (4aa20b4e5, Anthropic system role and effort; previous `prod-2026-11-16d` kept for the rollback; Video, Image and Music modules, with songs), built from `main` e59495318 (local tag `prod-2026-11-16d`, tree clean). Previous images kept for the rollback: `prod-2026-11-16c` (Video, Image, Music playlists; built from 9bcdd3a32), `prod-2026-11-16b` (id `c840660c5ffd`, Video and Image), `prod-2026-11-16` (id `6af7d8ba6dc4`) |
 | Compose | `repo/deploy/compose.yaml` plus `compose.prod.yaml` (next to `repo/`); `repo/deploy/.env` selects both through `COMPOSE_FILE` |
 | Address | `https://192.168.1.33` (port 443, also `https://127.0.0.1`), self-signed certificate (names `192.168.1.33`, `serveur-ia`) |
 | Data | `data/` (database, media, TLS, links to the Strata and Maya packs), `models/` (links), `engines/` (voice, strata, maya, video-h3, video-ltx, image-qwen, music-yue2), `backups/<timestamp>/` (database copies taken before an update) |
@@ -230,6 +230,25 @@ docker compose up -d
 ```
 
 Without the database restore, the model keeps two extra files and the old manifest lists three: re-import it with the 3 GGUF paths only. The files under `/mnt/donnees/maya/models/Maya-S24/vision/` can stay.
+
+## Anthropic system role and effort (deployed 2026-11-16, image `prod-2026-11-16e`)
+
+Update done as in "Updating", building before stopping: `repo/` fast-forwarded to `origin/main` 4aa20b4e5 (tree clean, only the untracked `deploy/.env`), local tag `prod-2026-11-16e`,
+image built, brain stopped (52 s), `data/serveur-ia.db` copied to `backups/20261116-235952/` (sqlite backup API, integrity ok), `.env` set to `prod-2026-11-16e`, `docker compose up -d`.
+No migration. sha256 of the Maya and Strata `engine.yaml` and `config/*.json` identical before and after (the engine volume is not touched by the rebuild).
+
+Checked: container healthy, `/health` 200, no `fail`/`crit` line in the log. `/v1/models` lists both models; `vision: true` shows for `glm-5.3-flash` once Maya is loaded (150 s cold chat, 200).
+Anthropic `/v1/messages` on `qwen3.8-flash-next-iq3s`: leading `system` field plus a `role: system` message 200 (158 s, includes the Strata load); `role: system` in the middle of `messages` with
+`thinking: adaptive` and `output_config.effort: max` 200 (1.1 s warm).
+
+### Rolling back to `prod-2026-11-16d`
+
+```sh
+cd /mnt/donnees/serveur-ia-prod/repo/deploy && docker compose stop
+sed -i "s/^SERVEURIA_TAG=.*/SERVEURIA_TAG=prod-2026-11-16d/" .env && docker compose up -d
+```
+
+The database was not migrated by this update, so the copy in `backups/20261116-235952/` is only needed if data is damaged.
 
 ## Rolling back from Songs
 
