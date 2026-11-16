@@ -1,0 +1,53 @@
+{
+  "exe": "{engineDir}/build/strata",
+  "args": [
+    "--pack",
+    "{dataDir}/packs/ista-iq3_s",
+    "--native",
+    "{modelsDir}/qwen3.8-flash-next-iq3s/IQ3_S/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00001-of-00002.gguf",
+    "--ple-gguf",
+    "{modelsDir}/qwen3.8-flash-next-iq3s/IQ3_S/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00002-of-00002.gguf",
+    "--expert-profile",
+    "{engineDir}/data/expert-profile.bin",
+    "--expert-cache",
+    "auto",
+    "--prefill",
+    "auto",
+    "--spec",
+    "4",
+    "--spec-min-p",
+    "0.5",
+    "--mtp",
+    "{dataDir}/mtp/rt",
+    "--max-context",
+    "65536",
+    "--vision",
+    "--vram-reserve-mib",
+    "6144",
+    "--control-vector-scaled",
+    "{engineDir}/data/experimental-speed-projection/Qwen3.8-Flash-Next-experimental-speed-projection.gguf:1.0",
+    "--control-vector-layer-range",
+    "4",
+    "44",
+    "--cvec-mode",
+    "project",
+    "--cvec-dir",
+    "per-layer"
+  ],
+  "cwd": "{engineDir}",
+  "tokenizer": "{dataDir}/packs/ista-iq3_s/tokenizer",
+  "model_name": "qwen3.8-flash-next-iq3s",
+  "log": "{dataDir}/logs/strata.log",
+  "gpu": [
+    0,
+    1
+  ],
+  "parallel": 2,
+  "vision": {
+    "exe": "{engineDir}/build/strata-vision",
+    "mmproj": "{modelsDir}/qwen3.8-flash-next-iq3s/mmproj-Qwen3.8-Flash-Next-BF16.gguf",
+    "model": "{modelsDir}/qwen3.8-flash-next-iq3s/IQ3_S/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00001-of-00002.gguf",
+    "gpu": true,
+    "max_tokens": 1024
+  }
+}

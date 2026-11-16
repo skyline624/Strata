@@ -121,7 +121,7 @@ class _EngineServicer(engine_pb2_grpc.EngineServicer):
 
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     """Parse the launch convention: --socket (required), --engine-id, --profile. Other args are ignored."""
-    parser = argparse.ArgumentParser(add_help=False)
+    parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
     parser.add_argument("--socket", required=True)
     parser.add_argument("--engine-id", default=os.environ.get("SERVEURIA_ENGINE_ID"))
     parser.add_argument("--profile", default=None)
