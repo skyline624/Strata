@@ -18,6 +18,7 @@
     <Project Path="src/ServeurIa.Infrastructure/ServeurIa.Infrastructure.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/ServeurIa.Engines.Voice.Tests/ServeurIa.Engines.Voice.Tests.csproj" />
     <Project Path="tests/ServeurIa.FakeEngine/ServeurIa.FakeEngine.csproj" />
     <Project Path="tests/ServeurIa.Tests/ServeurIa.Tests.csproj" />
   </Folder>
