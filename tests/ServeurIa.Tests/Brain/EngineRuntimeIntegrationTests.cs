@@ -37,9 +37,14 @@ public class EngineRuntimeIntegrationTests
         var request = new WorkRequest(Guid.NewGuid(), "llm", "fake-engine", null, WorkPriority.Interactive, await factory.AccountIdAsync("admin"));
         await using var lease = await scheduler.AcquireAsync(request, timeout.Token);
 
-        var busy = (await GetAsync(admin, "/api/scheduler")).GetProperty("instances").EnumerateArray().Single();
+        // The snapshot is republished just after the lease is granted.
+        JsonElement busy = default;
+        Assert.True(await BrainFactory.WaitUntil(async () =>
+        {
+            busy = (await GetAsync(admin, "/api/scheduler")).GetProperty("instances").EnumerateArray().SingleOrDefault();
+            return busy.ValueKind == JsonValueKind.Object && busy.GetProperty("state").GetString() == "Busy";
+        }));
         Assert.Equal("fake-engine", busy.GetProperty("engineId").GetString());
-        Assert.Equal("Busy", busy.GetProperty("state").GetString());
         Assert.Equal(1, busy.GetProperty("activeLeases").GetInt32());
         Assert.NotEqual(0, busy.GetProperty("processId").GetInt32());
         Assert.Equal(lease.Instance.Id, busy.GetProperty("id").GetGuid());

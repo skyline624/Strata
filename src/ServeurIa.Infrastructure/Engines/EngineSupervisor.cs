@@ -432,8 +432,19 @@ public sealed partial class EngineSupervisor : IEngineSupervisor, IAsyncDisposab
             psi.Environment["SERVEURIA_MODELS_JSON"] = modelsJson;
         }
 
+        // setsid would start fine and only fail later; refuse a missing program up front, as Process.Start does without it.
+        if (useSetsid && !ExecutableExists(command[0], psi))
+        {
+            throw new EngineStartException($"cannot start engine '{manifest.Id}': '{command[0]}' not found");
+        }
+
         return psi;
     }
+
+    private static bool ExecutableExists(string command, ProcessStartInfo psi) =>
+        command.Contains('/', StringComparison.Ordinal)
+            ? File.Exists(Path.GetFullPath(command, string.IsNullOrEmpty(psi.WorkingDirectory) ? Environment.CurrentDirectory : psi.WorkingDirectory))
+            : (psi.Environment.TryGetValue("PATH", out var path) ? path ?? "" : "").Split(':', StringSplitOptions.RemoveEmptyEntries).Any(dir => File.Exists(Path.Combine(dir, command)));
 
     private string EffectiveSocketDir() =>
         !string.IsNullOrEmpty(_options.SocketDir)
