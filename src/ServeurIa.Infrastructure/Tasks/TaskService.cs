@@ -27,11 +27,18 @@ public static class TaskExtensions
 /// <summary>
 /// Task rows live in the database; cancellation tokens and live watchers live in memory.
 /// Updates to one task are serialized so a late progress report never overwrites a cancellation.
+/// The in-memory entry of a finished task is dropped after <see cref="EntryRetention"/>.
 /// </summary>
 public sealed class TaskService(IServiceScopeFactory scopes, TimeProvider time, ILogger<TaskService> logger)
     : ITaskService, IHostedService
 {
     private readonly ConcurrentDictionary<Guid, Entry> _entries = new();
+
+    /// <summary>How long a finished task keeps its token and watcher list; late watchers read the row from the database.</summary>
+    public TimeSpan EntryRetention { get; set; } = TimeSpan.FromMinutes(5);
+
+    /// <summary>Tasks that still hold in-memory state.</summary>
+    public int TrackedEntries => _entries.Count;
 
     public async Task<TaskInfo> CreateAsync(Guid accountId, string moduleId, string kind, TaskPriority priority, CancellationToken ct)
     {
@@ -167,6 +174,7 @@ public sealed class TaskService(IServiceScopeFactory scopes, TimeProvider time, 
             yield return current;
             if (current.IsTerminal)
             {
+                Retire(id, entry);
                 yield break;
             }
 
@@ -226,7 +234,13 @@ public sealed class TaskService(IServiceScopeFactory scopes, TimeProvider time, 
             await using var scope = scopes.CreateAsyncScope();
             var db = scope.ServiceProvider.GetRequiredService<BrainDbContext>();
             var record = await db.Tasks.IgnoreQueryFilters().FirstOrDefaultAsync(t => t.Id == id, ct);
-            if (record is null || ToInfo(record).IsTerminal || !mutate(record))
+            if (record is null || ToInfo(record).IsTerminal)
+            {
+                Retire(id, entry);
+                return null;
+            }
+
+            if (!mutate(record))
             {
                 return null;
             }
@@ -239,6 +253,11 @@ public sealed class TaskService(IServiceScopeFactory scopes, TimeProvider time, 
             await db.SaveChangesAsync(ct);
             var info = ToInfo(record);
             Publish(entry, info);
+            if (info.IsTerminal)
+            {
+                Retire(id, entry);
+            }
+
             return info;
         }
         finally
@@ -246,6 +265,12 @@ public sealed class TaskService(IServiceScopeFactory scopes, TimeProvider time, 
             entry.Gate.Release();
         }
     }
+
+    /// <summary>Forgets the entry of a finished task once <see cref="EntryRetention"/> has passed.</summary>
+    private void Retire(Guid id, Entry entry) =>
+        _ = Task.Delay(EntryRetention, time).ContinueWith(
+            _ => _entries.TryRemove(new KeyValuePair<Guid, Entry>(id, entry)),
+            TaskScheduler.Default);
 
     private static void Publish(Entry entry, TaskInfo info)
     {

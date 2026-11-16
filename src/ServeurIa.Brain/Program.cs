@@ -1,6 +1,7 @@
 using ServeurIa.Brain.Access;
 using ServeurIa.Brain.Endpoints;
 using ServeurIa.Core.Modules;
+using ServeurIa.Infrastructure;
 using ServeurIa.Infrastructure.Models;
 using ServeurIa.Infrastructure.Persistence;
 using ServeurIa.Modules.Audio;
@@ -13,6 +14,7 @@ builder.Services
     .AddPersistence()
     .AddAccess()
     .AddModelStore()
+    .AddEngineRuntime(builder.Configuration)
     .AddBrainApi();
 
 IBrainModule[] modules = [new LlmModule(), new AudioModule()];
@@ -28,6 +30,7 @@ await app.Services.InitializePersistenceAsync();
 app.UseBrainPipeline();
 app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
 app.MapBrainApi();
+app.MapEngineRuntimeEndpoints();
 foreach (var module in app.Services.GetServices<IBrainModule>())
 {
     module.MapEndpoints(app);

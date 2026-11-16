@@ -3,6 +3,7 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -20,10 +21,16 @@ public sealed class BrainFactory : WebApplicationFactory<Program>
     public const string Password = "Passw0rd-test!";
 
     private readonly string? _hfBaseUrl;
+    private readonly string? _enginesDir;
+    private readonly Action<IServiceCollection>? _configure;
 
-    public BrainFactory(string? hfBaseUrl = null, string? manifest = null)
+    /// <param name="enginesDir">Folder scanned for <c>engine.yaml</c> instead of an empty one of our own.</param>
+    /// <param name="configure">Replaces services after the brain has registered its own (e.g. the host probe).</param>
+    public BrainFactory(string? hfBaseUrl = null, string? manifest = null, string? enginesDir = null, Action<IServiceCollection>? configure = null)
     {
         _hfBaseUrl = hfBaseUrl;
+        _enginesDir = enginesDir;
+        _configure = configure;
         Dir = Directory.CreateTempSubdirectory("sia-test-").FullName;
         if (manifest is not null)
         {
@@ -38,7 +45,7 @@ public sealed class BrainFactory : WebApplicationFactory<Program>
 
     public string ModelsDir => Path.Combine(DataDir, "models");
 
-    public string EnginesDir => Path.Combine(Dir, "engines");
+    public string EnginesDir => _enginesDir ?? Path.Combine(Dir, "engines");
 
     public HttpClient NewClient() =>
         CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = true, AllowAutoRedirect = false });
@@ -133,6 +140,10 @@ public sealed class BrainFactory : WebApplicationFactory<Program>
             config.AddInMemoryCollection(values);
         });
         builder.ConfigureServices(services => services.AddSingleton<IBrainModule>(new TestRoutesModule()));
+        if (_configure is not null)
+        {
+            builder.ConfigureTestServices(_configure);
+        }
     }
 
     protected override void Dispose(bool disposing)

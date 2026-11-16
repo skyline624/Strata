@@ -20,6 +20,7 @@ public static class AccessExtensions
 
     private const string AutoScheme = "auto";
     private const string ConsolePolicy = "console";
+    private const string ConsoleOrAdminPolicy = "console-or-admin";
 
     /// <summary>Console cookie + API keys, scope policies, CSRF, and <see cref="ICurrentAccount"/>.</summary>
     public static IServiceCollection AddAccess(this IServiceCollection services)
@@ -65,6 +66,8 @@ public static class AccessExtensions
             }
 
             o.AddPolicy(ConsolePolicy, p => p.RequireAssertion(c => c.User.Identity?.AuthenticationType == ConsoleScheme));
+            o.AddPolicy(ConsoleOrAdminPolicy, p => p.RequireAuthenticatedUser().RequireAssertion(c =>
+                c.User.Identity?.AuthenticationType == ConsoleScheme || ScopeHandler.IsAdminKey(c.User)));
         });
 
         services.AddAntiforgery(o =>
@@ -86,6 +89,10 @@ public static class AccessExtensions
     /// <summary>Console cookie only (an API key cannot manage keys).</summary>
     public static TBuilder RequireConsole<TBuilder>(this TBuilder builder)
         where TBuilder : IEndpointConventionBuilder => builder.RequireAuthorization(ConsolePolicy);
+
+    /// <summary>Read-only admin data: any signed-in console user, or an <c>admin</c> key of an admin account.</summary>
+    public static TBuilder RequireConsoleOrAdmin<TBuilder>(this TBuilder builder)
+        where TBuilder : IEndpointConventionBuilder => builder.RequireAuthorization(ConsoleOrAdminPolicy);
 
     public static ClaimsPrincipal CreatePrincipal(Account account, string scheme, IEnumerable<string>? scopes = null)
     {

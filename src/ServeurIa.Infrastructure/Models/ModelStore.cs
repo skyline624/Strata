@@ -26,7 +26,7 @@ public static class ModelStoreExtensions
     public static IServiceCollection AddModelStore(this IServiceCollection services)
     {
         services.AddTasks();
-        services.TryAddSingleton<IEngineCatalog, DirectoryEngineCatalog>();
+        services.AddEngineCatalog();
         services.AddHttpClient(HttpClientName, c => c.Timeout = Timeout.InfiniteTimeSpan);
         services.TryAddSingleton<IModelStore, ModelStore>();
         return services;

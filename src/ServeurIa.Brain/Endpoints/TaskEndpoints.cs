@@ -33,7 +33,7 @@ public static class TaskEndpoints
         group.MapGet("/{id:guid}/events", async Task<IResult> (Guid id, ITaskService tasks, ICurrentAccount current, CancellationToken ct) =>
             await Own(tasks, current, id, ct) is null
                 ? TypedResults.NotFound()
-                : TypedResults.ServerSentEvents(tasks.WatchAsync(id, ct), "task"));
+                : TypedResults.ServerSentEvents(tasks.WatchAsync(id, ct)));
 
         return api;
     }

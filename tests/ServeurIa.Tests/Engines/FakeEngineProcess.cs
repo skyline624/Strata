@@ -1,10 +1,10 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
-using System.Net.Sockets;
 using Grpc.Net.Client;
 using ServeurIa.Contracts.Audio.V1;
 using ServeurIa.Contracts.Engine.V1;
 using ServeurIa.Contracts.Llm.V1;
+using ServeurIa.Infrastructure.Engines;
 using AudioGrpc = ServeurIa.Contracts.Audio.V1.Audio;
 using EngineGrpc = ServeurIa.Contracts.Engine.V1.Engine;
 using LlmGrpc = ServeurIa.Contracts.Llm.V1.Llm;
@@ -32,24 +32,7 @@ public sealed class FakeEngineProcess : IAsyncDisposable
         _process.BeginOutputReadLine();
         _process.BeginErrorReadLine();
 
-        var handler = new SocketsHttpHandler
-        {
-            ConnectCallback = async (_, ct) =>
-            {
-                var s = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
-                try
-                {
-                    await s.ConnectAsync(new UnixDomainSocketEndPoint(socket), ct);
-                    return new NetworkStream(s, ownsSocket: true);
-                }
-                catch
-                {
-                    s.Dispose();
-                    throw;
-                }
-            },
-        };
-        _channel = GrpcChannel.ForAddress("http://localhost", new GrpcChannelOptions { HttpHandler = handler });
+        _channel = UdsChannelFactory.Create(socket);
         Engine = new EngineGrpc.EngineClient(_channel);
         Llm = new LlmGrpc.LlmClient(_channel);
         Audio = new AudioGrpc.AudioClient(_channel);
@@ -80,14 +63,17 @@ public sealed class FakeEngineProcess : IAsyncDisposable
         }
     }
 
-    private static string Dll
+    /// <summary>Where the built FakeEngine lives (its dll and the copied engine.yaml).</summary>
+    public static string BinDir
     {
         get
         {
             var tfm = new DirectoryInfo(AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar));
-            return Path.Combine(SourceDir, "bin", tfm.Parent!.Name, tfm.Name, "ServeurIa.FakeEngine.dll");
+            return Path.Combine(SourceDir, "bin", tfm.Parent!.Name, tfm.Name);
         }
     }
+
+    private static string Dll => Path.Combine(BinDir, "ServeurIa.FakeEngine.dll");
 
     public static FakeEngineProcess Start(
         IDictionary<string, string>? env = null,

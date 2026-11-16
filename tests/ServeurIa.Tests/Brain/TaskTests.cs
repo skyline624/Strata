@@ -4,6 +4,7 @@ using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using ServeurIa.Core.Domain;
 using ServeurIa.Core.Tasks;
+using ServeurIa.Infrastructure.Tasks;
 
 namespace ServeurIa.Tests.Brain;
 
@@ -89,6 +90,30 @@ public class TaskTests
         Assert.Equal(TaskState.Failed, badInfo.State);
         Assert.Equal("boom", badInfo.Error);
         Assert.Equal(TaskState.Cancelled, (await tasks.GetAsync(cancelled.Id, default))!.State);
+    }
+
+    [Fact]
+    public async Task FinishedTasksAreDroppedFromMemory()
+    {
+        using var factory = new BrainFactory();
+        using var admin = await factory.AdminAsync("boss");
+        var tasks = factory.Services.GetRequiredService<TaskService>();
+        tasks.EntryRetention = TimeSpan.FromMilliseconds(100);
+        var account = await factory.AccountIdAsync("boss");
+        var done = await tasks.CreateAsync(account, "core", "done", TaskPriority.Batch, default);
+        var cancelled = await tasks.CreateAsync(account, "core", "cancelled", TaskPriority.Batch, default);
+        var running = await tasks.CreateAsync(account, "core", "running", TaskPriority.Batch, default);
+
+        await tasks.StartAsync(done.Id, default);
+        await tasks.CompleteAsync(done.Id, null, default);
+        await tasks.CancelAsync(cancelled.Id, default);
+        await tasks.StartAsync(running.Id, default);
+
+        // Only the unfinished task keeps its in-memory state; the rows stay readable.
+        Assert.True(await BrainFactory.WaitUntil(() => Task.FromResult(tasks.TrackedEntries == 1)));
+        Assert.Equal(TaskState.Succeeded, (await tasks.GetAsync(done.Id, default))!.State);
+        Assert.False(await tasks.CancelAsync(done.Id, default));
+        Assert.True(await BrainFactory.WaitUntil(() => Task.FromResult(tasks.TrackedEntries == 1)));
     }
 
     [Fact]

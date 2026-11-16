@@ -23,9 +23,9 @@ public class ModelTests
         using var factory = new BrainFactory(server.BaseUrl, Manifest(Hash(Content)));
         using var admin = await factory.AdminAsync();
 
-        var listed = (await admin.GetFromJsonAsync<JsonElement>("/api/models"))[0];
+        var listed = (await admin.GetFromJsonAsync<JsonElement>("/api/models")).GetProperty("items")[0];
         Assert.False(listed.GetProperty("licenseAccepted").GetBoolean());
-        Assert.Equal("Pending", listed.GetProperty("state").GetString());
+        Assert.Equal("None", listed.GetProperty("state").GetString());
 
         var refused = await admin.PostAsync("/api/models/test-engine/tiny/download", null);
         Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
@@ -39,11 +39,18 @@ public class ModelTests
         var path = Path.Combine(factory.ModelsDir, "test-engine", "tiny", "weights", "model.bin");
         Assert.Equal(Content, await File.ReadAllBytesAsync(path));
         Assert.False(File.Exists(path + ".part"));
-        var model = (await admin.GetFromJsonAsync<JsonElement>("/api/models"))[0];
+        var model = (await admin.GetFromJsonAsync<JsonElement>("/api/models")).GetProperty("items")[0];
         Assert.Equal("Ready", model.GetProperty("state").GetString());
         Assert.True(model.GetProperty("licenseAccepted").GetBoolean());
         Assert.Equal("Downloaded", model.GetProperty("files")[0].GetProperty("source").GetString());
         Assert.Equal("/acme/tiny/resolve/abc123/weights/model.bin", server.Requests.Single().Path);
+
+        var disk = (await admin.GetFromJsonAsync<JsonElement>("/api/models")).GetProperty("disk");
+        Assert.Equal(Content.Length, disk.GetProperty("usedBytes").GetInt64());
+        Assert.Equal(factory.ModelsDir, disk.GetProperty("modelsDir").GetString());
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        Assert.Contains("\"state\":\"Ready\"", await admin.GetStringAsync("/api/models/test-engine/tiny/events", timeout.Token)); // settled: one message, then the stream ends
+        Assert.Equal(HttpStatusCode.NotFound, (await admin.GetAsync("/api/models/test-engine/nope/events")).StatusCode);
 
         var json = await factory.Services.GetRequiredService<IModelStore>().WriteModelsJsonAsync("test-engine", "tiny", default);
         Assert.Equal(path, JsonDocument.Parse(await File.ReadAllTextAsync(json!)).RootElement.GetProperty(FilePath).GetString());
@@ -61,7 +68,7 @@ public class ModelTests
         var task = await WaitForTaskAsync(admin, (await BrainFactory.Json(started)).GetProperty("taskId").GetGuid(), "Failed");
 
         Assert.Contains("sha256 mismatch", task.GetProperty("error").GetString());
-        var model = (await admin.GetFromJsonAsync<JsonElement>("/api/models"))[0];
+        var model = (await admin.GetFromJsonAsync<JsonElement>("/api/models")).GetProperty("items")[0];
         Assert.Equal("Failed", model.GetProperty("state").GetString());
         Assert.Contains("sha256 mismatch", model.GetProperty("files")[0].GetProperty("error").GetString());
         Assert.Empty(Directory.EnumerateFiles(factory.ModelsDir, "*", SearchOption.AllDirectories));
@@ -98,7 +105,7 @@ public class ModelTests
         Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
         await WaitForTaskAsync(admin, (await BrainFactory.Json(response)).GetProperty("taskId").GetGuid(), "Succeeded");
 
-        var model = (await admin.GetFromJsonAsync<JsonElement>("/api/models"))[0];
+        var model = (await admin.GetFromJsonAsync<JsonElement>("/api/models")).GetProperty("items")[0];
         Assert.Equal("Ready", model.GetProperty("state").GetString());
         var file = model.GetProperty("files")[0];
         Assert.Equal("Imported", file.GetProperty("source").GetString());
@@ -119,7 +126,7 @@ public class ModelTests
         var response = await admin.PostAsJsonAsync("/api/models/import", new { engineId = "test-engine", modelId = "tiny", fileMap = new Dictionary<string, string> { [FilePath] = local } });
         await WaitForTaskAsync(admin, (await BrainFactory.Json(response)).GetProperty("taskId").GetGuid(), "Failed");
 
-        Assert.Equal("Failed", (await admin.GetFromJsonAsync<JsonElement>("/api/models"))[0].GetProperty("state").GetString());
+        Assert.Equal("Failed", (await admin.GetFromJsonAsync<JsonElement>("/api/models")).GetProperty("items")[0].GetProperty("state").GetString());
         Assert.True(File.Exists(local));
     }
 

@@ -14,6 +14,9 @@ public sealed class ScopeHandler : AuthorizationHandler<ScopeRequirement>
 {
     public const string ScopeClaim = "scope";
 
+    public static bool IsAdminKey(ClaimsPrincipal user) =>
+        user.FindFirstValue(ClaimTypes.Role) == nameof(AccountRole.Admin) && user.HasClaim(ScopeClaim, Scopes.Admin);
+
     protected override Task HandleRequirementAsync(AuthorizationHandlerContext context, ScopeRequirement requirement)
     {
         var user = context.User;
