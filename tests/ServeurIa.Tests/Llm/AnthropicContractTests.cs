@@ -206,7 +206,7 @@ public class AnthropicContractTests
         var messages = new[] { new { role = "user", content = "hi" } };
         Assert.Equal((HttpStatusCode.NotFound, "not_found_error"), Trim(await ErrorOf(http, new { model = "no-such", max_tokens = 8, messages })));
         Assert.Equal((HttpStatusCode.BadRequest, "invalid_request_error"), Trim(await ErrorOf(http, new { model = "fake-llm", messages })));
-        Assert.Equal((HttpStatusCode.BadRequest, "invalid_request_error"), Trim(await ErrorOf(http, new { model = "fake-llm", max_tokens = 8, messages = new[] { new { role = "system", content = "x" } } })));
+        Assert.Equal((HttpStatusCode.BadRequest, "invalid_request_error"), Trim(await ErrorOf(http, new { model = "fake-llm", max_tokens = 8, messages = new[] { new { role = "tool", content = "x" } } })));
 
         using var wrongScope = brain.Http(apiKeyHeader: audioKey);
         Assert.Equal((HttpStatusCode.Forbidden, "permission_error"), Trim(await ErrorOf(wrongScope, new { model = "fake-llm", max_tokens = 8, messages })));

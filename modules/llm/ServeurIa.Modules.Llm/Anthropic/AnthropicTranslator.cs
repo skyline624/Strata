@@ -41,7 +41,7 @@ public sealed class AnthropicTranslator(ImageLoader images)
             ToolChoice = ToToolChoice(r.ToolChoice),
             Sampling = OpenAiTranslator.ToSampling(r.Temperature, r.TopP, r.TopK, null, null, null),
             MaxTokens = r.MaxTokens is > 0 ? (uint)r.MaxTokens : 0,
-            ReasoningEffort = ToReasoningEffort(r.Thinking),
+            ReasoningEffort = ToReasoningEffort(r.OutputConfig, r.Thinking),
         };
         request.Stop.AddRange(r.StopSequences ?? []);
         foreach (var tool in r.Tools?.Where(t => t.InputSchema is not null) ?? [])
@@ -49,15 +49,45 @@ public sealed class AnthropicTranslator(ImageLoader images)
             request.Tools.Add(new Tool { Name = tool.Name ?? "", Description = tool.Description ?? "", ParametersJson = tool.InputSchema!.Value.GetRawText() });
         }
 
-        if (ToSystemText(r.System) is { Length: > 0 } system)
+        // System messages before the first turn join the system prompt; later ones become user reminders so the prompt prefix (and the engines' KV cache) stays stable.
+        var system = new List<string>();
+        if (ToSystemText(r.System) is { Length: > 0 } top)
         {
-            request.Messages.Add(new ChatMessage { Role = Role.System, Content = { new ContentPart { Text = system } } });
+            system.Add(top);
         }
 
+        var started = false;
+        var turns = new List<ChatMessage>();
         foreach (var message in r.Messages)
         {
-            request.Messages.AddRange(await ToMessagesAsync(message, ct));
+            if (message.Role == "system")
+            {
+                var text = ToSystemText(message.Content);
+                if (!started)
+                {
+                    if (text.Length > 0)
+                    {
+                        system.Add(text);
+                    }
+                }
+                else if (text.Length > 0)
+                {
+                    turns.Add(new ChatMessage { Role = Role.User, Content = { new ContentPart { Text = $"<system-reminder>\n{text}\n</system-reminder>" } } });
+                }
+
+                continue;
+            }
+
+            started = true;
+            turns.AddRange(await ToMessagesAsync(message, ct));
         }
+
+        if (system.Count > 0)
+        {
+            request.Messages.Add(new ChatMessage { Role = Role.System, Content = { new ContentPart { Text = string.Join("\n\n", system) } } });
+        }
+
+        request.Messages.AddRange(turns);
 
         return request;
     }
@@ -199,13 +229,16 @@ public sealed class AnthropicTranslator(ImageLoader images)
         };
     }
 
-    /// <summary>The thinking budget picks a coarse effort: the engines only know low, medium and high.</summary>
-    private static string ToReasoningEffort(ThinkingDto? thinking) => thinking switch
+    /// <summary>An explicit effort wins, else the thinking budget picks a coarse effort: the engines only know low, medium and high. "disabled" stays "" (the OpenAI path maps "none" to "" too).</summary>
+    private static string ToReasoningEffort(OutputConfigDto? output, ThinkingDto? thinking) => (output?.Effort, thinking) switch
     {
-        { Type: "enabled", BudgetTokens: <= 2048 } => "low",
-        { Type: "enabled", BudgetTokens: <= 8192 } => "medium",
-        { Type: "enabled" } => "high",
-        { Type: "adaptive" } => "medium",
+        ("low", _) => "low",
+        ("medium", _) => "medium",
+        ("high" or "xhigh" or "max", _) => "high",
+        (_, { Type: "enabled", BudgetTokens: <= 2048 }) => "low",
+        (_, { Type: "enabled", BudgetTokens: <= 8192 }) => "medium",
+        (_, { Type: "enabled" }) => "high",
+        (_, { Type: "adaptive" }) => "medium",
         _ => "",
     };
 }

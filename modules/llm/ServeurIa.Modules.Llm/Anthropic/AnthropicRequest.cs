@@ -31,6 +31,14 @@ public sealed class MessagesRequest
     public bool? Stream { get; set; }
 
     public ThinkingDto? Thinking { get; set; }
+
+    public OutputConfigDto? OutputConfig { get; set; }
+}
+
+public sealed class OutputConfigDto
+{
+    /// <summary><c>low</c>, <c>medium</c>, <c>high</c>, <c>xhigh</c> or <c>max</c>.</summary>
+    public string? Effort { get; set; }
 }
 
 public sealed class AnthropicMessageDto

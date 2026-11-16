@@ -188,6 +188,70 @@ public class TranslatorTests
     }
 
     [Fact]
+    public async Task AnthropicLeadingSystemMessagesJoinTheSystemPrompt()
+    {
+        var request = await Anthropic("""
+            {"model":"m","max_tokens":5,"system":"top",
+             "messages":[{"role":"system","content":"first"},{"role":"system","content":[{"type":"text","text":"second"}]},{"role":"user","content":"hi"}]}
+            """);
+
+        Assert.Equal([Role.System, Role.User], request.Messages.Select(m => m.Role));
+        Assert.Equal("top\n\nfirst\n\nsecond", request.Messages[0].Content[0].Text);
+    }
+
+    [Fact]
+    public async Task AnthropicLaterSystemMessageBecomesUserReminder()
+    {
+        var request = await Anthropic("""
+            {"model":"m","max_tokens":5,
+             "messages":[{"role":"user","content":"hi"},{"role":"assistant","content":"yo"},{"role":"system","content":"note"},{"role":"user","content":"more"}]}
+            """);
+
+        Assert.Equal([Role.User, Role.Assistant, Role.User, Role.User], request.Messages.Select(m => m.Role));
+        Assert.Equal("<system-reminder>\nnote\n</system-reminder>", request.Messages[2].Content[0].Text);
+    }
+
+    [Fact]
+    public async Task AnthropicUnknownRoleIsStill400()
+    {
+        var e = await Assert.ThrowsAsync<LlmApiException>(() => Anthropic("""{"model":"m","max_tokens":5,"messages":[{"role":"tool","content":"x"}]}"""));
+
+        Assert.Equal(400, e.Status);
+        Assert.Contains("role", e.Message);
+    }
+
+    [Theory]
+    [InlineData("""{"output_config":{"effort":"low"}}""", "low")]
+    [InlineData("""{"output_config":{"effort":"medium"}}""", "medium")]
+    [InlineData("""{"output_config":{"effort":"high"}}""", "high")]
+    [InlineData("""{"output_config":{"effort":"xhigh"}}""", "high")]
+    [InlineData("""{"output_config":{"effort":"max"}}""", "high")]
+    [InlineData("""{"output_config":{"effort":"low"},"thinking":{"type":"enabled","budget_tokens":20000}}""", "low")]
+    [InlineData("""{"output_config":{},"thinking":{"type":"enabled","budget_tokens":1024}}""", "low")]
+    [InlineData("""{"thinking":{"type":"enabled","budget_tokens":4000}}""", "medium")]
+    [InlineData("""{"thinking":{"type":"adaptive"}}""", "medium")]
+    [InlineData("""{"thinking":{"type":"disabled"}}""", "")]
+    [InlineData("""{"stream":false}""", "")]
+    public async Task AnthropicEffortMapping(string extra, string expected)
+    {
+        var request = await Anthropic("""{"model":"m","max_tokens":5,"messages":[{"role":"user","content":"x"}],""" + extra.TrimStart('{'));
+
+        Assert.Equal(expected, request.ReasoningEffort);
+    }
+
+    [Fact]
+    public async Task AnthropicUnknownFieldsAreIgnored()
+    {
+        var request = await Anthropic("""
+            {"model":"m","max_tokens":5,"metadata":{"user_id":"u"},"context_management":{"edits":[]},"container":"c",
+             "output_config":{"effort":"low","format":{"type":"json_schema"},"other":1},
+             "messages":[{"role":"user","content":"x"}]}
+            """);
+
+        Assert.Equal("low", request.ReasoningEffort);
+    }
+
+    [Fact]
     public async Task TokenCountingDoesNotNeedMaxTokens()
     {
         var request = await Anthropic("""{"model":"m","messages":[{"role":"user","content":"x"}]}""", requireMaxTokens: false);

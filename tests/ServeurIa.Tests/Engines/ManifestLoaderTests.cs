@@ -81,7 +81,8 @@ public class ManifestLoaderTests
         Assert.Equal("llm", m.Module);
         Assert.Equal(RuntimeKind.PythonVenv, m.Runtime.Kind);
         Assert.Equal(["game", "normal"], m.Profiles.Keys.Order());
-        Assert.Equal(3, Assert.Single(m.Models).Files.Count);
+        // Strata: 2 GGUF shards + mmproj; Maya: 3 GGUF + the vision mmproj and vocab.
+        Assert.Equal(engine == "maya" ? 5 : 3, Assert.Single(m.Models).Files.Count);
 
         // Every config template the command or a profile points at is in the tree.
         var templates = m.Runtime.Command.Concat(m.Profiles.Values.SelectMany(p => p.Args)).Where(a => a.StartsWith("{engineDir}/config/", StringComparison.Ordinal));
