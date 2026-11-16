@@ -21,3 +21,4 @@ data/
 engines-cache/
 *.db
 /.claude/
+/out/
