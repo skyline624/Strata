@@ -66,19 +66,25 @@ export function createDb(): MockDb {
         id: 'strata',
         module: 'llm',
         version: '0.1.0',
-        requirements: { gpus: { min: 1, max: 2 }, vramMibPerGpu: 20000, hostRamMib: 8192, minComputeCapability: '8.0', startupTimeoutSeconds: 180 },
+        requirements: { gpus: { min: 1, max: 2 }, vramMibPerGpu: 20000, hostRamMib: 8192, minComputeCapability: '8.0', startupTimeoutSeconds: 180, maxConcurrency: 1 },
+        profiles: ['normal', 'jeu'],
+        models: ['ista-iq3s'],
       },
       {
         id: 'maya',
         module: 'llm',
         version: '0.1.0',
-        requirements: { gpus: { min: 1, max: 1 }, vramMibPerGpu: 16000, hostRamMib: 6144, minComputeCapability: '8.0', startupTimeoutSeconds: 120 },
+        requirements: { gpus: { min: 1, max: 1 }, vramMibPerGpu: 16000, hostRamMib: 6144, minComputeCapability: '8.0', startupTimeoutSeconds: 120, maxConcurrency: 1 },
+        profiles: ['normal', 'jeu'],
+        models: ['glm-huihui'],
       },
       {
         id: 'voice',
         module: 'audio',
         version: '0.1.0',
-        requirements: { gpus: { min: 1, max: 1 }, vramMibPerGpu: 6000, hostRamMib: 4096, minComputeCapability: null, startupTimeoutSeconds: 60 },
+        requirements: { gpus: { min: 1, max: 1 }, vramMibPerGpu: 6000, hostRamMib: 4096, minComputeCapability: null, startupTimeoutSeconds: 60, maxConcurrency: 1 },
+        profiles: ['normal', 'jeu'],
+        models: ['kokoro-82m'],
       },
     ],
     modules: [
@@ -86,13 +92,13 @@ export function createDb(): MockDb {
       { id: 'audio', enabled: false },
     ],
     models: [
-      { engineId: 'strata', modelId: 'ista-iq3s', module: 'llm', licenseId: 'apache-2.0', licenseUrl: 'https://www.apache.org/licenses/LICENSE-2.0', licenseAccepted: false, state: 'None', bytes: 13.4 * GIB, downloadedBytes: 0 },
-      { engineId: 'maya', modelId: 'glm-huihui', module: 'llm', licenseId: 'mit', licenseUrl: 'https://opensource.org/license/mit', licenseAccepted: true, state: 'Ready', bytes: 9.1 * GIB, downloadedBytes: 9.1 * GIB },
-      { engineId: 'voice', modelId: 'kokoro-82m', module: 'audio', licenseId: 'apache-2.0', licenseUrl: 'https://www.apache.org/licenses/LICENSE-2.0', licenseAccepted: false, state: 'None', bytes: 0.33 * GIB, downloadedBytes: 0 },
+      { engineId: 'strata', modelId: 'ista-iq3s', module: 'llm', licenseId: 'apache-2.0', licenseUrl: 'https://www.apache.org/licenses/LICENSE-2.0', licenseAccepted: false, state: 'None', bytes: 13.4 * GIB, downloadedBytes: 0, repo: 'acme/ista-iq3s', revision: 'main' },
+      { engineId: 'maya', modelId: 'glm-huihui', module: 'llm', licenseId: 'mit', licenseUrl: 'https://opensource.org/license/mit', licenseAccepted: true, state: 'Ready', bytes: 9.1 * GIB, downloadedBytes: 9.1 * GIB, repo: 'acme/glm-huihui', revision: 'main' },
+      { engineId: 'voice', modelId: 'kokoro-82m', module: 'audio', licenseId: 'apache-2.0', licenseUrl: 'https://www.apache.org/licenses/LICENSE-2.0', licenseAccepted: false, state: 'None', bytes: 0.33 * GIB, downloadedBytes: 0, repo: 'hexgrad/Kokoro-82M', revision: 'main' },
     ],
     profiles: [
-      { name: 'normal', allowedEngines: 'any', engineArgsProfile: 'normal', active: true },
-      { name: 'jeu', allowedEngines: { '0': ['voice'] }, engineArgsProfile: 'jeu', active: false },
+      { name: 'normal', allowedEngines: { any: ['*'] }, engineArgsProfile: 'normal', active: true },
+      { name: 'jeu', allowedEngines: { any: ['*'], '0': ['voice'] }, engineArgsProfile: 'jeu', active: false },
     ],
     keys: [
       { id: 'k1', name: 'SillyTavern', prefix: 'sia_Zk3q', scopes: ['llm'], createdAt: ago(60 * 24 * 3), lastUsedAt: ago(12) },
@@ -102,6 +108,8 @@ export function createDb(): MockDb {
       { id: 't2', module: 'audio', kind: 'speech', priority: 'Interactive', state: 'Succeeded', progressDone: 1, progressTotal: 1, resultJson: '{"seconds":4.2}', createdAt: ago(90), startedAt: ago(90), endedAt: ago(89) },
     ],
     scheduler: {
+      at: ago(0),
+      activeProfile: 'normal',
       queue: [{ id: 'q1', module: 'llm', engineId: 'strata', priority: 'Batch', waitingSince: ago(2), reason: 'VRAM' }],
       instances: [
         {
@@ -110,12 +118,13 @@ export function createDb(): MockDb {
           state: 'Ready',
           gpuIndexes: [0],
           activeLeases: 0,
+          maxConcurrency: 1,
           logTail: ['model loaded in 41.2 s', 'ctx=32768 kv=q8_0', 'listening on unix socket'],
         },
       ],
       gpus: [
-        { index: 0, owners: ['i1'] },
-        { index: 1, owners: [] },
+        { index: 0, name: 'NVIDIA GeForce RTX 3090', vramTotalMib: 24576, vramFreeMib: 3376, temperatureC: 67, owners: ['i1'] },
+        { index: 1, name: 'NVIDIA GeForce RTX 3090', vramTotalMib: 24576, vramFreeMib: 23476, temperatureC: 41, owners: [] },
       ],
     },
     failingSelftests: new Set(),

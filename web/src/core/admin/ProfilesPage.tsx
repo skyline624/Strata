@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { errorMessage } from '../../api/client'
+import type { Profile } from '../../api/types'
 import { useActivateProfile, useCreateProfile, useDeleteProfile, useProfiles } from '../../api/queries'
 import { Badge } from '../../ui/Badge'
 import { Button } from '../../ui/Button'
@@ -12,6 +13,16 @@ import { SkeletonRows } from '../../ui/Skeleton'
 import { Table } from '../../ui/Table'
 import { useToast } from '../../ui/Toast'
 import s from './Admin.module.css'
+
+/** `any: *` alone is no restriction; otherwise one entry per card. */
+function describeAllowed(allowed: Profile['allowedEngines'], unrestricted: string): string {
+  const entries = Object.entries(allowed)
+  const [first] = entries
+  if (entries.length === 1 && first?.[0] === 'any' && first[1].includes('*')) return unrestricted
+  return entries
+    .map(([gpu, engines]) => `${gpu === 'any' ? '*' : `#${gpu}`}: ${engines.join(', ') || '—'}`)
+    .join(' · ')
+}
 
 function CreateProfileDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { t } = useTranslation()
@@ -128,11 +139,7 @@ export function ProfilesPage() {
                     {p.name} {p.active && <Badge tone="ok">{t('profiles.active')}</Badge>}
                   </th>
                   <td>
-                    {p.allowedEngines === 'any'
-                      ? t('profiles.anyEngine')
-                      : Object.entries(p.allowedEngines)
-                          .map(([gpu, engines]) => `#${gpu}: ${engines.join(', ')}`)
-                          .join(' · ')}
+                    {describeAllowed(p.allowedEngines, t('profiles.anyEngine'))}
                   </td>
                   <td className="mono">{p.engineArgsProfile}</td>
                   <td>

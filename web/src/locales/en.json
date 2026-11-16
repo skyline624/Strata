@@ -364,7 +364,6 @@
     "progressLabel": "Download of {{id}}",
     "state": {
       "None": "Not downloaded",
-      "Pending": "Waiting",
       "Downloading": "Downloading",
       "Verifying": "Verifying",
       "Ready": "Ready",

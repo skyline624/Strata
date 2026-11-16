@@ -1,8 +1,7 @@
 /**
- * Hand-written from docs/plan-implementation.md and the phase 3 spec.
- * `npm run gen:api` will later generate src/api/schema.d.ts from
- * /openapi/v1.json; this file is then reduced to aliases over it.
- * Shapes marked (assumed) are not pinned by the spec yet.
+ * Hand-written view of the brain's responses (src/ServeurIa.Brain/Endpoints/Views.cs and friends).
+ * `npm run gen:api` writes src/api/schema.d.ts from /openapi/v1.json; schema.check.ts fails the build
+ * when a response there is no longer assignable to the type here.
  */
 
 export interface ProblemDetails {
@@ -28,6 +27,9 @@ export interface Account {
   createdAt: string
   disabledAt?: string | null
 }
+
+/** Who is signed in (`GET /api/auth/me`). */
+export type Me = Pick<Account, 'id' | 'userName' | 'role'>
 
 export interface Credentials {
   userName: string
@@ -67,6 +69,7 @@ export interface EngineRequirements {
   hostRamMib: number
   minComputeCapability?: string | null
   startupTimeoutSeconds: number
+  maxConcurrency: number
 }
 
 export interface EngineManifestInfo {
@@ -74,6 +77,9 @@ export interface EngineManifestInfo {
   module: string
   version: string
   requirements: EngineRequirements
+  /** Names of the engine's own argument profiles. */
+  profiles: string[]
+  models: string[]
 }
 
 export type InstanceState = 'Starting' | 'Ready' | 'Busy' | 'Stopping' | 'Failed' | 'Exited'
@@ -83,11 +89,16 @@ export type InstanceState = 'Starting' | 'Ready' | 'Busy' | 'Stopping' | 'Failed
 export interface EngineInstanceInfo {
   id: string
   engineId: string
+  modelId?: string | null
+  /** `Busy` is a ready engine with a lease, `Exited` a stopped one. */
   state: InstanceState
   gpuIndexes: number[]
   activeLeases: number
+  maxConcurrency: number
+  processId?: number | null
   exitCode?: number | null
-  /** Last lines of the engine log (ring buffer, 200 max). */
+  failureReason?: string | null
+  /** Last lines of the engine log. */
   logTail: string[]
 }
 
@@ -95,17 +106,30 @@ export interface QueueItem {
   id: string
   module: string
   engineId?: string | null
+  modelId?: string | null
   priority: 'Interactive' | 'Batch'
   waitingSince: string
-  /** Why it still waits (assumed). */
+  /** Why it still waits. */
   reason?: string | null
 }
 
+export interface GpuUsage {
+  index: number
+  name: string
+  vramTotalMib: number
+  vramFreeMib: number
+  temperatureC: number
+  /** Ids of the engine instances on this card. */
+  owners: string[]
+}
+
+/** One complete snapshot, also each message of `GET /api/scheduler/events`. */
 export interface SchedulerSnapshot {
+  at: string
+  activeProfile: string
   queue: QueueItem[]
   instances: EngineInstanceInfo[]
-  /** gpu index -> owner instance ids */
-  gpus: { index: number; owners: string[] }[]
+  gpus: GpuUsage[]
 }
 
 // ---- Modules / profiles ----
@@ -117,8 +141,8 @@ export interface ModuleInfo {
 
 export interface Profile {
   name: string
-  /** "any" or gpu index -> engine ids. */
-  allowedEngines: 'any' | Record<string, string[]>
+  /** Card index (or `any`) -> engine ids that may use it (`*` is every engine). */
+  allowedEngines: Record<string, string[]>
   engineArgsProfile: string
   active: boolean
 }
@@ -130,7 +154,7 @@ export interface CreateProfileRequest {
 
 // ---- Models ----
 
-export type ModelState = 'None' | 'Pending' | 'Downloading' | 'Verifying' | 'Ready' | 'Failed'
+export type ModelState = 'None' | 'Downloading' | 'Verifying' | 'Ready' | 'Failed'
 
 export interface ModelInfo {
   engineId: string
@@ -144,6 +168,8 @@ export interface ModelInfo {
   bytes: number
   downloadedBytes: number
   error?: string | null
+  repo: string
+  revision: string
 }
 
 export interface DiskInfo {
@@ -201,9 +227,9 @@ export interface TaskInfo {
   endedAt?: string | null
 }
 
-// ---- Selftest (assumed: POST /api/modules/{id}/selftest) ----
+// ---- Selftest (POST /api/modules/{id}/selftest) ----
 
 export interface SelftestResult {
   ok: boolean
-  detail?: string | null
+  detail: string
 }

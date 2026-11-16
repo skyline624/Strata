@@ -364,7 +364,6 @@
     "progressLabel": "Téléchargement de {{id}}",
     "state": {
       "None": "Non téléchargé",
-      "Pending": "En attente",
       "Downloading": "Téléchargement",
       "Verifying": "Vérification",
       "Ready": "Prêt",

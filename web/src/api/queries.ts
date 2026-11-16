@@ -19,6 +19,7 @@ import type {
   Credentials,
   EngineManifestInfo,
   HostInfo,
+  Me,
   ModelInfo,
   ModelsResponse,
   ModuleInfo,
@@ -76,7 +77,7 @@ export const useMe = () =>
     queryKey: keys.me,
     queryFn: async () => {
       try {
-        return await api<Account>('/api/auth/me')
+        return await api<Me>('/api/auth/me')
       } catch (e) {
         if (e instanceof ApiError && e.status === 401) return null
         throw e
@@ -217,7 +218,7 @@ export const useCreateAccount = () =>
 
 export const useDisableAccount = () =>
   useInvalidating(
-    (id: string) => api<void>(`/api/accounts/${id}`, { method: 'DELETE' }),
+    (id: string) => api<Account>(`/api/accounts/${id}`, { method: 'PUT', body: { disabled: true } }),
     keys.accounts,
   )
 

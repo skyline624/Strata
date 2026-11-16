@@ -9,7 +9,6 @@ import { isBusy } from './modelState'
 
 const TONES: Record<ModelState, Tone> = {
   None: 'neutral',
-  Pending: 'accent',
   Downloading: 'accent',
   Verifying: 'accent',
   Ready: 'ok',
@@ -22,7 +21,7 @@ export function ModelStatus({ model }: { model: ModelInfo }) {
   const patch = useModelPatch()
   useEventStream<ModelInfo>(isBusy(model.state) ? modelEventsUrl(model) : null, patch)
 
-  if (isBusy(model.state) && model.state !== 'Pending') {
+  if (isBusy(model.state)) {
     return (
       <div style={{ flex: '1 1 14rem', minWidth: '12rem' }}>
       <Progress

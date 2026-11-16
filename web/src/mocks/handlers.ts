@@ -76,7 +76,7 @@ export const handlers: HttpHandler[] = [
     if (denied) return denied
     const p = (await request.json()) as { name: string; engineArgsProfile: string }
     if (db.profiles.some((x) => x.name === p.name)) return problem(409, 'Conflict', 'This profile already exists.')
-    const profile = { name: p.name, allowedEngines: 'any' as const, engineArgsProfile: p.engineArgsProfile, active: false }
+    const profile = { name: p.name, allowedEngines: { any: ['*'] }, engineArgsProfile: p.engineArgsProfile, active: false }
     db.profiles.push(profile)
     return HttpResponse.json(profile, { status: 201 })
   }),
@@ -84,7 +84,7 @@ export const handlers: HttpHandler[] = [
     const denied = guarded(request)
     if (denied) return denied
     db.profiles = db.profiles.map((p) => ({ ...p, active: p.name === params['name'] }))
-    return new HttpResponse(null, { status: 204 })
+    return HttpResponse.json({ active: params['name'] })
   }),
   http.delete('/api/profiles/:name', ({ request, params }) => {
     const denied = guarded(request)
@@ -105,12 +105,14 @@ export const handlers: HttpHandler[] = [
     db.accounts.push(acc)
     return HttpResponse.json(publicAccount(acc), { status: 201 })
   }),
-  http.delete('/api/accounts/:id', ({ request, params }) => {
+  http.put('/api/accounts/:id', async ({ request, params }) => {
     const denied = guarded(request)
     if (denied) return denied
     const acc = db.accounts.find((a) => a.id === params['id'])
-    if (acc) acc.disabledAt = new Date().toISOString()
-    return new HttpResponse(null, { status: 204 })
+    if (!acc) return problem(404, 'Not Found')
+    const { disabled } = (await request.json()) as { disabled?: boolean }
+    if (disabled !== undefined) acc.disabledAt = disabled ? new Date().toISOString() : null
+    return HttpResponse.json(publicAccount(acc))
   }),
 
   // ---- keys ----
