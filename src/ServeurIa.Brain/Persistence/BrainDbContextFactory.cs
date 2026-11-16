@@ -4,6 +4,7 @@ using ServeurIa.Infrastructure.Persistence;
 using ServeurIa.Modules.Audio;
 using ServeurIa.Modules.Image;
 using ServeurIa.Modules.Llm.Conversations;
+using ServeurIa.Modules.Music;
 using ServeurIa.Modules.Video;
 
 namespace ServeurIa.Brain.Persistence;
@@ -18,5 +19,5 @@ public sealed class BrainDbContextFactory : IDesignTimeDbContextFactory<BrainDbC
         new(
             new DbContextOptionsBuilder<BrainDbContext>().UseSqlite("Data Source=design-time.db").Options,
             new NoCurrentAccount(),
-            [new LlmModelContributor(), new AudioModel(), new VideoModelContributor(), new ImageModelContributor()]);
+            [new LlmModelContributor(), new AudioModel(), new VideoModelContributor(), new ImageModelContributor(), new MusicModelContributor()]);
 }

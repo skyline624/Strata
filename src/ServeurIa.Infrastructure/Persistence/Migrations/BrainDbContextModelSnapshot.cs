@@ -691,6 +691,188 @@ namespace ServeurIa.Infrastructure.Persistence.Migrations
                     b.ToTable("ConversationMessages", (string)null);
                 });
 
+            modelBuilder.Entity("ServeurIa.Modules.Music.Domain.Playlist", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("AccountId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("AssemblyError")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("AssemblyFormat")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("AssemblyMediaId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("AssemblyState")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("AssemblyTaskId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("BackgroundMediaId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ChaptersText")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("CreatedAt")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("DraftError")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("DraftState")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("DraftTaskId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<double>("FadeSeconds")
+                        .HasColumnType("REAL");
+
+                    b.Property<double>("LoopFadeSeconds")
+                        .HasColumnType("REAL");
+
+                    b.Property<string>("LoopMode")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("MotionPrompt")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ScenePrompt")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ThumbnailColor")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("ThumbnailMediaId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ThumbnailPosition")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ThumbnailSubtitle")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ThumbnailTitle")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("UpdatedAt")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("VideoError")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("VideoMediaId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("VideoState")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("VideoTaskId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("VideoTitle")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("VideoTitleProposalsJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AssemblyMediaId");
+
+                    b.HasIndex("BackgroundMediaId");
+
+                    b.HasIndex("ThumbnailMediaId");
+
+                    b.HasIndex("VideoMediaId");
+
+                    b.HasIndex("AccountId", "UpdatedAt");
+
+                    b.ToTable("music_Playlists", (string)null);
+                });
+
+            modelBuilder.Entity("ServeurIa.Modules.Music.Domain.PlaylistTrack", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("AccountId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Artist")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Notes")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("OriginalTitle")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("PlaylistId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid?>("RetainedTakeMediaId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("TakesJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("TitleProposalsJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AccountId");
+
+                    b.HasIndex("PlaylistId", "Position");
+
+                    b.ToTable("music_PlaylistTracks", (string)null);
+                });
+
             modelBuilder.Entity("ServeurIa.Modules.Video.Domain.Montage", b =>
                 {
                     b.Property<Guid>("Id")
@@ -916,6 +1098,50 @@ namespace ServeurIa.Infrastructure.Persistence.Migrations
                     b.HasOne("ServeurIa.Modules.Llm.Conversations.Conversation", null)
                         .WithMany()
                         .HasForeignKey("ConversationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("ServeurIa.Modules.Music.Domain.Playlist", b =>
+                {
+                    b.HasOne("ServeurIa.Core.Domain.Account", null)
+                        .WithMany()
+                        .HasForeignKey("AccountId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("ServeurIa.Core.Media.MediaAsset", null)
+                        .WithMany()
+                        .HasForeignKey("AssemblyMediaId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("ServeurIa.Core.Media.MediaAsset", null)
+                        .WithMany()
+                        .HasForeignKey("BackgroundMediaId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("ServeurIa.Core.Media.MediaAsset", null)
+                        .WithMany()
+                        .HasForeignKey("ThumbnailMediaId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("ServeurIa.Core.Media.MediaAsset", null)
+                        .WithMany()
+                        .HasForeignKey("VideoMediaId")
+                        .OnDelete(DeleteBehavior.SetNull);
+                });
+
+            modelBuilder.Entity("ServeurIa.Modules.Music.Domain.PlaylistTrack", b =>
+                {
+                    b.HasOne("ServeurIa.Core.Domain.Account", null)
+                        .WithMany()
+                        .HasForeignKey("AccountId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("ServeurIa.Modules.Music.Domain.Playlist", null)
+                        .WithMany()
+                        .HasForeignKey("PlaylistId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

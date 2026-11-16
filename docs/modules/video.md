@@ -96,6 +96,8 @@ playlist product lived there, its state was a browser draft).
 
 ### Batch A — playlists (brain only, no GPU)
 
+Built 2026-11-16 as the first part of the Music module: the routes, shapes and task stages are in [music.md](music.md), which wins over the list below.
+
 Product: rebuild the playlist of a YouTube video with Suno takes. Import a folder of tracks, pick the retained
 take per track, assemble, then publish (background image/video imported, thumbnail, description, video).
 - State on the server (entities `Playlist`, `PlaylistTrack`), no browser draft.

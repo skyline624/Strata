@@ -13,6 +13,9 @@
   <Folder Name="/modules/llm/">
     <Project Path="modules/llm/ServeurIa.Modules.Llm/ServeurIa.Modules.Llm.csproj" />
   </Folder>
+  <Folder Name="/modules/music/">
+    <Project Path="modules/music/ServeurIa.Modules.Music/ServeurIa.Modules.Music.csproj" />
+  </Folder>
   <Folder Name="/modules/video/">
     <Project Path="modules/video/ServeurIa.Modules.Video/ServeurIa.Modules.Video.csproj" />
   </Folder>

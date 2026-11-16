@@ -37,6 +37,15 @@ These files describe the terms of the models the engine can run. They are not co
 - `LICENSE.minimax-m31`: MiniMax Community License, 2026 MiniMax.
 - `LICENSE.qwen-community-1.0`: Qwen Community License 1.0, 2026 Qwen.
 
+## Fonts and libraries of the Music module (`modules/music/ServeurIa.Modules.Music`)
+
+| Component | Where | Licence | Copyright |
+|---|---|---|---|
+| Audiowide (font, used for the playlist thumbnails) | `modules/music/ServeurIa.Modules.Music/Fonts/Audiowide-Regular.ttf`, licence text in `Fonts/OFL.txt`; embedded in the assembly | SIL Open Font License 1.1 | 2012 Brian J. Bonislawsky DBA Astigmatic (AOETI), Reserved Font Name "Audiowide" |
+| SkiaSharp (2D drawing, NuGet package, with its Linux native assets) | `Directory.Packages.props` | MIT | Microsoft Corporation, Xamarin Inc. and the SkiaSharp contributors (Skia: BSD-3-Clause, Google Inc.) |
+
+The font is redistributed unmodified and not sold by itself, as the OFL requires. Keep `OFL.txt` next to the font file.
+
 ## Products of this repository
 
 The Python SDK (`engines/python-sdk`) and the gRPC adapters (`modules/llm/engines/*/serve/grpc_adapter.py`) are part of this repository's own licence (see `LICENSE`).

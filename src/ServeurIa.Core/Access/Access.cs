@@ -16,6 +16,7 @@ public static class Scopes
     public const string Audio = "audio";
     public const string Video = "video";
     public const string Image = "image";
+    public const string Music = "music";
     public const string Search = "search";
     public const string Osint = "osint";
     public const string Mcp = "mcp";
@@ -27,7 +28,7 @@ public static class Scopes
     /// <summary>Policy names are <see cref="PolicyPrefix"/> + scope, so attributes (which need constants) can name them.</summary>
     public const string PolicyPrefix = "scope:";
 
-    public static readonly IReadOnlyList<string> All = [Llm, Audio, Video, Image, Search, Osint, Mcp, Admin];
+    public static readonly IReadOnlyList<string> All = [Llm, Audio, Video, Image, Music, Search, Osint, Mcp, Admin];
 }
 
 /// <summary>The account behind the current request (console cookie or API key); null when anonymous.</summary>

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using Grpc.Core;
 using ServeurIa.Contracts.Engine.V1;
@@ -7,8 +8,12 @@ using LlmGrpc = ServeurIa.Contracts.Llm.V1.Llm;
 
 namespace ServeurIa.FakeEngine;
 
-/// <summary>Deterministic LLM: echoes the last user message word by word.</summary>
-internal sealed class FakeLlmService(EngineStateTracker state) : LlmGrpc.LlmBase
+/// <summary>
+/// Deterministic LLM: echoes the last user message word by word. Two directives in the last user message change that:
+/// <c>&lt;reply&gt;text&lt;/reply&gt;</c> answers with <c>text</c> instead of the echo, and <c>[fake:request]</c> answers with a JSON
+/// description of the request received (temperature, stop, reasoning effort, system text).
+/// </summary>
+internal sealed partial class FakeLlmService(EngineStateTracker state) : LlmGrpc.LlmBase
 {
     public const string ModelId = "fake-llm";
 
@@ -26,7 +31,7 @@ internal sealed class FakeLlmService(EngineStateTracker state) : LlmGrpc.LlmBase
             deltas.Add(new GenerateChunk { ReasoningDelta = $"thinking ({request.ReasoningEffort})" });
         }
 
-        var words = $"echo: {text}".Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var words = Reply(request, text).Split(' ', StringSplitOptions.RemoveEmptyEntries);
         deltas.AddRange(words.Select((w, i) => new GenerateChunk { TextDelta = i == 0 ? w : " " + w }));
 
         var toolName = request.Tools.Select(t => t.Name).FirstOrDefault(n => text.Contains($"call:{n}", StringComparison.Ordinal));
@@ -74,6 +79,25 @@ internal sealed class FakeLlmService(EngineStateTracker state) : LlmGrpc.LlmBase
         reply.Models.Add(new ModelInfo { Id = ModelId, ContextLength = 4096, Vision = false, Tools = true, Reasoning = true });
         return Task.FromResult(reply);
     }
+
+    private static string Reply(GenerateRequest request, string text)
+    {
+        if (text.Contains("[fake:request]", StringComparison.Ordinal))
+        {
+            return JsonSerializer.Serialize(new
+            {
+                temperature = request.Sampling is { HasTemperature: true } sampling ? (float?)sampling.Temperature : null,
+                stop = request.Stop,
+                reasoning = request.ReasoningEffort,
+                system = string.Concat(request.Messages.Where(m => m.Role == Role.System).SelectMany(m => m.Content).Select(c => c.Text)),
+            });
+        }
+
+        return DirectiveReply().Match(text) is { Success: true } match ? match.Groups[1].Value : $"echo: {text}";
+    }
+
+    [GeneratedRegex("<reply>(.*?)</reply>", RegexOptions.Singleline)]
+    private static partial Regex DirectiveReply();
 
     private static string LastUserText(IEnumerable<ChatMessage> messages) =>
         string.Concat(messages.LastOrDefault(m => m.Role == Role.User)?.Content.Where(c => c.PartCase == ContentPart.PartOneofCase.Text).Select(c => c.Text) ?? []);

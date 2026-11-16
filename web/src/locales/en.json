@@ -347,6 +347,7 @@
       "audio": "Speech synthesis and transcription.",
       "video": "Video generation, montages and the media library.",
       "image": "Image generation and the media library.",
+      "music": "Playlists: assembly, YouTube video, thumbnail and drafting.",
       "mcp": "Tools exposed through MCP.",
       "admin": "Server administration. Keep for trusted keys only."
     },

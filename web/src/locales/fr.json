@@ -347,6 +347,7 @@
       "audio": "Synthèse vocale et transcription.",
       "video": "Génération de vidéos, montages et bibliothèque de médias.",
       "image": "Génération d’images et bibliothèque de médias.",
+      "music": "Playlists : assemblage, vidéo YouTube, miniature et rédaction.",
       "mcp": "Outils exposés en MCP.",
       "admin": "Administration du serveur. À réserver aux clés de confiance."
     },

@@ -47,7 +47,7 @@ public sealed class LlmTools(ILlmClient llm, ModelRouter router)
             }
 
             var text = new System.Text.StringBuilder();
-            await foreach (var delta in llm.CompleteAsync(model, turns, max_tokens, ct))
+            await foreach (var delta in llm.CompleteAsync(model, turns, max_tokens, ct: ct))
             {
                 text.Append(delta);
             }

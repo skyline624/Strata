@@ -67,11 +67,12 @@ public static class AccessExtensions
             }
 
             o.AddPolicy(ConsolePolicy, p => p.RequireAssertion(c => c.User.Identity?.AuthenticationType == ConsoleScheme));
-            // The shared library serves the Video and Image modules: console users, and keys of either scope.
+            // The shared library serves the Video, Image and Music modules: console users, and keys of one of these scopes.
             o.AddPolicy(MediaPolicy, p => p.RequireAuthenticatedUser().RequireAssertion(c =>
                 c.User.Identity?.AuthenticationType != ApiKeyScheme
                 || c.User.HasClaim(ScopeHandler.ScopeClaim, Scopes.Video)
-                || c.User.HasClaim(ScopeHandler.ScopeClaim, Scopes.Image)));
+                || c.User.HasClaim(ScopeHandler.ScopeClaim, Scopes.Image)
+                || c.User.HasClaim(ScopeHandler.ScopeClaim, Scopes.Music)));
             o.AddPolicy(ConsoleOrAdminPolicy, p => p.RequireAuthenticatedUser().RequireAssertion(c =>
                 c.User.Identity?.AuthenticationType == ConsoleScheme || ScopeHandler.IsAdminKey(c.User)));
         });
@@ -92,7 +93,7 @@ public static class AccessExtensions
     public static TBuilder RequireScope<TBuilder>(this TBuilder builder, string scope)
         where TBuilder : IEndpointConventionBuilder => builder.RequireAuthorization(ScopePolicy(scope));
 
-    /// <summary>The media library: any console user, or a key with the <c>video</c> or the <c>image</c> scope.</summary>
+    /// <summary>The media library: any console user, or a key with the <c>video</c>, <c>image</c> or <c>music</c> scope.</summary>
     public static TBuilder RequireMediaAccess<TBuilder>(this TBuilder builder)
         where TBuilder : IEndpointConventionBuilder => builder.RequireAuthorization(MediaPolicy);
 
