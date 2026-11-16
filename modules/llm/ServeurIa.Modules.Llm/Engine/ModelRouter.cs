@@ -1,0 +1,160 @@
+using System.Collections.Concurrent;
+using ServeurIa.Core.Engines;
+using ServeurIa.Core.Profiles;
+using ServeurIa.Core.Settings;
+using ServeurIa.Infrastructure.Engines;
+using ServeurIa.Modules.Llm.Http;
+using LlmGrpc = ServeurIa.Contracts.Llm.V1.Llm;
+using ListModelsRequest = ServeurIa.Contracts.Llm.V1.ListModelsRequest;
+
+namespace ServeurIa.Modules.Llm.Engine;
+
+/// <summary>A model a caller can name. Capabilities are null until a running engine has reported them.</summary>
+public sealed record PublicModel(string Id, string EngineId, uint? ContextLength = null, bool? Vision = null, bool? Tools = null, bool? Reasoning = null);
+
+/// <summary>
+/// Where a request goes. <see cref="ModelId"/> is the manifest model the scheduler should load (null: any).
+/// <see cref="Dynamic"/>: the engine declares no models, so the id is checked against what it reports once it runs.
+/// </summary>
+public sealed record ModelRoute(string Model, string EngineId, string? ModelId, bool Dynamic);
+
+/// <summary>
+/// Maps the requested model to an engine: manifest models of the enabled LLM engines the active profile allows,
+/// plus what running engines report and the aliases of the <c>llm.aliases</c> setting.
+/// </summary>
+public sealed class ModelRouter(
+    IEngineCatalog catalog,
+    IEngineSupervisor supervisor,
+    IProfileService profiles,
+    ISettingsStore settings)
+{
+    public const string Module = "llm";
+    public const string AliasesKey = "llm.aliases";
+
+    private static readonly TimeSpan ListDeadline = TimeSpan.FromSeconds(3);
+
+    // What each running instance reported; instances are immutable once started, so one ask is enough.
+    private readonly ConcurrentDictionary<Guid, IReadOnlyList<PublicModel>> _reported = new();
+
+    public async Task<IReadOnlyList<PublicModel>> ListAsync(CancellationToken ct)
+    {
+        var engines = await AllowedEnginesAsync(ct);
+        var models = new Dictionary<string, PublicModel>(StringComparer.Ordinal);
+        foreach (var engine in engines)
+        {
+            foreach (var spec in engine.Models)
+            {
+                models.TryAdd(spec.Id, new PublicModel(spec.Id, engine.Id));
+            }
+        }
+
+        foreach (var model in await ReportedAsync(engines, ct))
+        {
+            models[model.Id] = model;
+        }
+
+        foreach (var (alias, target) in await AliasesAsync(ct))
+        {
+            if (!models.ContainsKey(alias) && models.TryGetValue(target, out var known))
+            {
+                models[alias] = known with { Id = alias };
+            }
+        }
+
+        return [.. models.Values.OrderBy(m => m.Id, StringComparer.Ordinal)];
+    }
+
+    /// <param name="model">The requested model; null picks the first one available.</param>
+    public async Task<ModelRoute> ResolveAsync(string? model, CancellationToken ct)
+    {
+        var engines = await AllowedEnginesAsync(ct);
+        if (string.IsNullOrWhiteSpace(model))
+        {
+            var all = await ListAsync(ct);
+            return all.Count > 0
+                ? await ResolveAsync(all[0].Id, ct)
+                : engines.FirstOrDefault(e => e.Models.Count == 0) is { } dynamic
+                    ? new ModelRoute("", dynamic.Id, null, true)
+                    : throw new LlmApiException(StatusCodes.Status503ServiceUnavailable, "No language model is available.");
+        }
+
+        if ((await AliasesAsync(ct)).TryGetValue(model, out var target))
+        {
+            model = target;
+        }
+
+        foreach (var engine in engines)
+        {
+            if (engine.Models.Any(m => m.Id == model))
+            {
+                return new ModelRoute(model, engine.Id, model, false);
+            }
+        }
+
+        if ((await ReportedAsync(engines, ct)).FirstOrDefault(m => m.Id == model) is { } reported)
+        {
+            return new ModelRoute(model, reported.EngineId, null, false);
+        }
+
+        return engines.FirstOrDefault(e => e.Models.Count == 0) is { } open
+            ? new ModelRoute(model, open.Id, null, true)
+            : throw LlmApiException.ModelNotFound(model);
+    }
+
+    private async Task<IReadOnlyList<EngineManifest>> AllowedEnginesAsync(CancellationToken ct)
+    {
+        if (await profiles.GetEnabledModulesAsync(ct) is { } enabled && !enabled.Contains(Module))
+        {
+            throw new LlmApiException(StatusCodes.Status503ServiceUnavailable, "The LLM module is disabled.");
+        }
+
+        var profile = await profiles.GetActiveAsync(ct);
+        return
+        [
+            .. catalog.All.Where(e => e.Module == Module
+                && (e.Requirements.Gpus.Min == 0
+                    || profile.AllowedEngines.Values.Any(v => v.Contains(Profile.Wildcard) || v.Contains(e.Id)))),
+        ];
+    }
+
+    private async Task<IReadOnlyDictionary<string, string>> AliasesAsync(CancellationToken ct) =>
+        await settings.GetAsync<Dictionary<string, string>>(AliasesKey, ct) ?? [];
+
+    private async Task<IReadOnlyList<PublicModel>> ReportedAsync(IReadOnlyList<EngineManifest> engines, CancellationToken ct)
+    {
+        var ready = supervisor.Instances
+            .Where(i => i.State == InstanceState.Ready && engines.Any(e => e.Id == i.EngineId))
+            .ToList();
+        foreach (var gone in _reported.Keys.Where(id => supervisor.Instances.All(i => i.Id != id)).ToList())
+        {
+            _reported.TryRemove(gone, out _);
+        }
+
+        var lists = await Task.WhenAll(ready.Select(i => ReportedByAsync(i, ct)));
+        return [.. lists.SelectMany(l => l)];
+    }
+
+    private async Task<IReadOnlyList<PublicModel>> ReportedByAsync(EngineInstance instance, CancellationToken ct)
+    {
+        if (_reported.TryGetValue(instance.Id, out var cached))
+        {
+            return cached;
+        }
+
+        try
+        {
+            using var channel = UdsChannelFactory.Create(instance.SocketPath);
+            var reply = await new LlmGrpc.LlmClient(channel).ListModelsAsync(new ListModelsRequest(), deadline: DateTime.UtcNow + ListDeadline, cancellationToken: ct);
+            var models = reply.Models
+                .Select(m => new PublicModel(m.Id, instance.EngineId, m.ContextLength, m.Vision, m.Tools, m.Reasoning))
+                .ToList();
+            _reported[instance.Id] = models;
+            return models;
+        }
+        catch (Grpc.Core.RpcException)
+        {
+            // Not answering right now: the manifest still lists what it declares, try again next time.
+            return [];
+        }
+    }
+}

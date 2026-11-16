@@ -6,6 +6,12 @@ using ServeurIa.Core.Domain;
 
 namespace ServeurIa.Infrastructure.Persistence;
 
+/// <summary>A module's entities: registered in DI, applied by <see cref="BrainDbContext"/> before the account filters.</summary>
+public interface IModelContributor
+{
+    void Configure(ModelBuilder modelBuilder);
+}
+
 /// <summary>
 /// The brain database. Entities implementing <see cref="IAccountOwned"/> are filtered to the current account;
 /// background code that must see every account uses <c>IgnoreQueryFilters()</c>.
@@ -13,13 +19,22 @@ namespace ServeurIa.Infrastructure.Persistence;
 public class BrainDbContext : DbContext
 {
     private readonly ICurrentAccount _currentAccount;
+    private readonly IEnumerable<IModelContributor> _contributors;
 
-    public BrainDbContext(DbContextOptions<BrainDbContext> options, ICurrentAccount currentAccount)
-        : base(options) => _currentAccount = currentAccount;
+    public BrainDbContext(DbContextOptions<BrainDbContext> options, ICurrentAccount currentAccount, IEnumerable<IModelContributor>? contributors = null)
+        : base(options)
+    {
+        _currentAccount = currentAccount;
+        _contributors = contributors ?? [];
+    }
 
     /// <summary>For derived contexts (tests add their own entities).</summary>
     protected BrainDbContext(DbContextOptions options, ICurrentAccount currentAccount)
-        : base(options) => _currentAccount = currentAccount;
+        : base(options)
+    {
+        _currentAccount = currentAccount;
+        _contributors = [];
+    }
 
     public DbSet<Account> Accounts => Set<Account>();
 
@@ -97,6 +112,11 @@ public class BrainDbContext : DbContext
             e.ToTable("AuditLog");
             e.HasIndex(a => a.At);
         });
+
+        foreach (var contributor in _contributors)
+        {
+            contributor.Configure(modelBuilder);
+        }
 
         foreach (var type in modelBuilder.Model.GetEntityTypes().Select(t => t.ClrType).Where(t => typeof(IAccountOwned).IsAssignableFrom(t)).ToList())
         {

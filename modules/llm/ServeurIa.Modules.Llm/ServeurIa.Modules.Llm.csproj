@@ -5,8 +5,18 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Using Include="Microsoft.AspNetCore.Builder" />
+    <Using Include="Microsoft.AspNetCore.Http" />
+    <Using Include="Microsoft.AspNetCore.Routing" />
+    <Using Include="Microsoft.Extensions.DependencyInjection" />
+    <Using Include="Microsoft.Extensions.Logging" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="../../../src/ServeurIa.Core/ServeurIa.Core.csproj" />
     <ProjectReference Include="../../../src/ServeurIa.Contracts/ServeurIa.Contracts.csproj" />
+    <!-- UdsChannelFactory (the engine transport) and IModelContributor (the module's entities) live there. -->
+    <ProjectReference Include="../../../src/ServeurIa.Infrastructure/ServeurIa.Infrastructure.csproj" />
   </ItemGroup>
 
 </Project>

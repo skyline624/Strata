@@ -1,5 +1,4 @@
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Design;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
@@ -62,11 +61,4 @@ public static class PersistenceExtensions
 
     public static void Audit(this BrainDbContext db, TimeProvider time, Guid? accountId, string action, string? detail = null) =>
         db.AuditLog.Add(new AuditLogEntry { AccountId = accountId, Action = action, Detail = detail, At = time.GetUtcNow() });
-}
-
-/// <summary>Lets <c>dotnet ef migrations add</c> work without starting the host.</summary>
-public sealed class BrainDbContextFactory : IDesignTimeDbContextFactory<BrainDbContext>
-{
-    public BrainDbContext CreateDbContext(string[] args) =>
-        new(new DbContextOptionsBuilder<BrainDbContext>().UseSqlite("Data Source=design-time.db").Options, new NoCurrentAccount());
 }
