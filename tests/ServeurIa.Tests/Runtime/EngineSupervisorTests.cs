@@ -37,6 +37,17 @@ public sealed class EngineSupervisorTests : IAsyncLifetime
     private IEnumerable<EngineEventKind> Kinds => _events.Select(e => e.Kind);
 
     [Fact]
+    public async Task RefusesAnEngineThatIsNotInstalled()
+    {
+        var supervisor = Supervisor(TestKit.FakeManifest() with { Installed = false });
+
+        var error = await Assert.ThrowsAsync<EngineStartException>(() => supervisor.StartAsync("fake-engine", "normal", [0], CancellationToken.None));
+
+        Assert.Contains("not installed", error.Message, StringComparison.Ordinal);
+        Assert.Empty(supervisor.Instances);
+    }
+
+    [Fact]
     public async Task StartsTheProcessAndReportsReadyThroughHealth()
     {
         var supervisor = Supervisor(TestKit.FakeManifest());

@@ -39,7 +39,19 @@ public static class EngineRuntimeEndpoints
         read.MapGet("/host", (IHostProbe probe, CancellationToken ct) => probe.ProbeAsync(ct));
 
         read.MapGet("/engines", (IEngineCatalog catalog) =>
-            catalog.All.Select(e => new EngineView(e.Id, e.Module, e.Version, e.Requirements, [.. e.Profiles.Keys], [.. e.Models.Select(m => m.Id)])));
+            catalog.All.Select(e => new EngineView(e.Id, e.Module, e.Version, e.Requirements, [.. e.Profiles.Keys], [.. e.Models.Select(m => m.Id)], e.Installed)));
+        write.MapPost("/engines/{id}/install", async (string id, EngineInstallRequest? request, IEngineInstaller installer, ICurrentAccount current, CancellationToken ct) =>
+        {
+            try
+            {
+                var taskId = await installer.StartAsync(id, request ?? new EngineInstallRequest(), current.AccountId!.Value, ct);
+                return Results.Accepted($"/api/tasks/{taskId}", new TaskStarted(taskId));
+            }
+            catch (EngineInstallException e)
+            {
+                return Results.Problem(e.Message, statusCode: e.Status);
+            }
+        });
         read.MapGet("/engines/problems", (IEngineCatalog catalog) => (catalog as DirectoryEngineCatalog)?.Problems ?? []);
 
         read.MapGet("/scheduler", (IScheduler scheduler, IEngineSupervisor supervisor) => SchedulerView.From(scheduler.Snapshot, supervisor));

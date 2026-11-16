@@ -80,6 +80,8 @@ export interface EngineManifestInfo {
   /** Names of the engine's own argument profiles. */
   profiles: string[]
   models: string[]
+  /** False when only the manifest ships with the brain: the engine still has to be installed. */
+  installed: boolean
 }
 
 export type InstanceState = 'Starting' | 'Ready' | 'Busy' | 'Stopping' | 'Failed' | 'Exited'

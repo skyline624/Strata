@@ -89,4 +89,54 @@ public sealed class EngineCatalogTests : IDisposable
         Assert.Equal(4, ok.Manifest!.Requirements.MaxConcurrency);
         Assert.Contains("requirements.maxConcurrency must be >= 1", bad.Errors);
     }
+
+    private static string WithVersion(string id, string version) =>
+        Valid.Replace("{0}", id, StringComparison.Ordinal).Replace("1.0.0", version, StringComparison.Ordinal);
+
+    [Fact]
+    public void BundledManifestsOnlyFillTheEnginesThatAreNotInstalled()
+    {
+        Write("installed/voice/1.0.0/engine.yaml", WithVersion("voice", "1.0.0"));
+        Write("bundled/voice/engine.yaml", WithVersion("voice", "2.0.0"));
+        Write("bundled/strata/engine.yaml", WithVersion("strata", "3.0.0"));
+
+        var catalog = new DirectoryEngineCatalog(Path.Combine(_dir, "installed"), NullLogger.Instance, Path.Combine(_dir, "bundled"));
+
+        var voice = catalog.Find("voice")!;
+        Assert.True(voice.Installed);
+        Assert.Equal("1.0.0", voice.Version);
+        var strata = catalog.Find("strata")!;
+        Assert.False(strata.Installed);
+        Assert.Equal(Path.Combine(_dir, "bundled", "strata"), strata.EngineDir);
+        Assert.Empty(catalog.Problems);
+    }
+
+    [Fact]
+    public void TheHighestInstalledVersionWinsAndTheSameVersionTwiceIsAProblem()
+    {
+        Write("e/voice/0.9.0/engine.yaml", WithVersion("voice", "0.9.0"));
+        Write("e/voice/0.10.0/engine.yaml", WithVersion("voice", "0.10.0"));
+        Write("e/other/1/engine.yaml", WithVersion("other", "1.0.0"));
+        Write("e/other/copy/engine.yaml", WithVersion("other", "1.0.0"));
+
+        var catalog = new DirectoryEngineCatalog(Path.Combine(_dir, "e"), NullLogger.Instance);
+
+        Assert.Equal("0.10.0", catalog.Find("voice")!.Version);
+        Assert.Single(catalog.Problems);
+    }
+
+    [Fact]
+    public void AnInstallInProgressIsInvisibleAndReloadSeesNewEngines()
+    {
+        Write("e/voice/1.0.0/engine.yaml", WithVersion("voice", "1.0.0"));
+        Write("e/voice/1.0.0/.installing", "");
+        var catalog = new DirectoryEngineCatalog(Path.Combine(_dir, "e"), NullLogger.Instance);
+        Assert.Empty(catalog.All);
+
+        File.Delete(Path.Combine(_dir, "e", "voice", "1.0.0", ".installing"));
+        Assert.Empty(catalog.All);
+        catalog.Reload();
+
+        Assert.Equal("voice", Assert.Single(catalog.All).Id);
+    }
 }

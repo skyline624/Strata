@@ -15,7 +15,8 @@ public sealed record EngineView(
     string Version,
     EngineRequirements Requirements,
     IReadOnlyCollection<string> Profiles,
-    IReadOnlyList<string> Models);
+    IReadOnlyList<string> Models,
+    bool Installed = true);
 
 public sealed record ModuleView(string Id, bool Enabled);
 

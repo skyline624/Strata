@@ -1,5 +1,6 @@
 using ServeurIa.Brain.Access;
 using ServeurIa.Brain.Endpoints;
+using ServeurIa.Brain.Hosting;
 using ServeurIa.Brain.Mcp;
 using ServeurIa.Core.Modules;
 using ServeurIa.Infrastructure;
@@ -10,6 +11,7 @@ using ServeurIa.Modules.Llm;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Configuration.AddEnvironmentVariables("SERVEURIA_");
+builder.ConfigureListeners();
 
 builder.Services
     .AddPersistence()
@@ -29,6 +31,8 @@ foreach (var module in modules)
 var app = builder.Build();
 await app.Services.InitializePersistenceAsync();
 
+app.UseForwardedHeadersWhenConfigured();
+var console = app.UseConsoleFiles();
 app.UseBrainPipeline();
 app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
 app.MapBrainApi();
@@ -37,6 +41,11 @@ app.MapBrainMcp();
 foreach (var module in app.Services.GetServices<IBrainModule>())
 {
     module.MapEndpoints(app);
+}
+
+if (console is not null)
+{
+    app.MapConsoleFallback(console);
 }
 
 app.Run();

@@ -303,6 +303,30 @@ export const useCancelTask = () =>
     keys.tasks,
   )
 
+// ---- Engine install ----
+
+/** Starts the install of an engine from its release artifact; the answer names the task to follow. */
+export const useInstallEngine = () =>
+  useMutation({
+    mutationFn: (engineId: string) =>
+      api<{ taskId: string }>(`/api/engines/${encodeURIComponent(engineId)}/install`, { method: 'POST', body: {} }),
+  })
+
+/** Polls an install task until it ends, then refreshes the engine list. */
+export function useInstallTask(taskId: string | undefined) {
+  const qc = useQueryClient()
+  return useQuery({
+    queryKey: ['install', taskId ?? ''],
+    enabled: taskId !== undefined,
+    queryFn: async () => {
+      const task = await api<TaskInfo>(`/api/tasks/${taskId ?? ''}`)
+      if (task.state === 'Succeeded') await qc.invalidateQueries({ queryKey: keys.engines })
+      return task
+    },
+    refetchInterval: (q) => (q.state.data && ['Succeeded', 'Failed', 'Cancelled'].includes(q.state.data.state) ? false : 1500),
+  })
+}
+
 // ---- Selftest ----
 
 export const useSelftest = () =>

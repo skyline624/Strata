@@ -8,7 +8,10 @@ public enum RuntimeKind
     Native,
 }
 
-/// <summary>Parsed <c>engine.yaml</c>, which sits next to each engine.</summary>
+/// <summary>
+/// Parsed <c>engine.yaml</c>, which sits next to each engine. <c>Installed</c> is false for a manifest that only
+/// ships with the brain (its models can be fetched, but the engine itself still has to be installed).
+/// </summary>
 public sealed record EngineManifest(
     string Id,
     string Module,
@@ -17,7 +20,8 @@ public sealed record EngineManifest(
     EngineRequirements Requirements,
     IReadOnlyDictionary<string, EngineProfile> Profiles,
     IReadOnlyList<ModelSpec> Models,
-    string EngineDir = "");
+    string EngineDir = "",
+    bool Installed = true);
 
 /// <summary>Command and working dir may contain {engineDir} {modelsDir} {dataDir} {socket}.</summary>
 public sealed record EngineRuntime(

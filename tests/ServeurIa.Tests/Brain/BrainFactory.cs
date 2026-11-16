@@ -23,11 +23,21 @@ public sealed class BrainFactory : WebApplicationFactory<Program>
     private readonly string? _hfBaseUrl;
     private readonly string? _enginesDir;
     private readonly Action<IServiceCollection>? _configure;
+    private readonly IReadOnlyDictionary<string, string?>? _settings;
 
     /// <param name="enginesDir">Folder scanned for <c>engine.yaml</c> instead of an empty one of our own.</param>
     /// <param name="configure">Replaces services after the brain has registered its own (e.g. the host probe).</param>
-    public BrainFactory(string? hfBaseUrl = null, string? manifest = null, string? enginesDir = null, Action<IServiceCollection>? configure = null)
+    /// <param name="bundledManifest">A manifest that ships with the brain: the engine is known but not installed.</param>
+    /// <param name="settings">Extra configuration values (<c>WebRoot</c>, <c>SdkWheelDir</c>...).</param>
+    public BrainFactory(
+        string? hfBaseUrl = null,
+        string? manifest = null,
+        string? enginesDir = null,
+        Action<IServiceCollection>? configure = null,
+        string? bundledManifest = null,
+        IReadOnlyDictionary<string, string?>? settings = null)
     {
+        _settings = settings;
         _hfBaseUrl = hfBaseUrl;
         _enginesDir = enginesDir;
         _configure = configure;
@@ -36,6 +46,12 @@ public sealed class BrainFactory : WebApplicationFactory<Program>
         {
             Directory.CreateDirectory(Path.Combine(EnginesDir, "test-engine"));
             File.WriteAllText(Path.Combine(EnginesDir, "test-engine", "engine.yaml"), manifest);
+        }
+
+        if (bundledManifest is not null)
+        {
+            Directory.CreateDirectory(Path.Combine(ManifestsDir, "test-engine"));
+            File.WriteAllText(Path.Combine(ManifestsDir, "test-engine", "engine.yaml"), bundledManifest);
         }
     }
 
@@ -46,6 +62,8 @@ public sealed class BrainFactory : WebApplicationFactory<Program>
     public string ModelsDir => Path.Combine(DataDir, "models");
 
     public string EnginesDir => _enginesDir ?? Path.Combine(Dir, "engines");
+
+    public string ManifestsDir => Path.Combine(Dir, "manifests");
 
     public HttpClient NewClient() =>
         CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = true, AllowAutoRedirect = false });
@@ -131,7 +149,13 @@ public sealed class BrainFactory : WebApplicationFactory<Program>
                 ["DataDir"] = DataDir,
                 ["EnginesDir"] = EnginesDir,
                 ["SocketDir"] = Path.Combine(Dir, "s"),
+                ["ManifestsDir"] = ManifestsDir,
             };
+            foreach (var (key, value) in _settings ?? new Dictionary<string, string?>())
+            {
+                values[key] = value;
+            }
+
             if (_hfBaseUrl is not null)
             {
                 values["HfBaseUrl"] = _hfBaseUrl;

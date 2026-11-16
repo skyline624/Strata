@@ -7,6 +7,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using ServeurIa.Core.Configuration;
 using ServeurIa.Core.Domain;
@@ -43,7 +44,8 @@ public sealed class ModelStore(
     ITaskService tasks,
     IOptions<BrainOptions> options,
     IHttpClientFactory httpFactory,
-    TimeProvider time) : IModelStore
+    TimeProvider time,
+    ILogger<ModelStore> logger) : IModelStore
 {
     private const int BufferSize = 1 << 20;
     private static readonly TimeSpan ProgressInterval = TimeSpan.FromMilliseconds(300);
@@ -265,7 +267,7 @@ public sealed class ModelStore(
             if (!keep)
             {
                 record.Source = source;
-                record.Path = importedPaths?[file.Path] ?? LocalPath(engineId, spec.Id, file.Path);
+                record.Path = importedPaths?[file.Path] ?? LocalPath(spec.Id, file.Path);
                 record.Bytes = file.Bytes;
                 record.BytesDone = source == ModelSource.Imported ? file.Bytes : 0;
                 record.Sha256 = file.Sha256;
@@ -281,15 +283,49 @@ public sealed class ModelStore(
         return result;
     }
 
-    private string LocalPath(string engineId, string modelId, string filePath)
+    /// <summary>
+    /// Engines read their files at <c>{modelsDir}/{model id}/{file path}</c>. An imported file stays where it is: a
+    /// symbolic link at that place points to it. Without the right to create links the import still counts, but the
+    /// engine will not find the file.
+    /// </summary>
+    private void LinkImported(ModelRecord record)
+    {
+        try
+        {
+            var link = LocalPath(record.ModelId, record.FilePath);
+            if (string.Equals(link, record.Path, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            Directory.CreateDirectory(Path.GetDirectoryName(link)!);
+            if (new FileInfo(link).LinkTarget is not null)
+            {
+                File.Delete(link); // an earlier import; a real file is never replaced
+            }
+            else if (File.Exists(link))
+            {
+                logger.LogWarning("{Link} already holds a file; the import of {Target} is not linked", link, record.Path);
+                return;
+            }
+
+            File.CreateSymbolicLink(link, record.Path);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            logger.LogWarning(e, "cannot link imported file {File} into the models folder", record.FilePath);
+        }
+    }
+
+    private string LocalPath(string modelId, string filePath)
     {
         var modelsDir = Path.GetFullPath(options.Value.ModelsDir!);
-        var root = Path.GetFullPath(Path.Combine(modelsDir, engineId, modelId));
+        var root = Path.GetFullPath(Path.Combine(modelsDir, modelId));
         var full = Path.GetFullPath(Path.Combine(root, filePath));
         if (!root.StartsWith(modelsDir + Path.DirectorySeparatorChar, StringComparison.Ordinal)
             || !full.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.Ordinal))
         {
-            throw new ModelException(422, $"unsafe model path '{engineId}/{modelId}/{filePath}'");
+            throw new ModelException(422, $"unsafe model path '{modelId}/{filePath}'");
         }
 
         return full;
@@ -456,6 +492,11 @@ public sealed class ModelStore(
             var hash = await HashAsync(record.Path, done => progress.ReportAsync(doneBefore + done, total, "verify"), ct);
             var ok = hash.Equals(file.Sha256, StringComparison.OrdinalIgnoreCase);
             var verifiedAt = time.GetUtcNow();
+            if (ok)
+            {
+                LinkImported(record);
+            }
+
             await UpdateRecordAsync(record.Id, r =>
             {
                 r.State = ok ? ModelState.Ready : ModelState.Failed;

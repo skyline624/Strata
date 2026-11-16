@@ -11,6 +11,7 @@ using ServeurIa.Infrastructure.Engines;
 using ServeurIa.Infrastructure.Hosting;
 using ServeurIa.Infrastructure.Profiles;
 using ServeurIa.Infrastructure.Scheduling;
+using ServeurIa.Infrastructure.Tasks;
 
 namespace ServeurIa.Infrastructure;
 
@@ -25,6 +26,10 @@ public static class EngineRuntimeServiceCollectionExtensions
         services.AddBrainOptions();
         services.TryAddSingleton<IHostProbe, HostProbe>();
         services.AddEngineCatalog();
+        services.AddTasks();
+        services.AddHttpClient(EngineInstaller.HttpClientName, c => c.Timeout = Timeout.InfiniteTimeSpan);
+        services.TryAddSingleton<IInstallCommandRunner, ProcessCommandRunner>();
+        services.TryAddSingleton<IEngineInstaller, EngineInstaller>();
         services.TryAddSingleton<EngineSupervisor>();
         services.TryAddSingleton<IEngineSupervisor>(sp => sp.GetRequiredService<EngineSupervisor>());
         services.TryAddSingleton<IProfileService, ProfileService>();

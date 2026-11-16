@@ -1446,6 +1446,7 @@ export interface components {
             requirements: components["schemas"]["EngineRequirements"];
             profiles: string[];
             models: string[];
+            installed: boolean;
         };
         GpuInfo: {
             /** Format: int32 */

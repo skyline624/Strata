@@ -36,7 +36,7 @@ public class ModelTests
         Assert.Equal(HttpStatusCode.Accepted, started.StatusCode);
         await WaitForTaskAsync(admin, (await BrainFactory.Json(started)).GetProperty("taskId").GetGuid(), "Succeeded");
 
-        var path = Path.Combine(factory.ModelsDir, "test-engine", "tiny", "weights", "model.bin");
+        var path = Path.Combine(factory.ModelsDir, "tiny", "weights", "model.bin");
         Assert.Equal(Content, await File.ReadAllBytesAsync(path));
         Assert.False(File.Exists(path + ".part"));
         var model = (await admin.GetFromJsonAsync<JsonElement>("/api/models")).GetProperty("items")[0];
@@ -81,7 +81,7 @@ public class ModelTests
         using var factory = new BrainFactory(server.BaseUrl, Manifest(Hash(Content)));
         using var admin = await factory.AdminAsync();
         await admin.PostAsync("/api/models/test-engine/tiny/accept-license", null);
-        var part = Path.Combine(factory.ModelsDir, "test-engine", "tiny", "weights", "model.bin.part");
+        var part = Path.Combine(factory.ModelsDir, "tiny", "weights", "model.bin.part");
         Directory.CreateDirectory(Path.GetDirectoryName(part)!);
         await File.WriteAllBytesAsync(part, Content[..100_000]);
 
@@ -89,7 +89,7 @@ public class ModelTests
         await WaitForTaskAsync(admin, (await BrainFactory.Json(started)).GetProperty("taskId").GetGuid(), "Succeeded");
 
         Assert.Equal("bytes=100000-", server.Requests.Single().Range);
-        Assert.Equal(Content, await File.ReadAllBytesAsync(Path.Combine(factory.ModelsDir, "test-engine", "tiny", "weights", "model.bin")));
+        Assert.Equal(Content, await File.ReadAllBytesAsync(Path.Combine(factory.ModelsDir, "tiny", "weights", "model.bin")));
     }
 
     [Fact]
@@ -110,7 +110,9 @@ public class ModelTests
         var file = model.GetProperty("files")[0];
         Assert.Equal("Imported", file.GetProperty("source").GetString());
         Assert.Equal(local, file.GetProperty("localPath").GetString());
-        Assert.Empty(Directory.EnumerateFiles(factory.ModelsDir, "*", SearchOption.AllDirectories));
+        // Engines read {modelsDir}/{model id}/{file}: a link to the original, never a copy (where links are allowed).
+        var link = new FileInfo(Path.Combine(factory.ModelsDir, "tiny", "weights", "model.bin"));
+        Assert.True(!link.Exists || link.LinkTarget == local);
         var json = await factory.Services.GetRequiredService<IModelStore>().WriteModelsJsonAsync("test-engine", "tiny", default);
         Assert.Equal(local, JsonDocument.Parse(await File.ReadAllTextAsync(json!)).RootElement.GetProperty(FilePath).GetString());
     }

@@ -69,6 +69,7 @@ export function createDb(): MockDb {
         requirements: { gpus: { min: 1, max: 2 }, vramMibPerGpu: 20000, hostRamMib: 8192, minComputeCapability: '8.0', startupTimeoutSeconds: 180, maxConcurrency: 1 },
         profiles: ['normal', 'jeu'],
         models: ['ista-iq3s'],
+        installed: true,
       },
       {
         id: 'maya',
@@ -77,6 +78,7 @@ export function createDb(): MockDb {
         requirements: { gpus: { min: 1, max: 1 }, vramMibPerGpu: 16000, hostRamMib: 6144, minComputeCapability: '8.0', startupTimeoutSeconds: 120, maxConcurrency: 1 },
         profiles: ['normal', 'jeu'],
         models: ['glm-huihui'],
+        installed: true,
       },
       {
         id: 'voice',
@@ -85,6 +87,7 @@ export function createDb(): MockDb {
         requirements: { gpus: { min: 1, max: 1 }, vramMibPerGpu: 6000, hostRamMib: 4096, minComputeCapability: null, startupTimeoutSeconds: 60, maxConcurrency: 1 },
         profiles: ['normal', 'jeu'],
         models: ['kokoro-82m'],
+        installed: true,
       },
     ],
     modules: [

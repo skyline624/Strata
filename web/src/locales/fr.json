@@ -201,7 +201,10 @@
     },
     "modules": {
       "intro": "Choisissez les modules à activer. Chacun indique ce qu’il demande à votre machine ; vous pourrez changer d’avis dans l’administration.",
-      "none": "Activez au moins un module pour continuer."
+      "none": "Activez au moins un module pour continuer.",
+      "installIntro": "Ces moteurs ne sont pas encore installés. L’installation les télécharge depuis la page des versions et les vérifie ; elle peut prendre quelques minutes.",
+      "install": "Installer",
+      "installing": "Installation de {{id}}"
     },
     "models": {
       "intro": "Les modèles sont téléchargés une fois, puis servis depuis votre disque. Chacun a sa licence : lisez-la et acceptez-la avant le téléchargement.",

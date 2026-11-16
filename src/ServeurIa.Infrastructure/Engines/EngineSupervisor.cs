@@ -63,6 +63,11 @@ public sealed partial class EngineSupervisor : IEngineSupervisor, IAsyncDisposab
     {
         ct.ThrowIfCancellationRequested();
         var manifest = _catalog.Find(engineId) ?? throw new ArgumentException($"unknown engine '{engineId}'", nameof(engineId));
+        if (!manifest.Installed)
+        {
+            throw new EngineStartException($"engine '{engineId}' is not installed: POST /api/engines/{engineId}/install first");
+        }
+
         var modelsJson = await ModelsJsonAsync(manifest, modelId, ct);
         var socketDir = EffectiveSocketDir();
         Directory.CreateDirectory(socketDir);

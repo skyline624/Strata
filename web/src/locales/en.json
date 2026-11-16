@@ -201,7 +201,10 @@
     },
     "modules": {
       "intro": "Choose the modules to enable. Each one says what it asks of your machine; you can change your mind later in the administration.",
-      "none": "Enable at least one module to continue."
+      "none": "Enable at least one module to continue.",
+      "installIntro": "These engines are not installed yet. Installing downloads the engine from the release page and checks it; it can take a few minutes.",
+      "install": "Install",
+      "installing": "Installing {{id}}"
     },
     "models": {
       "intro": "Models are downloaded once, then served from your disk. Each has its own license: read it and accept it before downloading.",
