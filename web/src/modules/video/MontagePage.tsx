@@ -29,7 +29,7 @@ const FADE = 0.5
 const MIN_CLIP_PX = 64
 /** Width of a joint switch between two clips (3.4rem). */
 const JOINT_PX = 54
-const STAGES = ['cut', 'encode', 'mix'] as const
+const STAGES = ['cut', 'encode'] as const
 
 /** A video that can go on the timeline: a finished sequence or an imported video. */
 interface Plan {

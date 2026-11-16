@@ -1,5 +1,5 @@
 /**
- * Request and response types of the Image module (routes under /api/image). The C# side is not written yet:
+ * Request and response types of the Image module (routes under /api/image). Implemented by modules/image/ServeurIa.Modules.Image;
  * this file is the contract the brain implements, in the shape of the Video module
  * (modules/video/ServeurIa.Modules.Video/Dtos.cs) and of protos/image/v1/image.proto. Media are ids of the shared
  * library (`/api/media`).

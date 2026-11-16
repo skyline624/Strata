@@ -22,14 +22,6 @@ public sealed class VideoModelContributor : IModelContributor
             e.Property(s => s.State).HasConversion<string>();
         });
 
-        modelBuilder.Entity<Lora>(e =>
-        {
-            e.ToTable("video_Loras");
-            e.HasOne<Account>().WithMany().HasForeignKey(l => l.AccountId).OnDelete(DeleteBehavior.Cascade);
-            e.Property(l => l.Name).UseCollation("NOCASE");
-            e.HasIndex(l => new { l.AccountId, l.Name }).IsUnique();
-        });
-
         modelBuilder.Entity<Montage>(e =>
         {
             e.ToTable("video_Montages");

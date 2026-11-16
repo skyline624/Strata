@@ -50,9 +50,10 @@ def test_manifest_requirements_match_the_spec():
     h3 = (ROOT / "h3" / "engine.yaml").read_text(encoding="utf-8")
     ltx = (ROOT / "ltx" / "engine.yaml").read_text(encoding="utf-8")
     assert "gpus: { min: 2, max: 2 }" in h3 and "gpus: { min: 1, max: 2 }" in ltx
+    assert "hostRamMib: 32000" in h3 and "hostRamMib: 16000" in ltx  # measured on the server, see the manifests
     for text in (h3, ltx):
-        assert "vramMibPerGpu: 22000" in text and "hostRamMib: 40000" in text
-        assert "maxConcurrency: 1" in text and "startupTimeoutSeconds: 1200" in text
+        assert "vramMibPerGpu: 22000" in text
+        assert "maxConcurrency: 1" in text and "startupTimeoutSeconds: 600" in text
         assert "kind: python-venv" in text
 
 

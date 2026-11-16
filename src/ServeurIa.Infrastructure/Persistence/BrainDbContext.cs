@@ -123,6 +123,14 @@ public class BrainDbContext : DbContext
             e.Property(m => m.Kind).HasConversion<string>();
         });
 
+        modelBuilder.Entity<Lora>(e =>
+        {
+            e.ToTable("Loras");
+            e.HasOne<Account>().WithMany().HasForeignKey(l => l.AccountId).OnDelete(DeleteBehavior.Cascade);
+            e.Property(l => l.Name).UseCollation("NOCASE");
+            e.HasIndex(l => new { l.AccountId, l.Name }).IsUnique();
+        });
+
         foreach (var contributor in _contributors)
         {
             contributor.Configure(modelBuilder);

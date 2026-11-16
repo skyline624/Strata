@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using ModelContextProtocol;
 using ModelContextProtocol.Server;
 using ServeurIa.Core.Access;
+using ServeurIa.Core.Tasks;
 using ServeurIa.Infrastructure.Persistence;
 using ServeurIa.Modules.Video;
 using ServeurIa.Modules.Video.Domain;

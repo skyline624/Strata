@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using ServeurIa.Core.Access;
 using ServeurIa.Core.Tasks;
+using ServeurIa.Infrastructure.Media;
 using ServeurIa.Infrastructure.Persistence;
 using ServeurIa.Modules.Video.Domain;
 

@@ -150,7 +150,7 @@ export const mediaHandlers: HttpHandler[] = [
     st.items = st.items.filter((m) => m.id !== id)
     return noContent()
   }),
-  http.get('/api/video/loras', () => HttpResponse.json(mediaMock().loras)),
+  http.get('/api/loras', () => HttpResponse.json(mediaMock().loras)),
 ]
 
 /** Demo content for `npm run dev:mock` (tests start from an empty library). */

@@ -1,6 +1,5 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -9,13 +8,15 @@ using Microsoft.Extensions.Hosting;
 using ServeurIa.Core.Access;
 using ServeurIa.Core.Media;
 using ServeurIa.Core.Modules;
+using ServeurIa.Core.Tasks;
+using ServeurIa.Infrastructure.Media;
 using ServeurIa.Infrastructure.Persistence;
 using ServeurIa.Modules.Video.Domain;
 
 namespace ServeurIa.Modules.Video;
 
 /// <summary>
-/// Video: sequences (MiniMax H3, LTX), LoRAs, montages and the ref2va prompt helper. Files live in the shared media library
+/// Video: sequences (MiniMax H3, LTX), montages and the ref2va prompt helper. Files live in the shared media library
 /// (<c>/api/media</c>). Generation reaches engines only through the scheduler; montages are ffmpeg on the CPU.
 /// </summary>
 public sealed class VideoModule : IBrainModule
@@ -24,8 +25,6 @@ public sealed class VideoModule : IBrainModule
 
     public void AddServices(IServiceCollection services, IConfiguration configuration)
     {
-        // LoRA uploads can be large.
-        services.Configure<FormOptions>(o => o.MultipartBodyLengthLimit = Math.Max(o.MultipartBodyLengthLimit, IMediaStore.MaxUploadBytes));
         services.AddSingleton<IModelContributor, VideoModelContributor>();
         services.AddSingleton<IMediaUsage, VideoMediaUsage>();
         services.AddSingleton<VideoModels>();
@@ -41,7 +40,6 @@ public sealed class VideoModule : IBrainModule
             .RequireAuthorization(Scopes.Policy(Scopes.Video))
             .WithVideoErrors();
         video.MapSequenceEndpoints();
-        video.MapLoraEndpoints();
 
         video.MapGet("/models", (VideoModels models, CancellationToken ct) => models.ListAsync(ct));
         video.MapPost("/prompt/ref2va", (Ref2VaRequest request) => Ref2Va.Compose(request));

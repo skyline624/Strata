@@ -151,7 +151,7 @@ public sealed class VideoMontageTests : IDisposable
             await admin.PostAsJsonAsync("/api/video/montages", new { items = new[] { new { mediaId = a }, new { mediaId = a } }, profile = "1080p" }),
             HttpStatusCode.Accepted);
         var taskId = started.GetProperty("taskId").GetGuid();
-        Assert.True(await ServeurIa.Tests.Brain.BrainFactory.WaitUntil(async () => (await admin.GetFromJsonAsync<JsonElement>($"/api/tasks/{taskId}")).GetProperty("stage").GetString() is "render"));
+        Assert.True(await ServeurIa.Tests.Brain.BrainFactory.WaitUntil(async () => (await admin.GetFromJsonAsync<JsonElement>($"/api/tasks/{taskId}")).GetProperty("stage").GetString() is "encode"));
 
         Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsync($"/api/tasks/{taskId}/cancel", null)).StatusCode);
 

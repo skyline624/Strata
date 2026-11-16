@@ -8,6 +8,7 @@ using ServeurIa.Core.Media;
 using ServeurIa.Core.Scheduling;
 using ServeurIa.Core.Tasks;
 using ServeurIa.Infrastructure.Engines;
+using ServeurIa.Infrastructure.Media;
 using ServeurIa.Infrastructure.Persistence;
 using ServeurIa.Modules.Video.Domain;
 using VideoGrpc = ServeurIa.Contracts.Video.V1.Video;
@@ -31,15 +32,6 @@ public sealed class SequenceService(
     private const uint MaxSteps = 1000;
 
     private static readonly string[] Roles = ["", "structure", "character", "style"];
-
-    // Where each engine stage sits in the 0..100 bar of the task.
-    private static readonly Dictionary<string, (double From, double To)> Stages = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ["encode"] = (3, 8),
-        ["denoise"] = (8, 88),
-        ["decode"] = (88, 96),
-        ["mux"] = (96, 99),
-    };
 
     /// <summary>Records the request and starts it. Mode, model and media are checked here, so a bad request is refused before any task exists.</summary>
     public async Task<Sequence> StartAsync(Guid accountId, SequenceBody body, CancellationToken ct)
@@ -146,26 +138,9 @@ public sealed class SequenceService(
             request.AudioPath = media.PathOf(await Media(db, accountId, audio, [MediaKind.Audio, MediaKind.Video], ct));
         }
 
-        if (body.Loras is { Count: > 8 })
+        foreach (var (path, weight) in await LoraLookup.ResolveAsync(db, accountId, [.. (body.Loras ?? []).Select(l => (l.LoraId, l.Weight))], ct))
         {
-            throw new VideoException(400, "At most 8 LoRAs per sequence.");
-        }
-
-        foreach (var lora in body.Loras ?? [])
-        {
-            if (!float.IsFinite(lora.Weight) || Math.Abs(lora.Weight) > 4)
-            {
-                throw new VideoException(400, "A LoRA weight must be between -4 and 4.");
-            }
-
-            var found = await db.Set<Lora>().OwnedBy(accountId).FirstOrDefaultAsync(l => l.Id == lora.LoraId, ct)
-                ?? throw new VideoException(404, $"LoRA {lora.LoraId} not found.");
-            if (!File.Exists(found.Path))
-            {
-                throw new VideoException(409, $"The file of LoRA '{found.Name}' is gone.");
-            }
-
-            request.Loras.Add(new LoraWeight { Path = found.Path, Weight = lora.Weight });
+            request.Loras.Add(new LoraWeight { Path = path, Weight = weight });
         }
 
         var task = await tasks.CreateAsync(accountId, VideoModels.Module, "sequence", TaskPriority.Batch, ct);
@@ -264,7 +239,8 @@ public sealed class SequenceService(
                 {
                     if (ev.EventCase == VideoEvent.EventOneofCase.Progress)
                     {
-                        await progress.ReportAsync(Percent(ev.Progress), 100, ev.Progress.Stage);
+                        var (done, stage) = GenerationStages.Map(ev.Progress.Done, ev.Progress.Total, ev.Progress.Stage);
+                        await progress.ReportAsync(done, 100, stage);
                     }
                     else if (ev.EventCase == VideoEvent.EventOneofCase.Result)
                     {
@@ -323,14 +299,6 @@ public sealed class SequenceService(
             });
             throw;
         }
-    }
-
-    /// <summary>The engine's (done, total) of a stage, as a place on the whole 0..100 bar.</summary>
-    private static long Percent(Progress p)
-    {
-        var fraction = p.Total > 0 ? Math.Clamp(p.Done / p.Total, 0, 1) : 0;
-        var (from, to) = Stages.GetValueOrDefault(p.Stage, (3, 96));
-        return (long)(from + fraction * (to - from));
     }
 
     private async Task Update(Guid id, Action<Sequence> change)

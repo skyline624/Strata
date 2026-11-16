@@ -1,9 +1,11 @@
 using Grpc.Core;
 using ModelContextProtocol;
 using ServeurIa.Core.Engines;
+using ServeurIa.Core.Media;
 using ServeurIa.Core.Scheduling;
 using ServeurIa.Modules.Audio;
 using ServeurIa.Modules.Llm.Http;
+using ServeurIa.Modules.Image;
 using ServeurIa.Modules.Video;
 
 namespace ServeurIa.Brain.Mcp;
@@ -28,6 +30,8 @@ internal static class ToolErrors
         McpException or OperationCanceledException => null,
         AudioException audio => audio.Message,
         VideoException video => video.Message,
+        ImageException image => image.Message,
+        MediaException media => media.Message,
         LlmApiException or SchedulerRejectedException or EngineStartException or RpcException => LlmApiException.From(e).Message,
         // Profile service contract: invalid input, unknown profile, conflict.
         ArgumentException or KeyNotFoundException or InvalidOperationException => e.Message,

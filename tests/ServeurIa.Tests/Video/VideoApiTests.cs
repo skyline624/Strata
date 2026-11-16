@@ -37,7 +37,7 @@ public sealed class VideoApiTests : IDisposable
     }
 
     private static async Task<bool> StageIs(HttpClient client, Guid taskId, string stage) =>
-        (await client.GetFromJsonAsync<JsonElement>($"/api/tasks/{taskId}")).GetProperty("stage").GetString() == stage;
+        (await client.GetFromJsonAsync<JsonElement>($"/api/tasks/{taskId}")).GetProperty("stage").GetString()?.StartsWith(stage, StringComparison.Ordinal) == true;
 
     [Fact]
     public async Task ASequenceIsGeneratedThroughTheSchedulerAndStoredInTheLibrary()
@@ -91,9 +91,11 @@ public sealed class VideoApiTests : IDisposable
         {
             var task = await admin.GetFromJsonAsync<JsonElement>($"/api/tasks/{taskId}");
             seen.Add((task.GetProperty("progressDone").GetInt64(), task.GetProperty("stage").GetString()));
-            return seen.Any(s => s.Stage == "denoise" && s.Done > 8);
+            return seen.Any(s => s.Stage?.StartsWith("denoise", StringComparison.Ordinal) == true && s.Done > 8);
         }));
         Assert.All(seen, s => Assert.InRange(s.Done, 0, 99));
+        // the stage keys the console reads: encode, "denoise n/N", decode, mux
+        Assert.Matches(@"^denoise \d+/1000$", seen.Last(s => s.Stage?.StartsWith("denoise", StringComparison.Ordinal) == true).Stage!);
         await admin.PostAsync($"/api/tasks/{taskId}/cancel", null);
         await VideoBrain.WaitAsync(admin, started.GetProperty("id").GetGuid(), "Cancelled");
     }
@@ -189,7 +191,7 @@ public sealed class VideoApiTests : IDisposable
         var picture = await TempFileAsync("first.png", Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg=="));
         var image = await VideoBrain.ImportAsync(admin, picture);
         var lora = await TempFileAsync("zq7.safetensors", new byte[64]);
-        var imported = await VideoBrain.Json(await admin.PostAsJsonAsync("/api/video/loras/import", new { name = "zq7", baseModel = "fake-video", path = lora }), HttpStatusCode.Created);
+        var imported = await VideoBrain.Json(await admin.PostAsJsonAsync("/api/loras/import", new { name = "zq7", baseModel = "fake-video", path = lora }), HttpStatusCode.Created);
 
         var started = await VideoBrain.StartAsync(admin, new
         {
@@ -342,11 +344,11 @@ public sealed class VideoApiTests : IDisposable
         var sequenceId = sequence.GetProperty("id").GetGuid();
         var mediaId = sequence.GetProperty("mediaId").GetGuid();
         var lora = await TempFileAsync("mine.safetensors", new byte[8]);
-        var loraId = (await VideoBrain.Json(await admin.PostAsJsonAsync("/api/video/loras/import", new { path = lora }))).GetProperty("lora").GetProperty("id").GetGuid();
+        var loraId = (await VideoBrain.Json(await admin.PostAsJsonAsync("/api/loras/import", new { path = lora }))).GetProperty("lora").GetProperty("id").GetGuid();
 
         Assert.Empty(await bob.GetFromJsonAsync<JsonElement[]>("/api/video/sequences") ?? [new JsonElement()]);
         Assert.Empty(await bob.GetFromJsonAsync<JsonElement[]>("/api/media") ?? [new JsonElement()]);
-        Assert.Empty(await bob.GetFromJsonAsync<JsonElement[]>("/api/video/loras") ?? [new JsonElement()]);
+        Assert.Empty(await bob.GetFromJsonAsync<JsonElement[]>("/api/loras") ?? [new JsonElement()]);
         Assert.Empty(await bob.GetFromJsonAsync<JsonElement[]>("/api/tasks") ?? [new JsonElement()]);
         foreach (var url in new[] { $"sequences/{sequenceId}", $"media/{mediaId}", $"media/{mediaId}/info", $"media/{mediaId}/thumbnail", $"media/{mediaId}/sheet" })
         {
@@ -355,7 +357,7 @@ public sealed class VideoApiTests : IDisposable
 
         Assert.Equal(HttpStatusCode.NotFound, (await bob.DeleteAsync($"/api/media/{mediaId}")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await bob.DeleteAsync($"/api/video/sequences/{sequenceId}")).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await bob.DeleteAsync($"/api/video/loras/{loraId}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await bob.DeleteAsync($"/api/loras/{loraId}")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await bob.PostAsJsonAsync($"/api/video/sequences/{sequenceId}/continue", new { prompt = "x" })).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await bob.PostAsJsonAsync("/api/video/sequences", new { prompt = "x", firstFrameMediaId = mediaId })).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await bob.PostAsJsonAsync("/api/video/sequences", new { prompt = "x", loras = new[] { new { loraId, weight = 1 } } })).StatusCode);
@@ -383,13 +385,13 @@ public sealed class VideoApiTests : IDisposable
         var expectedSha = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(content));
 
         // a path on the server is for the administrator
-        Assert.Equal(HttpStatusCode.Forbidden, (await bob.PostAsJsonAsync("/api/video/loras/import", new { path })).StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync("/api/video/loras/import", new { path = "relative/x.safetensors" })).StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync("/api/video/loras/import", new { path = Path.Combine(folder, "x.bin") })).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await admin.PostAsJsonAsync("/api/video/loras/import", new { path = Path.Combine(folder, "missing.safetensors") })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await bob.PostAsJsonAsync("/api/loras/import", new { path })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync("/api/loras/import", new { path = "relative/x.safetensors" })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync("/api/loras/import", new { path = Path.Combine(folder, "x.bin") })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await admin.PostAsJsonAsync("/api/loras/import", new { path = Path.Combine(folder, "missing.safetensors") })).StatusCode);
 
         var imported = await VideoBrain.Json(
-            await admin.PostAsJsonAsync("/api/video/loras/import", new { name = "Zq7", baseModel = "minimax-h3", path, card = new { trigger = "zq7vex" } }),
+            await admin.PostAsJsonAsync("/api/loras/import", new { name = "Zq7", baseModel = "minimax-h3", path, card = new { trigger = "zq7vex" } }),
             HttpStatusCode.Created);
         var lora = imported.GetProperty("lora");
         Assert.Equal("imported", lora.GetProperty("source").GetString());
@@ -399,13 +401,13 @@ public sealed class VideoApiTests : IDisposable
         // the hash is computed in the background, by a task
         var taskId = imported.GetProperty("taskId").GetGuid();
         Assert.True(await BrainFactory.WaitUntil(async () => (await admin.GetFromJsonAsync<JsonElement>($"/api/tasks/{taskId}")).GetProperty("state").GetString() == "Succeeded"));
-        var listed = Assert.Single(await admin.GetFromJsonAsync<JsonElement[]>("/api/video/loras") ?? []);
+        var listed = Assert.Single(await admin.GetFromJsonAsync<JsonElement[]>("/api/loras") ?? []);
         Assert.Equal(expectedSha, listed.GetProperty("sha256").GetString());
         // names are unique per account, whatever the case
-        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync("/api/video/loras/import", new { name = "zq7", path })).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync("/api/loras/import", new { name = "zq7", path })).StatusCode);
 
         // deleting an imported LoRA leaves the file where it is
-        Assert.Equal(HttpStatusCode.NoContent, (await admin.DeleteAsync($"/api/video/loras/{lora.GetProperty("id").GetGuid()}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.DeleteAsync($"/api/loras/{lora.GetProperty("id").GetGuid()}")).StatusCode);
         Assert.True(File.Exists(path));
 
         // anyone can upload one; deleting it deletes the file
@@ -415,16 +417,16 @@ public sealed class VideoApiTests : IDisposable
             { new StringContent("Mine"), "name" },
             { new StringContent("{\"trigger\":\"x\"}"), "card" },
         };
-        var uploaded = await VideoBrain.Json(await bob.PostAsync("/api/video/loras", form), HttpStatusCode.Created);
+        var uploaded = await VideoBrain.Json(await bob.PostAsync("/api/loras", form), HttpStatusCode.Created);
         Assert.Equal("uploaded", uploaded.GetProperty("source").GetString());
         Assert.Equal(expectedSha, uploaded.GetProperty("sha256").GetString());
-        var uploadDir = Path.Combine(Factory.DataDir, "media", "video-loras");
+        var uploadDir = Path.Combine(Factory.DataDir, "media", "loras");
         Assert.Single(Directory.GetFiles(uploadDir, "*.safetensors", SearchOption.AllDirectories));
-        Assert.Equal(HttpStatusCode.NoContent, (await bob.DeleteAsync($"/api/video/loras/{uploaded.GetProperty("id").GetGuid()}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await bob.DeleteAsync($"/api/loras/{uploaded.GetProperty("id").GetGuid()}")).StatusCode);
         Assert.Empty(Directory.GetFiles(uploadDir, "*.safetensors", SearchOption.AllDirectories));
 
         using var wrong = new MultipartFormDataContent { { new ByteArrayContent(content), "file", "mine.bin" } };
-        Assert.Equal(HttpStatusCode.BadRequest, (await bob.PostAsync("/api/video/loras", wrong)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await bob.PostAsync("/api/loras", wrong)).StatusCode);
     }
 
     [Fact]
@@ -455,7 +457,7 @@ public sealed class VideoApiTests : IDisposable
         using var llm = Factory.KeyClient(await Factory.CreateKeyAsync(admin, "llm", "audio", "mcp"));
         using var anonymous = Factory.CreateClient();
 
-        foreach (var url in new[] { "/api/video/sequences", "/api/media", "/api/video/loras", "/api/video/montages", "/api/video/models" })
+        foreach (var url in new[] { "/api/video/sequences", "/api/media", "/api/loras", "/api/video/montages", "/api/video/models" })
         {
             Assert.Equal(HttpStatusCode.OK, (await studio.GetAsync(url)).StatusCode);
             Assert.Equal(HttpStatusCode.Forbidden, (await llm.GetAsync(url)).StatusCode);
@@ -507,7 +509,7 @@ public sealed class VideoApiTests : IDisposable
         Assert.True(await BrainFactory.WaitUntil(() => StageIs(admin, taskId, "denoise")));
 
         // what the module does at the next start; the core fails the unfinished tasks the same way
-        var hosted = Factory.Services.GetServices<IHostedService>().Single(s => s.GetType().Name == "InterruptedJobs");
+        var hosted = Factory.Services.GetServices<IHostedService>().Single(s => s.GetType().FullName!.Contains("VideoModule", StringComparison.Ordinal));
         await hosted.StartAsync(default);
 
         Assert.Equal("Failed", (await admin.GetFromJsonAsync<JsonElement>($"/api/video/sequences/{id}")).GetProperty("state").GetString());

@@ -71,7 +71,7 @@ public static class AccessExtensions
             o.AddPolicy(MediaPolicy, p => p.RequireAuthenticatedUser().RequireAssertion(c =>
                 c.User.Identity?.AuthenticationType != ApiKeyScheme
                 || c.User.HasClaim(ScopeHandler.ScopeClaim, Scopes.Video)
-                || c.User.HasClaim(ScopeHandler.ScopeClaim, "image")));
+                || c.User.HasClaim(ScopeHandler.ScopeClaim, Scopes.Image)));
             o.AddPolicy(ConsoleOrAdminPolicy, p => p.RequireAuthenticatedUser().RequireAssertion(c =>
                 c.User.Identity?.AuthenticationType == ConsoleScheme || ScopeHandler.IsAdminKey(c.User)));
         });

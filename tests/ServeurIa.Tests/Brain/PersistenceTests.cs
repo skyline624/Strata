@@ -55,6 +55,36 @@ public class PersistenceTests
     }
 
     [Fact]
+    public async Task TheImageMigrationMovesTheLorasOfTheVideoTableToTheSharedOne()
+    {
+        using var factory = new BrainFactory();
+        using var client = factory.CreateClient();
+        await using var scope = factory.Services.CreateAsyncScope();
+        var contributors = scope.ServiceProvider.GetServices<IModelContributor>().ToList();
+        var path = Path.Combine(Directory.CreateTempSubdirectory("sia-loras-").FullName, "video.db");
+        var options = new DbContextOptionsBuilder<BrainDbContext>().UseSqlite($"Data Source={path}").Options;
+
+        await using (var db = new BrainDbContext(options, new NoCurrentAccount(), contributors))
+        {
+            var video = db.GetService<IMigrationsAssembly>().Migrations.Keys.First(id => id.EndsWith("_Video", StringComparison.Ordinal));
+            await db.GetService<IMigrator>().MigrateAsync(video);
+            await db.Database.ExecuteSqlRawAsync("INSERT INTO Accounts (Id, UserName, PasswordHash, Role, CreatedAt) VALUES ('11111111-1111-1111-1111-111111111111', 'old', 'x', 'Admin', 0)");
+            await db.Database.ExecuteSqlRawAsync("INSERT INTO video_Loras (Id, AccountId, Name, BaseModel, Path, Bytes, Sha256, CardJson, CreatedAt) VALUES ('22222222-2222-2222-2222-222222222222', '11111111-1111-1111-1111-111111111111', 'zq7', 'minimax-h3', '/x/zq7.safetensors', 64, '', '{{}}', 0)");
+        }
+
+        await using (var db = new BrainDbContext(options, new NoCurrentAccount(), contributors))
+        {
+            await db.Database.MigrateAsync();
+            Assert.False(db.Database.HasPendingModelChanges(), "the Image migration must match the model of every module");
+            var lora = await db.Set<ServeurIa.Core.Media.Lora>().IgnoreQueryFilters().SingleAsync();
+            Assert.Equal(("zq7", "minimax-h3", 64L), (lora.Name, lora.BaseModel, lora.Bytes));
+            Assert.Equal(0, await db.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS Value FROM sqlite_master WHERE name = 'video_Loras'").SingleAsync());
+        }
+
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+    }
+
+    [Fact]
     public async Task SettingsRoundTripAsJson()
     {
         using var factory = new BrainFactory();

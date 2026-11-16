@@ -201,7 +201,7 @@ public sealed class MontageService(IServiceScopeFactory scopes, ITaskService tas
         try
         {
             await Update(montage.Id, m => m.State = JobState.Running);
-            await progress.ReportAsync(0, 100, "probe");
+            await progress.ReportAsync(0, 100, "cut");
             var clips = new List<MontageClip>();
             foreach (var item in items)
             {
@@ -220,7 +220,7 @@ public sealed class MontageService(IServiceScopeFactory scopes, ITaskService tas
                 {
                     if (key is "out_time_us" or "out_time_ms" && long.TryParse(value, CultureInfo.InvariantCulture, out var micros) && micros > 0)
                     {
-                        await progress.ReportAsync(Math.Min(98, (long)(micros / 1e6 / total * 100)), 100, "render");
+                        await progress.ReportAsync(Math.Min(98, (long)(micros / 1e6 / total * 100)), 100, "encode");
                     }
                 });
 

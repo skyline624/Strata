@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
 using ServeurIa.Core.Engines;
+using ServeurIa.Core.Media;
 using ServeurIa.Core.Scheduling;
 
 namespace ServeurIa.Modules.Video;
@@ -25,6 +26,10 @@ public static class VideoErrors
                 return await next(context);
             }
             catch (VideoException ex)
+            {
+                return Results.Problem(statusCode: ex.Status, title: ex.Message);
+            }
+            catch (MediaException ex)
             {
                 return Results.Problem(statusCode: ex.Status, title: ex.Message);
             }

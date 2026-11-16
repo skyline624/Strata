@@ -14,7 +14,7 @@ import grpc
 from serveur_ia_engine import StateTracker
 
 from .errors import status_for
-from .jobs import Cancelled, Job
+from .jobs import Cancelled, Job, release_gpu
 
 log = logging.getLogger("serveur_ia_diffsynth")
 _END = object()
@@ -92,8 +92,12 @@ class GenerationService:
                 events.put(("cancelled", None))
             except BaseException as error:  # noqa: BLE001
                 log.exception("generation failed")
+                error.__traceback__ = None  # its frames hold the pipeline (and its VRAM) for as long as the event is queued
                 events.put(("error", error))
             finally:
+                # The engine's own release ran while the exception was in flight: its traceback still held the models of
+                # the stage. Now that it is gone, give that memory back (otherwise ~14 GiB stay taken after a cancel).
+                release_gpu()
                 self._report_gpus()
                 self._state.set_ready()
                 self._busy.release()

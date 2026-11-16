@@ -1,6 +1,6 @@
 /**
  * Shared media library and LoRA store, used by the Video and Image modules.
- * These types mirror the brain contract (GET/POST/DELETE /api/media, /api/video/loras): align them with
+ * These types mirror the brain contract (GET/POST/DELETE /api/media, /api/loras): align them with
  * the C# DTOs once the endpoints exist.
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -32,7 +32,7 @@ export interface LoraCard {
   note?: string
 }
 
-/** `LoraDto` of `GET /api/video/loras`. */
+/** `LoraDto` of `GET /api/loras` (the LoRA store shared by the Video and Image modules). */
 export interface Lora {
   id: string
   name: string
@@ -69,7 +69,7 @@ export const sheetUrl = (id: string) => `${mediaUrl(id)}/sheet`
 export const useMedia = (kind: MediaKind) =>
   useQuery({ queryKey: mediaKeys.kind(kind), queryFn: () => api<MediaItem[]>(`/api/media?kind=${kind}&limit=200`) })
 
-export const useLoras = () => useQuery({ queryKey: mediaKeys.loras, queryFn: () => api<Lora[]>('/api/video/loras') })
+export const useLoras = () => useQuery({ queryKey: mediaKeys.loras, queryFn: () => api<Lora[]>('/api/loras') })
 
 export function useUploadMedia() {
   const qc = useQueryClient()

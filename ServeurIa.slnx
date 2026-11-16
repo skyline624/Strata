@@ -7,6 +7,9 @@
   <Folder Name="/modules/audio/engines/voice/">
     <Project Path="modules/audio/engines/voice/ServeurIa.Engines.Voice/ServeurIa.Engines.Voice.csproj" />
   </Folder>
+  <Folder Name="/modules/image/">
+    <Project Path="modules/image/ServeurIa.Modules.Image/ServeurIa.Modules.Image.csproj" />
+  </Folder>
   <Folder Name="/modules/llm/">
     <Project Path="modules/llm/ServeurIa.Modules.Llm/ServeurIa.Modules.Llm.csproj" />
   </Folder>

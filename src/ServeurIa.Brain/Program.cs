@@ -8,6 +8,7 @@ using ServeurIa.Infrastructure.Media;
 using ServeurIa.Infrastructure.Models;
 using ServeurIa.Infrastructure.Persistence;
 using ServeurIa.Modules.Audio;
+using ServeurIa.Modules.Image;
 using ServeurIa.Modules.Llm;
 using ServeurIa.Modules.Video;
 
@@ -24,7 +25,7 @@ builder.Services
     .AddBrainApi()
     .AddBrainMcp();
 
-IBrainModule[] modules = [new LlmModule(), new AudioModule(), new VideoModule()];
+IBrainModule[] modules = [new LlmModule(), new AudioModule(), new VideoModule(), new ImageModule()];
 foreach (var module in modules)
 {
     module.AddServices(builder.Services, builder.Configuration);

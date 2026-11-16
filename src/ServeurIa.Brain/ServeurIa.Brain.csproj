@@ -7,6 +7,7 @@
     <ProjectReference Include="../../modules/llm/ServeurIa.Modules.Llm/ServeurIa.Modules.Llm.csproj" />
     <ProjectReference Include="../../modules/audio/ServeurIa.Modules.Audio/ServeurIa.Modules.Audio.csproj" />
     <ProjectReference Include="../../modules/video/ServeurIa.Modules.Video/ServeurIa.Modules.Video.csproj" />
+    <ProjectReference Include="../../modules/image/ServeurIa.Modules.Image/ServeurIa.Modules.Image.csproj" />
   </ItemGroup>
 
   <ItemGroup>

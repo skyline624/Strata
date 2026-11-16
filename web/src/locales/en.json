@@ -345,6 +345,8 @@
     "scope": {
       "llm": "Chat and text generation.",
       "audio": "Speech synthesis and transcription.",
+      "video": "Video generation, montages and the media library.",
+      "image": "Image generation and the media library.",
       "mcp": "Tools exposed through MCP.",
       "admin": "Server administration. Keep for trusted keys only."
     },
@@ -804,8 +806,7 @@
       "progress": "Render progress",
       "stage": {
         "cut": "Cutting and transitions",
-        "encode": "H.264 encoding",
-        "mix": "Mixing sound and finishing"
+        "encode": "H.264 encoding, music mixed in"
       },
       "eta": "{{eta}} left",
       "cancel": "Cancel",

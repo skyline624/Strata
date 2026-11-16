@@ -345,6 +345,8 @@
     "scope": {
       "llm": "Discussion et génération de texte.",
       "audio": "Synthèse vocale et transcription.",
+      "video": "Génération de vidéos, montages et bibliothèque de médias.",
+      "image": "Génération d’images et bibliothèque de médias.",
       "mcp": "Outils exposés en MCP.",
       "admin": "Administration du serveur. À réserver aux clés de confiance."
     },
@@ -804,8 +806,7 @@
       "progress": "Progression du rendu",
       "stage": {
         "cut": "Découpe et transitions",
-        "encode": "Encodage H.264",
-        "mix": "Mixage du son et finalisation"
+        "encode": "Encodage H.264, musique mixée"
       },
       "eta": "Reste {{eta}}",
       "cancel": "Annuler",

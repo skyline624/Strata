@@ -1,6 +1,4 @@
 using System.Text.Json;
-using Microsoft.EntityFrameworkCore;
-using ServeurIa.Core.Access;
 using ServeurIa.Modules.Video.Domain;
 
 namespace ServeurIa.Modules.Video;
@@ -42,8 +40,6 @@ public sealed record MontageBody(string? Name, List<MontageItemBody>? Items, Gui
 /// <summary>A montage clip as stored: resolved to a library video.</summary>
 public sealed record MontageItem(Guid MediaId, Guid? SequenceId, string Transition, double TransitionSeconds);
 
-public sealed record ImportLoraBody(string? Name, string? BaseModel, string? Path, JsonElement? Card);
-
 public sealed record SequenceDto(
     Guid Id,
     string EngineId,
@@ -58,8 +54,6 @@ public sealed record SequenceDto(
     DateTimeOffset CreatedAt,
     DateTimeOffset? EndedAt,
     string? Error);
-
-public sealed record LoraDto(Guid Id, string Name, string BaseModel, long Bytes, string Sha256, JsonElement Card, string Source, DateTimeOffset CreatedAt);
 
 public sealed record MontageDto(
     Guid Id,
@@ -92,16 +86,6 @@ public static class Views
         s.EndedAt,
         s.Error);
 
-    public static LoraDto ToDto(Lora l, string uploadDir) => new(
-        l.Id,
-        l.Name,
-        l.BaseModel,
-        l.Bytes,
-        l.Sha256,
-        JsonSerializer.Deserialize<JsonElement>(l.CardJson),
-        l.Path.StartsWith(uploadDir, StringComparison.OrdinalIgnoreCase) ? "uploaded" : "imported",
-        l.CreatedAt);
-
     public static MontageDto ToDto(Montage m) => new(
         m.Id,
         m.Name,
@@ -113,9 +97,4 @@ public static class Views
         m.MediaId,
         m.Error,
         m.CreatedAt);
-
-    /// <summary>The rows of one account, seen from background code (no current account there) as well as from a request.</summary>
-    public static IQueryable<T> OwnedBy<T>(this IQueryable<T> rows, Guid accountId)
-        where T : class, IAccountOwned =>
-        rows.IgnoreQueryFilters().Where(r => r.AccountId == accountId);
 }

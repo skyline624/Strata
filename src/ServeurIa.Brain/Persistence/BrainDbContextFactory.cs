@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
 using ServeurIa.Infrastructure.Persistence;
 using ServeurIa.Modules.Audio;
+using ServeurIa.Modules.Image;
 using ServeurIa.Modules.Llm.Conversations;
 using ServeurIa.Modules.Video;
 
@@ -17,5 +18,5 @@ public sealed class BrainDbContextFactory : IDesignTimeDbContextFactory<BrainDbC
         new(
             new DbContextOptionsBuilder<BrainDbContext>().UseSqlite("Data Source=design-time.db").Options,
             new NoCurrentAccount(),
-            [new LlmModelContributor(), new AudioModel(), new VideoModelContributor()]);
+            [new LlmModelContributor(), new AudioModel(), new VideoModelContributor(), new ImageModelContributor()]);
 }

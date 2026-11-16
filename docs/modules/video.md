@@ -148,3 +148,43 @@ There is no "Studio" module: the console has two modules, **Vidéo** and **Image
 - Shared: content-addressed media library (`IMediaStore` in Core, `/api/media/*`), LoRA store, the redesigned UI
   language of the approved mock-up (Créer / Bibliothèque, plus Montage for video).
 - Music, playlists and "écoute" batches below stay as planned (their module names will be decided with them).
+
+## As built: Video and Image brain modules (2026-11-16)
+
+Where this differs from the older sections above, this section wins.
+
+### Shared pieces (no module references the other)
+
+- Library: `/api/media` (`IMediaStore`). A module that keeps a file registers an `IMediaUsage`; the library answers 409 for a used file.
+- LoRA store: `Lora` entity in Core (table `Loras`, one row per account and name), routes `GET/POST /api/loras`,
+  `POST /api/loras/import` (admin, path, no copy), `DELETE /api/loras/{id}`; access = console users or a key with the `video` or
+  `image` scope. Uploaded files live in `{DataDir}/media/loras/<account>/`. Both modules turn `loraId` + weight into file paths with
+  `LoraLookup` (400 more than 8 or weight outside -4..4, 404 unknown, 409 file gone). The `Image` migration moves the rows of
+  `video_Loras` (created by `Video`, never deployed) to `Loras`.
+- LoRA `card` (JSON object, free keys kept). Keys the console reads: `step` (string, training step), `recommendedWeight` (number),
+  `note` (string). The brain coerces the types (`step: 2000` becomes `"2000"`, `recommendedWeight: "0.8"` becomes `0.8`; anything else is a
+  400) and fills `step` from the end of the file name when the caller gave none (`zq7vex-h3-1000.safetensors`, `lora_000002000`,
+  `x-step1500`: 3 to 9 digits, leading zeros dropped). `recommendedWeight` and `note` only come from the caller.
+- Task stages of generations (`encode`, `denoise n/N`, `decode`, `mux`; `GenerationStages` in Core). The engine's stage names are kept,
+  `denoise` gets its `done/total` (the image engine counts the steps of the whole batch). Bar: encode 3-8, denoise 8-88, decode 88-96,
+  mux 96-99, then `import` 99 and `done` 100.
+- Montage task stages: `cut` (probing the clips), `encode` (the single ffmpeg pass: cuts, fades, music mix, H.264; progress from `out_time`),
+  `done`. There is no `mix` stage: ffmpeg mixes the music in the same pass.
+
+### Image module (`modules/image/ServeurIa.Modules.Image`, scope `image`, tag `Image`)
+
+- `GET /api/image/models` -> `[{id, engineId, state?, licenseAccepted?, imageToImage?, loras?, maxCount?}]` (engine fields null until an engine answered).
+- `POST /api/image/generations` `{model?, prompt, negativePrompt?, references:[{mediaId, role: edit|subject|style}], strength?, width?, height?, steps?, guidance?, seed?, count?, loras:[{loraId, weight}]}`
+  -> 202 `{id, engineId, modelId, state, taskId, mediaIds[], seed?, params, createdAt, endedAt?, error?}`. `params` is the body with `model` and
+  `count` filled (nulls left out). Refused before any task exists: blank prompt (400), unknown model (404), `count` above the engine's `maxCount`
+  (8 until it answered), size above 4096, steps above 1000, strength outside 0..1, negative seed, unknown role or two `edit` references (400),
+  a reference that is not an image of the account (404 / 400), LoRA errors (above).
+- The task is `image` / `generation`, Batch priority. Each `image` event of the engine is imported into the library at once and its id appended to
+  `mediaIds`, so a poll sees images while the batch runs. A failed or cancelled generation keeps the images it made. `seed` is the seed of the first image (image i used seed + i).
+- `GET /api/image/generations?state=&model=&limit=&offset=` newest first (50 by default, 200 max); `GET /api/image/generations/{id}`.
+- `DELETE /api/image/generations/{id}` -> 204: cancels the task, deletes the record and its images. 409 when another module uses one of the images
+  (a video takes it as a frame or reference). An image another generation also holds (same bytes) stays in the library.
+- `DELETE /api/image/generations/{id}/images/{mediaId}` -> 204: removes one image, and the record when it was the last one of a generation that is not running.
+- `IMediaUsage`: a library image is used while a generation lists it as an output or a reference, so `DELETE /api/media/{id}` answers 409 for it.
+- MCP (scopes `mcp` + `image`): `image_generate` (returns `{id, taskId, state}`; `edit_media_id` + `strength` for image-to-image), `image_list_generations`.
+- FakeEngine implements `Image` (valid PNGs holding the request in a `tEXt` chunk, one `image` event each; prompt `FAIL...` errors, `HOLD...` waits after the first image); manifest `fake-image` in the tests.
