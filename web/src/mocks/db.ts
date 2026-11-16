@@ -1,0 +1,130 @@
+import type {
+  Account,
+  ApiKeyInfo,
+  EngineManifestInfo,
+  HostInfo,
+  ModelInfo,
+  ModuleInfo,
+  Profile,
+  SchedulerSnapshot,
+  TaskInfo,
+} from '../api/types'
+
+const GIB = 1024 ** 3
+const now = Date.now()
+const ago = (min: number) => new Date(now - min * 60_000).toISOString()
+
+export interface MockDb {
+  session: Account | null
+  accounts: (Account & { password: string })[]
+  host: HostInfo
+  engines: EngineManifestInfo[]
+  modules: ModuleInfo[]
+  models: ModelInfo[]
+  profiles: Profile[]
+  keys: ApiKeyInfo[]
+  tasks: TaskInfo[]
+  scheduler: SchedulerSnapshot
+  /** Module ids whose selftest answers "failed". */
+  failingSelftests: Set<string>
+  secretCounter: number
+}
+
+export function createDb(): MockDb {
+  return {
+    session: null,
+    accounts: [],
+    host: {
+      osDescription: 'Ubuntu 24.04 (WSL2)',
+      isWsl: true,
+      cpuCores: 16,
+      ramTotalMib: 64 * 1024,
+      ramAvailableMib: 48 * 1024,
+      gpus: [
+        {
+          index: 0,
+          uuid: 'GPU-0001',
+          name: 'NVIDIA GeForce RTX 3090',
+          vramTotalMib: 24576,
+          vramUsedMib: 21200,
+          temperatureC: 67,
+          computeCapability: '8.6',
+        },
+        {
+          index: 1,
+          uuid: 'GPU-0002',
+          name: 'NVIDIA GeForce RTX 3090',
+          vramTotalMib: 24576,
+          vramUsedMib: 1100,
+          temperatureC: 41,
+          computeCapability: '8.6',
+        },
+      ],
+    },
+    engines: [
+      {
+        id: 'strata',
+        module: 'llm',
+        version: '0.1.0',
+        requirements: { gpus: { min: 1, max: 2 }, vramMibPerGpu: 20000, hostRamMib: 8192, minComputeCapability: '8.0', startupTimeoutSeconds: 180 },
+      },
+      {
+        id: 'maya',
+        module: 'llm',
+        version: '0.1.0',
+        requirements: { gpus: { min: 1, max: 1 }, vramMibPerGpu: 16000, hostRamMib: 6144, minComputeCapability: '8.0', startupTimeoutSeconds: 120 },
+      },
+      {
+        id: 'voice',
+        module: 'audio',
+        version: '0.1.0',
+        requirements: { gpus: { min: 1, max: 1 }, vramMibPerGpu: 6000, hostRamMib: 4096, minComputeCapability: null, startupTimeoutSeconds: 60 },
+      },
+    ],
+    modules: [
+      { id: 'llm', enabled: false },
+      { id: 'audio', enabled: false },
+    ],
+    models: [
+      { engineId: 'strata', modelId: 'ista-iq3s', module: 'llm', licenseId: 'apache-2.0', licenseUrl: 'https://www.apache.org/licenses/LICENSE-2.0', licenseAccepted: false, state: 'None', bytes: 13.4 * GIB, downloadedBytes: 0 },
+      { engineId: 'maya', modelId: 'glm-huihui', module: 'llm', licenseId: 'mit', licenseUrl: 'https://opensource.org/license/mit', licenseAccepted: true, state: 'Ready', bytes: 9.1 * GIB, downloadedBytes: 9.1 * GIB },
+      { engineId: 'voice', modelId: 'kokoro-82m', module: 'audio', licenseId: 'apache-2.0', licenseUrl: 'https://www.apache.org/licenses/LICENSE-2.0', licenseAccepted: false, state: 'None', bytes: 0.33 * GIB, downloadedBytes: 0 },
+    ],
+    profiles: [
+      { name: 'normal', allowedEngines: 'any', engineArgsProfile: 'normal', active: true },
+      { name: 'jeu', allowedEngines: { '0': ['voice'] }, engineArgsProfile: 'jeu', active: false },
+    ],
+    keys: [
+      { id: 'k1', name: 'SillyTavern', prefix: 'sia_Zk3q', scopes: ['llm'], createdAt: ago(60 * 24 * 3), lastUsedAt: ago(12) },
+    ],
+    tasks: [
+      { id: 't1', module: 'llm', kind: 'model-download', priority: 'Batch', state: 'Running', progressDone: 42, progressTotal: 100, stage: 'strata/ista-iq3s', createdAt: ago(8), startedAt: ago(8) },
+      { id: 't2', module: 'audio', kind: 'speech', priority: 'Interactive', state: 'Succeeded', progressDone: 1, progressTotal: 1, resultJson: '{"seconds":4.2}', createdAt: ago(90), startedAt: ago(90), endedAt: ago(89) },
+    ],
+    scheduler: {
+      queue: [{ id: 'q1', module: 'llm', engineId: 'strata', priority: 'Batch', waitingSince: ago(2), reason: 'VRAM' }],
+      instances: [
+        {
+          id: 'i1',
+          engineId: 'strata',
+          state: 'Ready',
+          gpuIndexes: [0],
+          activeLeases: 0,
+          logTail: ['model loaded in 41.2 s', 'ctx=32768 kv=q8_0', 'listening on unix socket'],
+        },
+      ],
+      gpus: [
+        { index: 0, owners: ['i1'] },
+        { index: 1, owners: [] },
+      ],
+    },
+    failingSelftests: new Set(),
+    secretCounter: 0,
+  }
+}
+
+export let db: MockDb = createDb()
+
+export function resetDb(): void {
+  db = createDb()
+}

@@ -1,0 +1,123 @@
+/*
+ * Design tokens. Neutrals are tinted toward the accent hue (275) so surfaces
+ * feel of one family. Light by default, dark when the system asks for it, and
+ * both can be forced with data-theme on <html>.
+ */
+:root {
+  color-scheme: light dark;
+
+  --font-sans: 'Hanken Grotesk Variable', ui-sans-serif, system-ui, 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono Variable', ui-monospace, 'Cascadia Code', Consolas, monospace;
+
+  /* Type: fixed rem scale, ratio ~1.2 */
+  --text-xs: 0.75rem;
+  --text-sm: 0.8125rem;
+  --text-base: 0.9375rem;
+  --text-lg: 1.125rem;
+  --text-xl: 1.375rem;
+  --text-2xl: 1.75rem;
+
+  /* Space: 4px base */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --space-6: 2rem;
+  --space-7: 3rem;
+  --space-8: 4.5rem;
+
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --dur-fast: 120ms;
+  --dur: 200ms;
+
+  --sidebar-w: 15rem;
+  --content-max: 74rem;
+
+  /* Light palette */
+  --bg: oklch(0.985 0.004 275);
+  --surface: oklch(0.998 0.002 275);
+  --surface-sunken: oklch(0.962 0.007 275);
+  --sidebar: oklch(0.955 0.01 275);
+  --border: oklch(0.9 0.01 275);
+  --border-strong: oklch(0.8 0.015 275);
+  --text: oklch(0.22 0.025 275);
+  --text-muted: oklch(0.44 0.025 275);
+  --accent: oklch(0.5 0.2 275);
+  --accent-hover: oklch(0.44 0.2 275);
+  --accent-fg: oklch(0.99 0.005 275);
+  --accent-soft: oklch(0.94 0.035 275);
+  --ok: oklch(0.45 0.13 155);
+  --ok-soft: oklch(0.945 0.04 155);
+  --warn: oklch(0.5 0.12 70);
+  --warn-soft: oklch(0.95 0.05 85);
+  --danger: oklch(0.5 0.19 25);
+  --danger-soft: oklch(0.95 0.03 25);
+  --focus: oklch(0.5 0.2 275);
+  --shadow-sm: 0 1px 2px oklch(0.2 0.03 275 / 0.08), 0 1px 1px oklch(0.2 0.03 275 / 0.04);
+  --shadow-lg: 0 12px 32px -8px oklch(0.2 0.03 275 / 0.25), 0 2px 6px oklch(0.2 0.03 275 / 0.1);
+  --scrim: oklch(0.2 0.03 275 / 0.4);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --bg: oklch(0.175 0.014 275);
+    --surface: oklch(0.215 0.016 275);
+    --surface-sunken: oklch(0.155 0.013 275);
+    --sidebar: oklch(0.145 0.013 275);
+    --border: oklch(0.29 0.018 275);
+    --border-strong: oklch(0.4 0.022 275);
+    --text: oklch(0.94 0.008 275);
+    --text-muted: oklch(0.73 0.018 275);
+    --accent: oklch(0.72 0.15 275);
+    --accent-hover: oklch(0.78 0.14 275);
+    --accent-fg: oklch(0.16 0.02 275);
+    --accent-soft: oklch(0.29 0.06 275);
+    --ok: oklch(0.78 0.15 155);
+    --ok-soft: oklch(0.28 0.05 155);
+    --warn: oklch(0.82 0.13 85);
+    --warn-soft: oklch(0.3 0.05 85);
+    --danger: oklch(0.75 0.15 25);
+    --danger-soft: oklch(0.29 0.06 25);
+    --focus: oklch(0.78 0.14 275);
+    --shadow-sm: 0 1px 2px oklch(0 0 0 / 0.4);
+    --shadow-lg: 0 16px 40px -8px oklch(0 0 0 / 0.6), 0 2px 6px oklch(0 0 0 / 0.4);
+    --scrim: oklch(0 0 0 / 0.6);
+  }
+}
+
+:root[data-theme='dark'] {
+  --bg: oklch(0.175 0.014 275);
+  --surface: oklch(0.215 0.016 275);
+  --surface-sunken: oklch(0.155 0.013 275);
+  --sidebar: oklch(0.145 0.013 275);
+  --border: oklch(0.29 0.018 275);
+  --border-strong: oklch(0.4 0.022 275);
+  --text: oklch(0.94 0.008 275);
+  --text-muted: oklch(0.73 0.018 275);
+  --accent: oklch(0.72 0.15 275);
+  --accent-hover: oklch(0.78 0.14 275);
+  --accent-fg: oklch(0.16 0.02 275);
+  --accent-soft: oklch(0.29 0.06 275);
+  --ok: oklch(0.78 0.15 155);
+  --ok-soft: oklch(0.28 0.05 155);
+  --warn: oklch(0.82 0.13 85);
+  --warn-soft: oklch(0.3 0.05 85);
+  --danger: oklch(0.75 0.15 25);
+  --danger-soft: oklch(0.29 0.06 25);
+  --focus: oklch(0.78 0.14 275);
+  --shadow-sm: 0 1px 2px oklch(0 0 0 / 0.4);
+  --shadow-lg: 0 16px 40px -8px oklch(0 0 0 / 0.6), 0 2px 6px oklch(0 0 0 / 0.4);
+  --scrim: oklch(0 0 0 / 0.6);
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+}
+:root[data-theme='dark'] {
+  color-scheme: dark;
+}

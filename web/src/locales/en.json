@@ -1,0 +1,385 @@
+{
+  "app": { "name": "Serveur IA" },
+  "common": {
+    "loading": "Loading…",
+    "retry": "Try again",
+    "cancel": "Cancel",
+    "save": "Save",
+    "saved": "Changes saved.",
+    "saveFailed": "The operation failed. Check the details and try again.",
+    "delete": "Delete",
+    "actions": "Actions",
+    "soon": "soon",
+    "newTab": "(opens in a new tab)",
+    "brainUnreachable": "The brain is not responding",
+    "brainUnreachableHelp": "Check that the server is running (port 5080 in development), then try again.",
+    "notFound": "Page not found",
+    "notFoundHelp": "This address does not match any console page.",
+    "backHome": "Back to the dashboard"
+  },
+  "theme": {
+    "label": "Theme",
+    "system": "System theme",
+    "light": "Light theme",
+    "dark": "Dark theme"
+  },
+  "lang": { "label": "Language", "fr": "Français", "en": "English" },
+  "nav": {
+    "main": "Main navigation",
+    "menu": "Open the menu",
+    "skip": "Skip to content",
+    "dashboard": "Dashboard",
+    "tasks": "Tasks",
+    "modules": "Modules",
+    "llm": "LLM",
+    "audio": "Audio",
+    "system": "System",
+    "admin": "Administration"
+  },
+  "auth": {
+    "loginTitle": "Sign in",
+    "loginIntro": "Sign in to your server’s console.",
+    "userName": "Account name",
+    "password": "Password",
+    "login": "Sign in",
+    "logout": "Sign out",
+    "badCredentials": "Wrong account name or password."
+  },
+  "modules": {
+    "llm": {
+      "name": "LLM",
+      "desc": "Chat with language models and call them from your tools.",
+      "test": "Sends a short question to the model and waits for an answer."
+    },
+    "audio": {
+      "name": "Audio",
+      "desc": "Speech synthesis, transcription and voices.",
+      "test": "Speaks a short sentence and checks that sound is produced."
+    },
+    "studio": { "name": "Studio", "desc": "Image and video creation.", "test": "" },
+    "search": { "name": "Search", "desc": "Search and synthesis over sources.", "test": "" },
+    "engine": "Engine",
+    "gpus": "Cards",
+    "vram": "VRAM per card",
+    "ram": "Host RAM",
+    "fit": "Fit with this host",
+    "fits": "Fits",
+    "tooSmall": "Host too small",
+    "noEngine": "No engine installed for this module yet.",
+    "requirements": "Requirements of the {{name}} module",
+    "fit_partial": "Some engines of this module will not fit on this host.",
+    "fit_none": "No engine of this module fits on this host.",
+    "issue_gpus": "The host has fewer cards than required.",
+    "issue_vram": "No card has enough video memory.",
+    "issue_cc": "The cards are too old for this engine.",
+    "issue_ram": "The host memory is not enough."
+  },
+  "placeholder": {
+    "title": "The {{name}} page is coming soon",
+    "body": "The module is planned for a later version of the console. Its engines and API can already be configured from the administration.",
+    "enable": "Enable the module"
+  },
+  "setup": {
+    "title": "Server setup",
+    "subtitle": "Five steps from a blank machine to a server that answers. You can leave and resume at any time.",
+    "stepsLabel": "Setup steps",
+    "stepOf": "Step {{current}} of {{total}}",
+    "steps": {
+      "admin": "Administrator account",
+      "host": "Your machine",
+      "modules": "Modules",
+      "models": "Models and licenses",
+      "test": "Tests"
+    },
+    "back": "Back",
+    "next": "Continue",
+    "finish": "Finish setup",
+    "admin": {
+      "intro": "This account manages the server: accounts, access keys, modules. Pick a password you use nowhere else.",
+      "submit": "Create the account",
+      "confirm": "Confirm the password",
+      "passwordHint": "At least {{min}} characters.",
+      "errName": "The name must be at least 3 characters long.",
+      "errPassword": "The password must be at least {{min}} characters long.",
+      "errConfirm": "The two passwords do not match.",
+      "created": "Administrator account created",
+      "createdHelp": "You are signed in as {{name}}."
+    },
+    "host": {
+      "intro": "The server has examined your machine. Here is what it found and what could be a problem.",
+      "diagnostics": "Machine diagnostics",
+      "failed": "Could not read the machine information",
+      "os": "System",
+      "cpu": "Processor",
+      "cores_one": "{{count}} core",
+      "cores_other": "{{count}} cores",
+      "ram": "Memory",
+      "ramUse": "{{used}} used of {{total}}",
+      "gpus": "Graphics cards",
+      "rescan": "Detect again",
+      "continueAnyway": "You can continue without a detected card, but no model will start until this is fixed.",
+      "diag": {
+        "gpu": {
+          "ok": {
+            "title_one": "{{count}} NVIDIA card detected",
+            "title_other": "{{count}} NVIDIA cards detected",
+            "help": "The driver answers and the server can place models on it."
+          },
+          "fail": {
+            "title": "No NVIDIA card detected",
+            "help": "Install the up-to-date NVIDIA driver, then check that the nvidia-smi command lists your card. On Windows the driver goes on the Windows side: WSL2 shares it."
+          }
+        },
+        "platform": {
+          "ok": {
+            "title": "Compatible system: {{os}}",
+            "help": "Engines can run on it."
+          },
+          "warn": {
+            "title": "Windows without WSL2: {{os}}",
+            "help": "Engines are built for Linux. Run the server inside WSL2 (Ubuntu) so they start without workarounds."
+          }
+        },
+        "ram": {
+          "ok": {
+            "title": "{{gib}} GiB of memory",
+            "help": "Plenty to load models."
+          },
+          "warn": {
+            "title": "{{gib}} GiB of memory: a bit tight",
+            "help": "Plan for at least {{min}} GiB to load large models without slowing the machine down."
+          },
+          "fail": {
+            "title": "{{gib}} GiB of memory: not enough",
+            "help": "With so little memory, engines may fail to start. Add more RAM."
+          }
+        },
+        "vram": {
+          "ok": {
+            "title": "{{gib}} GiB of video memory",
+            "help": "Enough to run common-size models."
+          },
+          "warn": {
+            "title": "{{gib}} GiB of video memory: limited",
+            "help": "Under {{min}} GiB only small models will fit. Each module’s needs are detailed in the next step."
+          }
+        },
+        "temperature": {
+          "ok": {
+            "title": "Normal temperatures",
+            "help": "Highest reading: {{max}} °C."
+          },
+          "warn": {
+            "title": "Hot card: {{max}} °C",
+            "help": "Above {{limit}} °C the server avoids placing new models on this card. Check the cooling."
+          }
+        }
+      }
+    },
+    "modules": {
+      "intro": "Choose the modules to enable. Each one says what it asks of your machine; you can change your mind later in the administration.",
+      "none": "Enable at least one module to continue."
+    },
+    "models": {
+      "intro": "Models are downloaded once, then served from your disk. Each has its own license: read it and accept it before downloading.",
+      "accept": "I have read and accept the license",
+      "acceptNamed": "I have read and accept the {{license}} license",
+      "download": "Download",
+      "empty": "The chosen modules have no model to download for now.",
+      "summary": "{{ready}} of {{total}} model(s) ready.",
+      "notAllReady": "Some models are not ready. You can continue, but the next step’s tests will fail for the modules concerned."
+    },
+    "test": {
+      "intro": "Each enabled module makes one simple end-to-end call. A green check means everything works.",
+      "generic": "Makes a simple call to the module.",
+      "run": "Run the test",
+      "rerun": "Run again",
+      "runAll": "Test everything",
+      "ok": "Passed",
+      "fail": "Failed",
+      "allOkTitle": "Everything works",
+      "allOk": "Every module answers. Your server is ready.",
+      "someFail": "A test failed. Fix the cause (missing model, unavailable card…) and run it again, or finish and come back later."
+    }
+  },
+  "dashboard": {
+    "title": "Dashboard",
+    "subtitle": "Live state of the server.",
+    "profile": "Active profile",
+    "profileActivated": "Profile “{{name}}” activated.",
+    "live_open": "Live",
+    "live_connecting": "Reconnecting…",
+    "live_closed": "Offline",
+    "setupUnfinished": "Setup is not finished.",
+    "setupResume": "Resume setup",
+    "gpus": "Cards",
+    "noGpu": "No card detected",
+    "noGpuHelp": "Check the NVIDIA driver with the nvidia-smi command, then restart the server.",
+    "vramOf": "Video memory of {{name}}",
+    "free": "Free",
+    "temp_ok": "(normal)",
+    "temp_warn": "(high)",
+    "temp_danger": "(critical)",
+    "engines": "Engines",
+    "engine": "Engine",
+    "state": "State",
+    "gpusUsed": "Cards",
+    "log": "Log",
+    "logOf": "Log of the {{engine}} engine",
+    "lastLines": "Last lines ({{count}})",
+    "exitCode": "(code {{code}})",
+    "noEngine": "No engine running",
+    "noEngineHelp": "Engines start on the first request, then stop when room is needed.",
+    "instance": {
+      "Starting": "Starting",
+      "Ready": "Ready",
+      "Busy": "Busy",
+      "Stopping": "Stopping",
+      "Failed": "Failed",
+      "Exited": "Stopped"
+    },
+    "queue": "Queue",
+    "queueEmpty": "Nothing waiting",
+    "queueEmptyHelp": "Requests waiting for a card show up here.",
+    "priority": { "Interactive": "Interactive", "Batch": "Batch" }
+  },
+  "tasks": {
+    "title": "Tasks",
+    "subtitle": "Long-running jobs started from the console or the API.",
+    "task": "Task",
+    "module": "Module",
+    "state": "State",
+    "progress": "Progress",
+    "progressOf": "Progress of the {{kind}} task",
+    "created": "Created",
+    "started": "Started",
+    "ended": "Ended",
+    "priority": "Priority",
+    "id": "Identifier",
+    "info": "Details",
+    "result": "Result",
+    "error": "The task failed",
+    "cancel": "Cancel the task",
+    "empty": "No tasks",
+    "emptyHelp": "Tasks show up here as soon as a module starts one.",
+    "backToList": "All tasks",
+    "detailSubtitle": "{{module}} module",
+    "notFound": "Task not found",
+    "notFoundHelp": "It does not exist, or it belongs to another account.",
+    "states": {
+      "Queued": "Queued",
+      "Running": "Running",
+      "Succeeded": "Done",
+      "Failed": "Failed",
+      "Cancelled": "Cancelled"
+    }
+  },
+  "admin": {
+    "title": "Administration",
+    "subtitle": "Accounts, access keys, profiles, modules and models.",
+    "sections": "Administration sections",
+    "tabs": {
+      "accounts": "Accounts",
+      "keys": "Keys",
+      "profiles": "Profiles",
+      "modules": "Modules",
+      "models": "Models"
+    },
+    "forbiddenTitle": "Restricted",
+    "forbidden": "This section is reserved for administrators."
+  },
+  "accounts": {
+    "title": "Accounts",
+    "intro": "Everyone who signs in to the console has their own account and their own data.",
+    "new": "New account",
+    "createTitle": "New account",
+    "create": "Create the account",
+    "created": "Account “{{name}}” created.",
+    "role": "Role",
+    "roleAdmin": "Administrator",
+    "roleUser": "User",
+    "createdAt": "Created",
+    "you": "you",
+    "disable": "Disable",
+    "disableAria": "Disable the {{name}} account",
+    "disabled": "Disabled"
+  },
+  "keys": {
+    "title": "Access keys",
+    "intro": "A key gives a tool (SillyTavern, a script…) access to the API, for the scopes you choose.",
+    "new": "New key",
+    "createTitle": "New access key",
+    "create": "Create the key",
+    "name": "Name",
+    "nameHint": "To recognize the tool that uses it, for example “SillyTavern”.",
+    "scopes": "Scopes",
+    "scope": {
+      "llm": "Chat and text generation.",
+      "audio": "Speech synthesis and transcription.",
+      "mcp": "Tools exposed through MCP.",
+      "admin": "Server administration. Keep for trusted keys only."
+    },
+    "prefix": "Key start",
+    "lastUsed": "Last used",
+    "never": "Never",
+    "revoke": "Revoke",
+    "revokeAria": "Revoke the {{name}} key",
+    "revokeTitle": "Revoke the “{{name}}” key?",
+    "revokeHelp": "Tools using this key will lose access immediately. This cannot be undone.",
+    "revoked": "Key revoked.",
+    "revokedBadge": "Revoked",
+    "empty": "No keys",
+    "emptyHelp": "Create a key to connect an external tool to the API.",
+    "secretTitle": "Copy your key",
+    "secretOnce": "This key will never be shown again.",
+    "secretOnceHelp": "Copy it now and keep it somewhere safe. If you lose it, revoke it and create another one.",
+    "secretLabel": "Secret key",
+    "copy": "Copy",
+    "copied": "Key copied to the clipboard.",
+    "copyFailed": "Could not copy: select the key and copy it by hand.",
+    "secretDone": "I have copied the key"
+  },
+  "profiles": {
+    "title": "Profiles",
+    "intro": "A profile sets which engines may use which cards: normal use, gaming…",
+    "new": "New profile",
+    "createTitle": "New profile",
+    "create": "Create the profile",
+    "name": "Name",
+    "argsProfile": "Engine settings",
+    "argsProfileHint": "Name of the settings set passed to engines. Defaults to the profile name.",
+    "allowed": "Allowed engines",
+    "anyEngine": "Any engine, on any card",
+    "active": "Active",
+    "activate": "Activate",
+    "activateAria": "Activate the {{name}} profile",
+    "deleteAria": "Delete the {{name}} profile"
+  },
+  "modulesAdmin": {
+    "title": "Enabled modules",
+    "intro": "Enabling a module makes its engines available; disabling it deletes no data."
+  },
+  "models": {
+    "failed": "The download failed",
+    "progressLabel": "Download of {{id}}",
+    "state": {
+      "None": "Not downloaded",
+      "Pending": "Waiting",
+      "Downloading": "Downloading",
+      "Verifying": "Verifying",
+      "Ready": "Ready",
+      "Failed": "Failed"
+    }
+  },
+  "modelsAdmin": {
+    "title": "Models",
+    "disk": "Disk space",
+    "diskUse": "{{used}} used by models, {{free}} free",
+    "model": "Model",
+    "module": "Module",
+    "size": "Size",
+    "state": "State",
+    "empty": "No model declared",
+    "emptyHelp": "Models show up as soon as an installed engine declares some."
+  }
+}

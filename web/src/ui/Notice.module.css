@@ -1,0 +1,49 @@
+.notice {
+  display: flex;
+  gap: var(--space-3);
+  align-items: flex-start;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  font-size: var(--text-sm);
+  background: var(--surface-sunken);
+}
+.notice svg {
+  flex: none;
+  margin-top: 1px;
+}
+.notice strong {
+  display: block;
+  font-weight: 620;
+}
+.text {
+  color: var(--text-muted);
+}
+.info svg {
+  color: var(--accent);
+}
+.ok {
+  background: var(--ok-soft);
+}
+.ok svg,
+.ok strong {
+  color: var(--ok);
+}
+.warn {
+  background: var(--warn-soft);
+}
+.warn svg,
+.warn strong {
+  color: var(--warn);
+}
+.danger {
+  background: var(--danger-soft);
+}
+.danger svg,
+.danger strong {
+  color: var(--danger);
+}
+.warn .text,
+.danger .text,
+.ok .text {
+  color: var(--text);
+}
