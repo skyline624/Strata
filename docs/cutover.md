@@ -8,14 +8,14 @@ It records what runs now, what each client must change, how to go back, and how 
 | | |
 |---|---|
 | Folder | `/mnt/donnees/serveur-ia-prod` |
-| Code | `repo/`: clone of `main`, local tag `prod-2026-11-16` (no GitHub release). Image `ghcr.io/skyline624/serveur-ia:prod-2026-11-16b` (Video and Image modules), built from `main` 44602fd plus two local patches (see "Video and Image" below). The previous image `prod-2026-11-16` (id `6af7d8ba6dc4`) is kept for the rollback |
+| Code | `repo/`: clone of `main`, local tag `prod-2026-11-16` (no GitHub release). Image `ghcr.io/skyline624/serveur-ia:prod-2026-11-16c` (Video, Image and Music modules), built from `main` 9bcdd3a32 (local tag `prod-2026-11-16c`, tree clean: the two patches below are upstream since e9e7f944b). Previous images kept for the rollback: `prod-2026-11-16b` (id `c840660c5ffd`, Video and Image), `prod-2026-11-16` (id `6af7d8ba6dc4`) |
 | Compose | `repo/deploy/compose.yaml` plus `compose.prod.yaml` (next to `repo/`); `repo/deploy/.env` selects both through `COMPOSE_FILE` |
 | Address | `https://192.168.1.33` (port 443, also `https://127.0.0.1`), self-signed certificate (names `192.168.1.33`, `serveur-ia`) |
 | Data | `data/` (database, media, TLS, links to the Strata and Maya packs), `models/` (links), `engines/` (voice, strata, maya, video-h3, video-ltx, image-qwen), `backups/<timestamp>/` (database copies taken before an update) |
 | Weights | read only: `/mnt/donnees/strata`, `/mnt/donnees/maya/models/Maya-S24`, `voice-models/` (copy of the voice models), `/mnt/donnees/studio/modeles` (old studio weights and LoRA, mounted at `/studio`). Imported without copy |
 | Engine artifacts | `artifacts/` (`voice-0.1.0`, `strata-0.1.58`, `maya-1.1.56`, `video-h3-0.1.0`, `video-ltx-0.1.0`, `image-qwen-0.1.0`, each with its `.sha256`) |
 | Accounts, keys | `IDENTIFIANTS.txt` (mode 600, owner `pc`): the `admin` console account and one key per client |
-| Profile, modules | profile `normal`; modules LLM, Audio, Video and Image enabled |
+| Profile, modules | profile `normal`; modules LLM, Audio, Video, Image and Music enabled |
 | Restart | `restart: unless-stopped`; the container comes back with the machine |
 
 `compose.prod.yaml` adds to the stock compose file: the loopback listener `127.0.0.1:443`, the read-only weight mounts, the
@@ -137,7 +137,7 @@ Order followed, to repeat on a rebuild:
 5. LoRA: `POST /api/loras/import` with a console session of `admin` (an admin key is refused: the route wants a console user or a key with the `video` or `image` scope):
    `{"name": "zq7vex-h3-1000", "baseModel": "minimax-h3", "path": "/studio/loras/zq7vex-h3-1000.safetensors"}`, same for 2000 and 3000.
 
-Two patches are in the image and in the installed `image-qwen` (local, not committed when this was written):
+Two patches were in the image and in the installed `image-qwen` when this was written (not committed then; merged upstream in e9e7f944b, so the `prod-2026-11-16c` image carries them from the repository):
 
 - `ModelStore.ImportAsync` and `POST /api/models/import`: new optional `alternatives` list. A file named there keeps its own size and sha256 (recorded as they
   are) instead of those of the manifest, which an alternative DiT cannot have. Without it the import of the Stubelius and NoctQ DiT is refused with 422.
@@ -160,6 +160,26 @@ Checked on the day (through `https://127.0.0.1`, admin key or console session, r
 | Image edit from a generated image, 20 steps, strength 0.7 | 51 s warm |
 | Chat (Strata) sent 5 s into a video | waited for the video (98 s), Strata started, answer after 249 s in all; then a video evicted Strata (134 s), then a chat evicted the video engine (134 s) |
 | Console pages | `/video/create`, `/video/library`, `/video/montage`, `/image/create`, `/image/library` answer 200 and the bundle holds the routes (not rendered in a browser: that needs the admin password) |
+
+## Music (deployed 2026-11-16, image `prod-2026-11-16c`)
+
+Update done as in "Updating": the brain was stopped (21 s), `data/serveur-ia.db` copied to `backups/20261116-163759/` (integrity check ok), `repo/` reset to
+`origin/main` 9bcdd3a32 (its five modified files were identical to e9e7f944b, the copy of the old diff is `local-patches-before-9bcdd3a.diff`), image built, `.env`
+set to `prod-2026-11-16c`, `docker compose up -d`. The migration `Music` (tables `music_Playlists`, `music_PlaylistTracks`) applied at start; `/health` 200; SkiaSharp
+native (`/opt/serveur-ia/app/libSkiaSharp.so`) loads (the thumbnail endpoint answers). The Music module needs no engine and no new model.
+`ops/e2e-music.py` is the end-to-end script (console session, data created and removed through the API).
+
+## Rolling back from Music
+
+The Music migration changes the database: restore the copy taken before the update and start the previous image.
+
+```sh
+cd /mnt/donnees/serveur-ia-prod/repo/deploy && docker compose stop
+cp -a /mnt/donnees/serveur-ia-prod/backups/20261116-163759/serveur-ia.db /mnt/donnees/serveur-ia-prod/data/serveur-ia.db
+sed -i "s/^SERVEURIA_TAG=.*/SERVEURIA_TAG=prod-2026-11-16b/" .env && docker compose up -d
+```
+
+Everything written since the backup (playlists, media, keys, accounts) is lost with the database copy; library files stay on disk.
 
 ## Rolling back from Video and Image
 
