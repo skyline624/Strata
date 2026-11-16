@@ -3,8 +3,11 @@ namespace ServeurIa.Modules.Audio.Pipeline;
 /// <summary>Voice matching knobs, bound from the <c>Audio</c> configuration section (env <c>SERVEURIA_Audio__Threshold</c>...).</summary>
 public sealed class AudioOptions
 {
-    /// <summary>Minimum cosine similarity to accept a person. Calibrated for ERes2Net, see docs/audio-calibration.md.</summary>
-    public double Threshold { get; set; } = 0.75;
+    /// <summary>
+    /// Minimum cosine similarity to accept a person. 0.55 for ERes2Net embeddings (the former pyannote system used 0.75):
+    /// different voices stayed under 0.42 on the test recordings, the same voice has a median of 0.70 to 0.78. See docs/audio-calibration.md.
+    /// </summary>
+    public double Threshold { get; set; } = 0.55;
 
     /// <summary>The best person must beat the runner-up by at least this much.</summary>
     public double Margin { get; set; } = 0.08;

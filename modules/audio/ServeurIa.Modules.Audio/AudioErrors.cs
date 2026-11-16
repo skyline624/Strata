@@ -35,12 +35,29 @@ public static class AudioErrors
             }
         });
 
-    /// <summary>Kestrel caps request bodies at 30 MB; uploads of recordings need more. The feature is absent or read-only under TestServer.</summary>
-    public static void AllowBody(HttpRequest request, long bytes)
+    /// <summary>
+    /// Reads an upload. Kestrel caps request bodies at 30 MB, so the limit is raised first (the feature is absent or
+    /// read-only under TestServer). A body that is not multipart, or is malformed, is a 400.
+    /// </summary>
+    public static async Task<IFormCollection> ReadFormAsync(HttpRequest request, long maxBytes, CancellationToken ct)
     {
         if (request.HttpContext.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } feature)
         {
-            feature.MaxRequestBodySize = bytes;
+            feature.MaxRequestBodySize = maxBytes;
+        }
+
+        if (!request.HasFormContentType)
+        {
+            throw new AudioException(400, "Send the request as multipart/form-data.");
+        }
+
+        try
+        {
+            return await request.ReadFormAsync(ct);
+        }
+        catch (InvalidDataException ex)
+        {
+            throw new AudioException(400, $"The multipart body is malformed: {ex.Message}");
         }
     }
 

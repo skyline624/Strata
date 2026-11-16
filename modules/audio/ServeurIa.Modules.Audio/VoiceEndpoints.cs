@@ -28,13 +28,7 @@ public static class VoiceEndpoints
 
         group.MapPost("/", async (HttpRequest request, BrainDbContext db, ICurrentAccount current, IOptions<BrainOptions> brain, TimeProvider time, CancellationToken ct) =>
         {
-            AudioErrors.AllowBody(request, MaxReferenceBytes + (1 << 20));
-            if (!request.HasFormContentType)
-            {
-                throw new AudioException(400, "Send the voice as multipart/form-data.");
-            }
-
-            var form = await request.ReadFormAsync(ct);
+            var form = await AudioErrors.ReadFormAsync(request, MaxReferenceBytes + (1 << 20), ct);
             if (!string.Equals(form["consent"], "true", StringComparison.OrdinalIgnoreCase))
             {
                 throw new AudioException(400, "Consent is required: confirm you may use this voice.");

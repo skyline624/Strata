@@ -176,8 +176,14 @@ public sealed partial class PersonRegistry(BrainDbContext db, IOptions<AudioOpti
         await db.SaveChangesAsync(ct);
     }
 
-    public async Task PurgePrintsAsync(Person person, CancellationToken ct) =>
+    public async Task PurgePrintsAsync(Person person, CancellationToken ct)
+    {
         await db.Set<VoicePrint>().Where(p => p.PersonId == person.Id).ExecuteDeleteAsync(ct);
+        foreach (var stale in db.ChangeTracker.Entries<VoicePrint>().Where(e => e.Entity.PersonId == person.Id).ToList())
+        {
+            stale.State = EntityState.Detached;
+        }
+    }
 
     public async Task<List<PersonDto>> ListAsync(CancellationToken ct)
     {

@@ -41,13 +41,7 @@ public static class OpenAiEndpoints
 
     private static async Task<IResult> Transcribe(HttpContext http, ICurrentAccount current, TranscriptionPipeline pipeline, AudioEngineClient engine, CancellationToken ct)
     {
-        AudioErrors.AllowBody(http.Request, TranscriptionEndpoints.MaxUploadBytes);
-        if (!http.Request.HasFormContentType)
-        {
-            throw new AudioException(400, "Send the audio as multipart/form-data with a 'file' part.");
-        }
-
-        var form = await http.Request.ReadFormAsync(ct);
+        var form = await AudioErrors.ReadFormAsync(http.Request, TranscriptionEndpoints.MaxUploadBytes, ct);
         if (form.Files.GetFile("file") is not { Length: > 0 } file)
         {
             throw new AudioException(400, "The 'file' part is missing or empty.");
@@ -92,7 +86,7 @@ public static class OpenAiEndpoints
             "verbose_json" => Results.Json(new
             {
                 task = "transcribe",
-                language = transcript.Language,
+                language = string.IsNullOrEmpty(transcript.Language) ? LanguageDetector.Detect(transcript.Text) : transcript.Language,
                 duration = transcript.DurationSeconds,
                 text = transcript.Text,
                 segments = segments

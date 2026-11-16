@@ -136,7 +136,8 @@ public sealed class TranscriptionPipeline(
 
         var transcription = await db.Set<Transcription>().IgnoreQueryFilters().FirstAsync(t => t.Id == id, ct);
         Stored.Set(transcription, turns, speakers);
-        transcription.Language = string.IsNullOrEmpty(analysis.Transcript.Language) ? request.Language : analysis.Transcript.Language;
+        transcription.Language = new[] { analysis.Transcript.Language, request.Language }.FirstOrDefault(l => !string.IsNullOrEmpty(l))
+            ?? LanguageDetector.Detect(analysis.Transcript.Text);
         transcription.DurationSeconds = analysis.Transcript.DurationSeconds;
         transcription.Status = TranscriptionStatus.Succeeded;
         await db.SaveChangesAsync(ct);

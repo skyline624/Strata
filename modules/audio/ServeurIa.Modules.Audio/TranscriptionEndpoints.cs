@@ -92,13 +92,7 @@ public static class TranscriptionEndpoints
 
     private static async Task<IResult> Upload(HttpRequest request, ICurrentAccount current, TranscriptionPipeline pipeline, CancellationToken ct)
     {
-        AudioErrors.AllowBody(request, MaxUploadBytes);
-        if (!request.HasFormContentType)
-        {
-            throw new AudioException(400, "Send the audio as multipart/form-data with a 'file' part.");
-        }
-
-        var form = await request.ReadFormAsync(ct);
+        var form = await AudioErrors.ReadFormAsync(request, MaxUploadBytes, ct);
         if (form.Files.GetFile("file") is not { Length: > 0 } file)
         {
             throw new AudioException(400, "The 'file' part is missing or empty.");
