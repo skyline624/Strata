@@ -27,7 +27,8 @@ requirements:
   vramMibPerGpu: 23200   # measured on 2x RTX 3090, normal profile (game: about 21000 with an image)
   hostRamMib: 73728   # measured: 69 GB of RAM lost on the host (the process maps about 94 GB)
   minComputeCapability: "8.6"
-  startupTimeoutSeconds: 600   # measured 83-154 s with the files in the page cache
+  startupTimeoutSeconds: 1200  # 83-154 s warm, 553 s seen cold on 2026-11-16 (under investigation)
+  idleTimeoutSeconds: 0        # stay loaded; another engine needing the GPUs still evicts it
 profiles:
   normal:
     args: []
