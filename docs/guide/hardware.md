@@ -15,10 +15,10 @@ context. Maya's game profile uses about 18.3 GB per card.
 
 ## Reading the table
 
-- **Both LLM engines and the voice engine at once** need the cards the scheduler can give them. The brain is the only
-  arbiter of the cards (ADR 0001): it stops an idle engine to start another, it never preempts a running request.
-  Strata on two cards leaves about 1 GB free on each, so voice then waits for Strata to be evicted. With the default
-  profile an interactive request gets priority over a batch one.
+- **LLM and voice together.** The brain is the only arbiter of the cards (ADR 0001): it stops an idle engine to start
+  another and never preempts a running request. Strata and Maya take both cards. Voice asks for no card at minimum, so it
+  starts next to them and runs on the CPU (transcription and diarization are CPU-bound anyway; F5-TTS cloning is about six
+  times slower than on a card). The two LLM engines exclude each other: starting one stops the other when it is idle.
 - **RAM is the limit on most machines.** The LLM engines map their weights and lock part of them in memory. The
   container is started with `ipc: host` and `memlock: unlimited` for that. If the host (or WSL) has less than the figure,
   the wizard warns and the engine will not start.
