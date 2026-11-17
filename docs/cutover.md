@@ -8,14 +8,14 @@ It records what runs now, what each client must change, how to go back, and how 
 | | |
 |---|---|
 | Folder | `/mnt/donnees/serveur-ia-prod` |
-| Code | `repo/`: clone of `main`, local tag `prod-2026-11-16` (no GitHub release). Image `ghcr.io/skyline624/serveur-ia:prod-2026-11-16e` (4aa20b4e5, Anthropic system role and effort; previous `prod-2026-11-16d` kept for the rollback; Video, Image and Music modules, with songs), built from `main` e59495318 (local tag `prod-2026-11-16d`, tree clean). Previous images kept for the rollback: `prod-2026-11-16c` (Video, Image, Music playlists; built from 9bcdd3a32), `prod-2026-11-16b` (id `c840660c5ffd`, Video and Image), `prod-2026-11-16` (id `6af7d8ba6dc4`) |
+| Code | `repo/`: clone of `main`. Image `ghcr.io/skyline624/serveur-ia:prod-2026-11-18b` (761ec3b85: Search console and companions, OSINT preview, Playwright driver permissions and missing publication dates). Previous images are kept for rollback. |
 | Compose | `repo/deploy/compose.yaml` plus `compose.prod.yaml` (next to `repo/`); `repo/deploy/.env` selects both through `COMPOSE_FILE` |
 | Address | `https://192.168.1.33` (port 443, also `https://127.0.0.1`), self-signed certificate (names `192.168.1.33`, `serveur-ia`) |
 | Data | `data/` (database, media, TLS, links to the Strata and Maya packs), `models/` (links), `engines/` (voice, strata, maya, video-h3, video-ltx, image-qwen, music-yue2), `backups/<timestamp>/` (database copies taken before an update) |
 | Weights | read only: `/mnt/donnees/strata`, `/mnt/donnees/maya/models/Maya-S24`, `voice-models/` (copy of the voice models), `/mnt/donnees/studio/modeles` (old studio weights, LoRA and the YuE2 models under `musique/`, mounted at `/studio`). Imported without copy |
 | Engine artifacts | `artifacts/` (`voice-0.1.0`, `strata-0.1.58`, `maya-1.1.56`, `video-h3-0.1.0`, `video-ltx-0.1.0`, `image-qwen-0.1.0`, `music-yue2-0.1.0`, each with its `.sha256`) |
 | Accounts, keys | `IDENTIFIANTS.txt` (mode 600, owner `pc`): the `admin` console account and one key per client |
-| Profile, modules | profile `normal`; modules LLM, Audio, Video, Image and Music enabled |
+| Profile, modules | profile `normal`; LLM, Audio, Video, Image, Music and Search enabled. Compose profile `search` starts SearXNG and Playwright; OSINT remains a simulated console preview. |
 | Restart | `restart: unless-stopped`; the container comes back with the machine |
 
 `compose.prod.yaml` adds to the stock compose file: the loopback listener `127.0.0.1:443`, the read-only weight mounts, the
@@ -249,6 +249,26 @@ sed -i "s/^SERVEURIA_TAG=.*/SERVEURIA_TAG=prod-2026-11-16d/" .env && docker comp
 ```
 
 The database was not migrated by this update, so the copy in `backups/20261116-235952/` is only needed if data is damaged.
+
+## Search and OSINT preview (2026-11-18, image `prod-2026-11-18b`)
+
+The Search backend and console are deployed, with SearXNG and Playwright in the `search` compose profile. Their URLs and the generated SearXNG secret are kept in `repo/deploy/.env`; neither companion publishes a host port. The browser only reaches the Internet through the brain's filtering proxy.
+
+The first pre-Search backup is `backups/20261118-003342-search/` (database through the SQLite backup API, integrity checked, `.env` and `compose.prod.yaml`). The final update backup is `backups/20261118-003957-search/`. Models, engine artifacts and client credentials were preserved. Search migrations apply on startup. The Search module was enabled while preserving the other module selections.
+
+The console has research, history, raw search, page reading and administrator settings. It shows actual model/browser health, live queries and page outcomes, partial answers, citations and HTML/PDF/JavaScript source badges, in French and English.
+
+Checks:
+
+- Web build and lint pass; all 210 web tests pass with file parallelism disabled. Two existing chat tests were timing-sensitive in the parallel run and pass in isolation and in the complete serial run.
+- Server .NET suite: 766 passed, 18 Music tests skipped without ffmpeg. All 57 Music tests then pass in the SDK image with ffmpeg. The publication-date fix passes all 29 Search unit tests; formatting passes.
+- Real production APIs: search returns five results; direct HTML and forced browser reads succeed; loopback, LAN and metadata URLs are refused with 400. A French research succeeds in 147.5 s including Maya's cold start, with two queries, four pages/references and a partial answer observed. An unsourced-paragraph warning is retained. Cancellation returns 204 and the research becomes Cancelled. Only the two generated test researches were deleted.
+- The Playwright NuGet driver initially had owner-only execution. The Dockerfile now grants execution to the runtime user and runs `node --version` as that user during the build.
+- Undated pages return `published: null`, rather than year 1.
+
+The existing OSINT mock-up from the Claude Code session is versioned at `web/public/mockups/osint.html` and served at `/mockups/osint.html`, linked as **OSINT · Maquette** in the administrator menu. Its scans, findings and settings are explicitly simulated; it does not call SpiderFoot. The functional backend on `feat/osint` is not merged or deployed by this update.
+
+Rollback to `prod-2026-11-18a` only reverts the publication-date fix and needs no database restore. Rolling back to `prod-2026-11-16e` requires stopping the brain, restoring the pre-Search database and `.env` from `backups/20261118-003342-search/`, then starting the previous image. Restoring that database loses writes made since the backup; the old model and media files remain on disk.
 
 ## Rolling back from Songs
 
