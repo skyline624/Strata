@@ -76,6 +76,16 @@ public sealed class ModelTests : IDisposable
     }
 
     [ModelsFact]
+    public async Task AVoiceEmbeddingHas512Values()
+    {
+        // The vector length voice prints are stored and compared in (the former pyannote registry used 256, so it cannot be imported).
+        var embedder = Own(new VoiceEmbedder(_options, NullLogger<VoiceEmbedder>.Instance));
+        var samples = await Models.LoadAsync(Models.Audio("3-two-speakers-en.wav"), VoiceEmbedder.SampleRate, _options);
+
+        Assert.Equal(512, embedder.Embed(samples[..(5 * VoiceEmbedder.SampleRate)]).Length);
+    }
+
+    [ModelsFact]
     public void KokoroSpeaksSomething()
     {
         var kokoro = Own(new KokoroSynthesizer(_options, _onnx, NullLogger<KokoroSynthesizer>.Instance));
