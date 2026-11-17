@@ -48,7 +48,7 @@ public static partial class PageCleaner
         }
 
         var title = !string.IsNullOrWhiteSpace(article.Title) ? article.Title : document.Title ?? "";
-        DateTimeOffset? published = article.PublicationDate is { } date ? new DateTimeOffset(DateTime.SpecifyKind(date, DateTimeKind.Utc)) : null;
+        DateTimeOffset? published = article.PublicationDate is { } date && date != DateTime.MinValue ? new DateTimeOffset(DateTime.SpecifyKind(date, DateTimeKind.Utc)) : null;
         return new CleanedPage(Collapse(title), string.IsNullOrWhiteSpace(article.Author) ? null : Collapse(article.Author), language ?? article.Language?.Split('-')[0].ToLowerInvariant(), published, markdown);
     }
 
