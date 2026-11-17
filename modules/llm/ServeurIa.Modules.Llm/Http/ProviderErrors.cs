@@ -5,11 +5,12 @@ using ServeurIa.Core.Scheduling;
 
 namespace ServeurIa.Modules.Llm.Http;
 
-/// <summary>The two wire formats the public API speaks.</summary>
+/// <summary>The wire formats the public API speaks (LibreTranslate for the translation routes).</summary>
 public enum Provider
 {
     OpenAi,
     Anthropic,
+    LibreTranslate,
 }
 
 /// <summary>A failure reported to the caller in the envelope of the provider it called.</summary>
@@ -44,11 +45,13 @@ public sealed class LlmApiException(int status, string message, string? code = n
     };
 }
 
-/// <summary>Error bodies: <c>{"error":{message,type,param,code}}</c> for OpenAI, <c>{"type":"error","error":{type,message}}</c> for Anthropic.</summary>
+/// <summary>Error bodies: <c>{"error":{message,type,param,code}}</c> for OpenAI, <c>{"type":"error","error":{type,message}}</c> for Anthropic, <c>{"error":"message"}</c> for LibreTranslate.</summary>
 public static class ProviderErrors
 {
-    public static JsonObject Body(Provider provider, LlmApiException e) => provider == Provider.OpenAi
-        ? new JsonObject
+    public static JsonObject Body(Provider provider, LlmApiException e) => provider switch
+    {
+        Provider.LibreTranslate => new JsonObject { ["error"] = e.Message },
+        Provider.OpenAi => new JsonObject
         {
             ["error"] = new JsonObject
             {
@@ -57,12 +60,13 @@ public static class ProviderErrors
                 ["param"] = e.Param,
                 ["code"] = e.Code,
             },
-        }
-        : new JsonObject
+        },
+        _ => new JsonObject
         {
             ["type"] = "error",
             ["error"] = new JsonObject { ["type"] = AnthropicType(e.Status), ["message"] = e.Message },
-        };
+        },
+    };
 
     public static Task WriteAsync(HttpResponse response, Provider provider, LlmApiException e, CancellationToken ct = default)
     {

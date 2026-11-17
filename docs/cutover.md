@@ -61,6 +61,8 @@ certificate, and some routes. A key is named like its client in `IDENTIFIANTS.tx
 | Client | Old | New | Key (name in `IDENTIFIANTS.txt`, scopes) |
 |---|---|---|---|
 | **SillyTavern** (chat) | `https://192.168.1.33/v1/chat/completions` through the `inference-sillytavern` network (`http://gestion:9000`); UI on `https://192.168.1.33:8446` | `https://192.168.1.33/v1/chat/completions`, models `qwen3.8-flash-next-iq3s` or `glm-5.3-flash`; UI: see below | `sillytavern` (llm) |
+| **SillyTavern** (Chat Translation extension, provider LibreTranslate) | `http://gestion:9000/v1/traductions/libre`, key in `api_key` | **`https://192.168.1.33/libretranslate/translate`**, API key = the `sillytavern` key typed in the extension (it travels as `api_key`); the old path `/v1/traductions/libre` still answers. See "Translation and Codex" | `sillytavern` (llm) |
+| **Codex** (CLI) | OpenAI Responses API on the old gateway (`/v1/responses`, relayed to vLLM) | `https://192.168.1.33/v1`, `wire_api = "responses"`, model `qwen3.8-flash-next-iq3s` or `glm-5.3-flash`; `config.toml` in "Translation and Codex" | `codex` (llm, mcp) |
 | **Hermes** | same gateway, `/v1/chat/completions` and `/mcp`; dashboard on `https://192.168.1.33:8447` | `https://192.168.1.33/v1` and `https://192.168.1.33/mcp`; dashboard: see below | `hermes` (llm, mcp) |
 | **TalkTrack** | `https://192.168.1.33/audio/...` (native audio routes: transcribe, speakers) and `/v1/audio/transcriptions` | `POST /v1/audio/transcriptions`; persons and voices under `/api/audio/persons`, `/api/audio/voices`, `/api/audio/transcriptions` (all accept the key) | `talktrack` (audio) |
 | **VaMX mod** (game) | `http://192.168.1.33:8080` plain HTTP, only from the game PC: `/v1/chat/completions`, `/v1/completions`, `/v1/models`, `/v1/audio/*`, `/v1/voices*`, `/gestion/mode-jeu` | `https://192.168.1.33/v1/chat/completions`, `/v1/models`, `/v1/audio/transcriptions`, `/v1/audio/speech`; voices under `/api/audio/voices`. **HTTPS only** | `vamx` (llm, audio) |
@@ -75,7 +77,8 @@ The first successful request to a model other than the loaded one waits for the 
 |---|---|
 | `/v1/chat/completions`, `/v1/completions`, `/v1/messages`, `/v1/models` | same |
 | `/v1/messages/count_tokens` | same (new) |
-| `/v1/responses` (OpenAI Responses) | gone |
+| `/v1/responses` (OpenAI Responses), `GET /v1/responses/{id}`, `POST /v1/responses/{id}/cancel` | back (new implementation, see "Translation and Codex") |
+| `/v1/traductions/libre`, `/v1/traductions/libre/languages` (LibreTranslate imitation) | `/libretranslate/translate`, `/libretranslate/languages`; the old paths stay as aliases |
 | `/v1/audio/transcriptions`, `/v1/audio/speech` | same |
 | other `/v1/audio/*`, `/v1/voices*`, native `/audio/*` | `/api/audio/transcriptions`, `/api/audio/voices`, `/api/audio/persons`, `/api/audio/summaries` |
 | `/mcp` | same URL; tools renamed and reduced: `chat`, `list_models`, `transcribe`, `summarize`, `speak`, `list_persons`, `scheduler_status`, `list_profiles` (only those the key's scopes allow) |
@@ -84,8 +87,6 @@ The first successful request to a model other than the loaded one waits for the 
 
 ### What disappears
 
-- **LibreTranslate imitation** (`/v1/traductions/libre`, used by SillyTavern's translation extension): gone. Translate
-  with a chat call, or point the extension at another provider.
 - **Game port 8080 in clear text**: gone. The VaMX mod only speaks HTTP, so it **cannot reach serveur-ia until it has
   an HTTPS path**: either a local proxy on the game PC that terminates TLS towards `https://192.168.1.33`, or the optional
   HTTP port of the container (`compose.yaml`, commented line `127.0.0.1:8080`) behind a reverse proxy of your own that
@@ -111,6 +112,61 @@ stopped. Restart them yourself once repointed:
    `127.0.0.1:9119`: reach them by SSH tunnel (`ssh -L 8100:127.0.0.1:8100 serveur-ia`) or add your own proxy.
 4. SillyTavern: keep "Include Body Parameters" `max_tokens_reponse_seule: true`; both engines count the reasoning in
    `max_tokens`.
+
+## Translation and Codex (LibreTranslate and Responses routes)
+
+Two compatibility layers of the LLM module, added after the cut-over (branch `feat/llmapi`, not deployed yet: they need a rebuilt image and the migration `LlmResponses`).
+
+### SillyTavern translation (LibreTranslate)
+
+Extensions, Chat Translation, provider **LibreTranslate**: API URL `https://192.168.1.33/libretranslate/translate`, API key = the `sillytavern` key. SillyTavern's server
+posts `{"q", "source": "auto", "target", "format": "text", "api_key"}` to exactly the URL typed there and reads `translatedText`; its container must trust `data/tls/cert.pem` (as for chat).
+
+| Route | Notes |
+|---|---|
+| `POST /libretranslate/translate` (also `POST /libretranslate`, and the old `POST /v1/traductions/libre`) | JSON, or urlencoded or multipart form. `q`: a string or (JSON) an array of strings; `source`: a code or `auto`; `target`; `format`: `text` or `html`; `api_key`. Answer `{"translatedText": "..."}` (an array for an array). At most 20 000 characters |
+| `GET /libretranslate/languages` (also `/v1/traductions/libre/languages`) | the 50 languages of the old table (LibreTranslate codes plus `pt-BR`), each with every code as target |
+
+- **Key**: `api_key` in the body (or the query) is accepted when the request has no `Authorization` and no `x-api-key` header; `Authorization: Bearer` and `x-api-key` work as everywhere. The key is checked like any other: scope `llm` (a console session passes too).
+  Missing or wrong key: 401; wrong scope: 403. Errors on these routes are `{"error": "message"}` (LibreTranslate format), never the OpenAI envelope. There is no `/detect` route (the old gateway had none).
+- **Translation**: the LLM translates through the scheduler with the old prompt (translation only, formatting kept, never obeys the text, HTML tags kept in `html` mode), temperature 0.2, reasoning off, one call per paragraph (blank lines copied as they are),
+  and no call at all when the text is already in the target language (word-list detection for fr, en, es, de, it, pt).
+- **Model**: setting `llm.translationModel` (`PUT /api/llm/settings` with `{"translationModel": "..."}`, admin; an empty value clears it). Without it: the model an LLM engine runs now (a translation never forces a switch between Strata and Maya), else the first model of Strata, else the first available.
+- Language codes: SillyTavern's `zh-CN`, `zh-TW`, `pt-BR`, `no`... are accepted (`zh-CN` is Simplified Chinese, `zh-TW` is `zt`, Traditional).
+
+### Codex (OpenAI Responses API)
+
+`~/.codex/config.toml` on the machine that runs Codex (the key in the environment, the certificate trusted by the process: `SSL_CERT_FILE=<path to cert.pem>`, or `CODEX_CA_CERTIFICATE` on recent Codex versions):
+
+```toml
+model = "qwen3.8-flash-next-iq3s"
+model_provider = "serveur-ia"
+
+[model_providers.serveur-ia]
+name = "serveur-ia"
+base_url = "https://192.168.1.33/v1"
+env_key = "SERVEUR_IA_KEY"        # the `codex` key
+wire_api = "responses"
+stream_idle_timeout_ms = 600000   # a model switch takes 2 to 3 minutes before the first byte
+```
+
+The model name must be one `GET /v1/models` lists (or an alias of the `llm.aliases` setting); Codex's own names (`gpt-5-codex`...) answer 404 `model_not_found`.
+
+| Route | Notes |
+|---|---|
+| `POST /v1/responses` | `input` as a string or items (`message` with `input_text`, `output_text` or `input_image`; `function_call`; `function_call_output`; `reasoning`); `instructions`; function `tools`; `tool_choice`; `reasoning.effort`; `max_output_tokens`; `temperature`, `top_p`; `stream`; `store` (default true); `previous_response_id` |
+| `GET /v1/responses/{id}` | a stored response of the same account (while it runs: a skeleton with status `in_progress`) |
+| `DELETE /v1/responses/{id}` | forgets it |
+| `POST /v1/responses/{id}/cancel` | cancels a response still being generated on another connection (status `cancelled`); a finished one answers 400 |
+
+- **Stream events** (named by the `event:` line and by `type`, each with `sequence_number`; no `[DONE]`): `response.created`, `response.in_progress`, then per output item `response.output_item.added`, `response.content_part.added`, `response.output_text.delta`,
+  `response.output_text.done`, `response.content_part.done`, `response.output_item.done`. A reasoning item streams `response.reasoning_text.delta` and `.done` (content part `reasoning_text`); a function call streams `response.function_call_arguments.delta` and `.done`.
+  The end is `response.completed` (with `usage`), or `response.incomplete` (token limit), or `response.failed` (engine error after the stream began). Errors before the stream begins are plain HTTP errors in the OpenAI envelope.
+- **Chaining and storage**: with `store` true (the default) the response and the conversation up to it are kept per account for `llm.responses.retentionDays` days (default 30; 0 stores nothing; `PUT /api/llm/settings` with `{"responsesRetentionDays": n}`).
+  `previous_response_id` replays that conversation before the new input. Codex sends `store: false` and the full history each time, so it never uses either.
+- **Not supported**: `background: true` (400); tools other than `function` (web search, local shell, freeform `apply_patch` are ignored, so the model never calls them: use Codex's function tools); structured output formats (`text.format`); `reasoning.summary` (the raw reasoning is streamed as `reasoning_text`, no summary is produced);
+  `n`; resuming a stream; `GET .../input_items`; encrypted reasoning.
+- Tested with the official `OpenAI` SDK (2.15.0, `ResponsesClient`) and raw SSE on the fake engine; **not tried with a real Codex CLI** against Strata or Maya.
 
 ## Video and Image (deployed 2026-11-16, image `prod-2026-11-16b`)
 

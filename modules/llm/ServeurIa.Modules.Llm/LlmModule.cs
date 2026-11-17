@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -10,13 +11,16 @@ using ServeurIa.Modules.Llm.Anthropic;
 using ServeurIa.Modules.Llm.Conversations;
 using ServeurIa.Modules.Llm.Engine;
 using ServeurIa.Modules.Llm.Http;
+using ServeurIa.Modules.Llm.LibreTranslate;
 using ServeurIa.Modules.Llm.OpenAi;
+using ServeurIa.Modules.Llm.Responses;
 
 namespace ServeurIa.Modules.Llm;
 
 /// <summary>
-/// Language models: the OpenAI and Anthropic compatible API (<c>/v1</c>), and the conversations of the console chat
-/// (<c>/api/llm/conversations</c>). Requests reach engines only through the scheduler.
+/// Language models: the OpenAI (chat, completions, Responses) and Anthropic compatible API (<c>/v1</c>), the LibreTranslate compatible
+/// translation (<c>/libretranslate</c>), and the conversations of the console chat (<c>/api/llm/conversations</c>).
+/// Requests reach engines only through the scheduler.
 /// </summary>
 public sealed class LlmModule : IBrainModule
 {
@@ -33,6 +37,9 @@ public sealed class LlmModule : IBrainModule
         services.AddSingleton<ImageLoader>();
         services.AddSingleton<OpenAiTranslator>();
         services.AddSingleton<AnthropicTranslator>();
+        services.AddSingleton<ResponsesTranslator>();
+        services.AddSingleton<ResponseRegistry>();
+        services.AddSingleton<IStartupFilter, LibreTranslateKeyStartupFilter>();
     }
 
     public void MapEndpoints(IEndpointRouteBuilder endpoints)
@@ -44,7 +51,12 @@ public sealed class LlmModule : IBrainModule
         OpenAiEndpoints.Map(v1);
         AnthropicEndpoints.Map(v1);
         ModelEndpoints.Map(v1);
+        ResponsesEndpoints.Map(v1);
+
+        // SillyTavern sends its key as api_key in the body: LibreTranslateKeyMiddleware turns it into a Bearer header before authentication.
+        LibreTranslateEndpoints.Map(endpoints.MapGroup(LibreTranslateEndpoints.Prefix).WithTags("LLM").RequireAuthorization(policy), v1);
 
         ConversationEndpoints.Map(endpoints.MapGroup("/api/llm/conversations").WithTags("LLM").RequireAuthorization(policy));
+        LlmSettingsEndpoints.Map(endpoints.MapGroup("/api/llm/settings").WithTags("LLM").RequireAuthorization(Scopes.Policy(Scopes.Admin)));
     }
 }

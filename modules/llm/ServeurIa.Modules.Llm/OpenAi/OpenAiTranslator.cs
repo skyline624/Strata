@@ -197,7 +197,7 @@ public sealed class OpenAiTranslator(ImageLoader images)
         _ => throw LlmApiException.BadRequest("Invalid 'tool_choice'.", "tool_choice"),
     };
 
-    private static string ToReasoningEffort(string? effort) => effort switch
+    public static string ToReasoningEffort(string? effort) => effort switch
     {
         null or "" or "none" => "",
         "minimal" or "low" => "low",

@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using ServeurIa.Core.Access;
 using ServeurIa.Core.Domain;
 using ServeurIa.Infrastructure.Persistence;
+using ServeurIa.Modules.Llm.Responses;
 
 namespace ServeurIa.Modules.Llm.Conversations;
 
@@ -46,7 +47,7 @@ public sealed class ConversationMessage : IAccountOwned
     public DateTimeOffset CreatedAt { get; set; }
 }
 
-/// <summary>Adds the conversation tables to the brain database.</summary>
+/// <summary>Adds the conversation and stored-response tables to the brain database.</summary>
 public sealed class LlmModelContributor : IModelContributor
 {
     public void Configure(ModelBuilder modelBuilder)
@@ -63,6 +64,14 @@ public sealed class LlmModelContributor : IModelContributor
             e.ToTable("ConversationMessages");
             e.HasOne<Conversation>().WithMany().HasForeignKey(m => m.ConversationId).OnDelete(DeleteBehavior.Cascade);
             e.HasIndex(m => new { m.ConversationId, m.Position }).IsUnique();
+        });
+
+        modelBuilder.Entity<StoredResponse>(e =>
+        {
+            e.ToTable("llm_Responses");
+            e.HasKey(r => r.Id);
+            e.HasOne<Account>().WithMany().HasForeignKey(r => r.AccountId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(r => r.ExpiresAt);
         });
     }
 }
