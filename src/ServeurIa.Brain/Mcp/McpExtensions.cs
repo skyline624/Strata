@@ -22,6 +22,7 @@ public static class McpExtensions
             .WithTools<VideoTools>()
             .WithTools<ImageTools>()
             .WithTools<MusicTools>()
+            .WithTools<SearchTools>()
             .WithTools<SystemTools>();
         return services;
     }

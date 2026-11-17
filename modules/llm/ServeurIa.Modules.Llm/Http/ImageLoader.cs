@@ -1,13 +1,12 @@
-using System.Net.Http.Headers;
 using Google.Protobuf;
 using ServeurIa.Contracts.Llm.V1;
+using ServeurIa.Core.Web;
 
 namespace ServeurIa.Modules.Llm.Http;
 
 /// <summary>Turns an <c>image_url</c> (data URI or http(s) address) or a base64 payload into the engine's <see cref="Image"/>.</summary>
-public sealed class ImageLoader(IHttpClientFactory httpClients)
+public sealed class ImageLoader(IWebFetcher fetcher)
 {
-    public const string HttpClientName = "llm-images";
     public const int MaxBytes = 20 * 1024 * 1024;
 
     /// <summary>data:&lt;mime&gt;;base64,&lt;payload&gt; or http(s)://...</summary>
@@ -52,47 +51,36 @@ public sealed class ImageLoader(IHttpClientFactory httpClients)
         }
     }
 
-    // shortcut: no filter on private or loopback addresses, so a key holder can make the brain fetch internal URLs; add one if keys are ever handed to untrusted parties.
+    /// <summary>The fetch goes through the shared <see cref="IWebFetcher"/>: public addresses only, redirects checked, size and time capped.</summary>
     private async Task<Image> FetchAsync(Uri uri, CancellationToken ct)
     {
-        using var client = httpClients.CreateClient(HttpClientName);
         try
         {
-            using var response = await client.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, ct);
-            if (!response.IsSuccessStatusCode)
-            {
-                throw LlmApiException.BadRequest($"The image {uri} could not be downloaded (HTTP {(int)response.StatusCode}).");
-            }
-
-            if (response.Content.Headers.ContentLength > MaxBytes)
-            {
-                throw TooLarge();
-            }
-
-            var mime = response.Content.Headers.ContentType?.MediaType ?? "";
-            RequireImageType(mime);
-            using var buffer = new MemoryStream();
-            await using var body = await response.Content.ReadAsStreamAsync(ct);
-            var chunk = new byte[81920];
-            int read;
-            while ((read = await body.ReadAsync(chunk, ct)) > 0)
-            {
-                buffer.Write(chunk, 0, read);
-                if (buffer.Length > MaxBytes)
-                {
-                    throw TooLarge();
-                }
-            }
-
-            return new Image { Data = ByteString.CopyFrom(buffer.GetBuffer(), 0, (int)buffer.Length), MimeType = mime.ToLowerInvariant() };
+            var page = await fetcher.FetchAsync(
+                uri,
+                new FetchOptions { MaxBytes = MaxBytes, Timeout = TimeSpan.FromSeconds(20), ContentTypes = ["image/*"] },
+                ct);
+            return new Image { Data = ByteString.CopyFrom(page.Body), MimeType = page.ContentType };
         }
-        catch (HttpRequestException e)
+        catch (WebFetchException e) when (e.Reason == WebFetchFailure.TooLarge)
         {
-            throw LlmApiException.BadRequest($"The image {uri} could not be downloaded: {e.Message}");
+            throw TooLarge();
         }
-        catch (TaskCanceledException) when (!ct.IsCancellationRequested)
+        catch (WebFetchException e) when (e.Reason == WebFetchFailure.ContentType)
+        {
+            throw LlmApiException.BadRequest($"Unsupported image type for {uri}: {e.Message}");
+        }
+        catch (WebFetchException e) when (e.Reason == WebFetchFailure.HttpStatus)
+        {
+            throw LlmApiException.BadRequest($"The image {uri} could not be downloaded (HTTP {e.HttpStatus}).");
+        }
+        catch (WebFetchException e) when (e.Reason == WebFetchFailure.Timeout)
         {
             throw LlmApiException.BadRequest($"The image {uri} took too long to download.");
+        }
+        catch (WebFetchException e)
+        {
+            throw LlmApiException.BadRequest($"The image {uri} could not be downloaded: {e.Message}");
         }
     }
 
@@ -105,11 +93,4 @@ public sealed class ImageLoader(IHttpClientFactory httpClients)
     }
 
     private static LlmApiException TooLarge() => LlmApiException.BadRequest($"An image is larger than {MaxBytes / (1024 * 1024)} MB.");
-
-    /// <summary>For the HTTP client: the download timeout.</summary>
-    public static void Configure(HttpClient client)
-    {
-        client.Timeout = TimeSpan.FromSeconds(20);
-        client.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("serveur-ia", "1"));
-    }
 }

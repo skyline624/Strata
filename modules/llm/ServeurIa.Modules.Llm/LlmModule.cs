@@ -6,6 +6,7 @@ using ServeurIa.Core.Access;
 using ServeurIa.Core.Llm;
 using ServeurIa.Core.Modules;
 using ServeurIa.Infrastructure.Persistence;
+using ServeurIa.Infrastructure.Web;
 using ServeurIa.Modules.Llm.Anthropic;
 using ServeurIa.Modules.Llm.Conversations;
 using ServeurIa.Modules.Llm.Engine;
@@ -26,7 +27,7 @@ public sealed class LlmModule : IBrainModule
     {
         services.AddSingleton<IModelContributor, LlmModelContributor>();
         services.AddSingleton<IAuthorizationMiddlewareResultHandler, ProviderAuthResultHandler>();
-        services.AddHttpClient(ImageLoader.HttpClientName, ImageLoader.Configure);
+        services.AddSafeFetcher();
         services.AddSingleton<ModelRouter>();
         services.AddSingleton<LlmGateway>();
         services.AddScoped<ILlmClient, LlmClient>();

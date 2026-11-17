@@ -59,6 +59,7 @@
     "video": "Vidéo",
     "image": "Image",
     "music": "Musique",
+    "search": "Recherche",
     "system": "Système",
     "admin": "Administration"
   },
@@ -356,6 +357,7 @@
       "video": "Génération de vidéos, montages et bibliothèque de médias.",
       "image": "Génération d’images et bibliothèque de médias.",
       "music": "Playlists : assemblage, vidéo YouTube, miniature et rédaction.",
+      "search": "Recherche web : requêtes, lecture de pages et réponses rédigées.",
       "mcp": "Outils exposés en MCP.",
       "admin": "Administration du serveur. À réserver aux clés de confiance."
     },
@@ -2300,6 +2302,489 @@
       "goNeedsBg": "Choisissez d’abord le fond de la vidéo.",
       "mobileLabel": "Vidéo",
       "startFailed": "La vidéo n’a pas pu démarrer."
+    }
+  },
+  "search": {
+    "tabs": {
+      "ask": "Recherche",
+      "history": "Historique",
+      "raw": "Recherche brute",
+      "read": "Lire une page",
+      "settings": "Réglages",
+      "admin": "Admin"
+    },
+    "health": {
+      "group": "État des services de recherche",
+      "see": "Voir l’état des services",
+      "searxng": "SearXNG",
+      "browser": "Navigateur",
+      "state": {
+        "ok": "prêt",
+        "degraded": "dégradé",
+        "down": "arrêté",
+        "absent": "non installé"
+      }
+    },
+    "activity": {
+      "running": "Recherche en cours · {{stage}}",
+      "runningPlain": "Recherche en cours",
+      "waiting": "attente de Strata"
+    },
+    "stage": {
+      "plan": "Plan",
+      "search": "Recherche",
+      "read": "Lecture",
+      "readN": "Lecture {{n}}/{{total}}",
+      "write": "Rédaction"
+    },
+    "state": {
+      "Queued": "En attente",
+      "Running": "En cours",
+      "Succeeded": "Terminée",
+      "Failed": "En échec",
+      "Cancelled": "Annulée"
+    },
+    "sources": {
+      "web": {
+        "name": "Web",
+        "desc": "Sites et pages publiques"
+      },
+      "academic": {
+        "name": "Académique",
+        "desc": "Articles et prépublications"
+      },
+      "discussions": {
+        "name": "Discussions",
+        "desc": "Forums et fils de discussion"
+      }
+    },
+    "modes": {
+      "speed": {
+        "name": "Rapide",
+        "desc": "Une requête, quelques pages. Pour un fait, une définition, une vérification.",
+        "time": "≈ 1 min",
+        "pages": "≈ 4 pages"
+      },
+      "balanced": {
+        "name": "Équilibré",
+        "desc": "Plusieurs requêtes croisées. Le bon réglage pour la plupart des questions.",
+        "time": "≈ 3 min",
+        "pages": "≈ 8 pages"
+      },
+      "quality": {
+        "name": "Approfondi",
+        "desc": "Requêtes variées et lecture large. Pour comparer, trancher ou documenter.",
+        "time": "≈ 5 min",
+        "pages": "≈ 12 pages"
+      }
+    },
+    "lang": {
+      "auto": "automatique",
+      "optionAuto": "Automatique (langue de la question)",
+      "fr": "français",
+      "en": "anglais",
+      "es": "espagnol",
+      "de": "allemand"
+    },
+    "copyFailed": "Copie impossible : le navigateur l’a refusée.",
+    "notice": {
+      "seeServices": "Voir l’état des services",
+      "sxDown": {
+        "title": "La recherche est indisponible",
+        "text": "SearXNG, le moteur de recherche compagnon, n’est pas configuré ou ne répond pas : le module est signalé comme dégradé.",
+        "admin": "Vérifiez que le service est démarré (profil « search » de Docker Compose).",
+        "user": "Prévenez un administrateur.",
+        "readStill": "La lecture d’une page reste possible."
+      },
+      "sxDegraded": {
+        "title": "Moteurs en partie indisponibles",
+        "text": "Moteurs sans réponse lors des dernières recherches : {{names}}. La recherche fonctionne, avec des résultats moins variés."
+      },
+      "busy": {
+        "title_one": "Une recherche est déjà en cours",
+        "title_other": "{{count}} recherches sont déjà en cours",
+        "text": "« {{question}} ». Vous pouvez en lancer une autre : le serveur limite le nombre de recherches simultanées.",
+        "open": "Voir la recherche en cours"
+      },
+      "browserDown": {
+        "title": "Navigateur sans interface arrêté",
+        "text": "Les pages qui exigent JavaScript seront ignorées. Les pages HTML et PDF restent lues normalement."
+      },
+      "browser": {
+        "down": {
+          "title": "Navigateur sans interface arrêté"
+        },
+        "absent": {
+          "title": "Navigateur sans interface non installé"
+        },
+        "ok": {
+          "title": "Navigateur sans interface prêt"
+        },
+        "text": "Les pages qui exigent JavaScript seront ignorées. Les pages HTML et PDF restent lues normalement."
+      }
+    },
+    "ask": {
+      "title": "Poser une question",
+      "lead": "Le modèle local cherche sur le web, lit les pages et rédige une réponse avec ses sources.",
+      "formLabel": "Nouvelle recherche",
+      "question": "Votre question",
+      "questionSub": "Posez-la comme à une personne : le modèle décide quoi chercher.",
+      "placeholder": "Ex. : Faut-il choisir vLLM ou llama.cpp pour servir un modèle de 30 milliards de paramètres ?",
+      "questionRequired": "Saisissez une question pour lancer la recherche.",
+      "questionHelp": "Ctrl + Entrée pour lancer. Langue de la recherche : {{language}}.",
+      "examples": "Exemples :",
+      "ex1": "Faut-il choisir vLLM ou llama.cpp pour servir un modèle de 30 milliards de paramètres sur une carte de 24 Go ?",
+      "ex2": "Pourquoi le ciel devient-il rouge au coucher du soleil ?",
+      "ex3": "Comment configurer un pare-feu nftables sur un serveur domestique ?",
+      "mode": "Mode",
+      "modeSub": "Plus le mode est poussé, plus la recherche lit de pages.",
+      "sources": "Sources",
+      "sourcesSub": "Où chercher. Au moins une source est nécessaire.",
+      "sourceRequired": "Choisissez au moins une source.",
+      "options": "Options",
+      "optionsSummary": "Langue automatique · consignes facultatives",
+      "language": "Langue de la recherche",
+      "languageHint": "Transmise à SearXNG et utilisée pour la réponse.",
+      "instructions": "Consignes pour la rédaction",
+      "instructionsPlaceholder": "Réponds en cinq phrases au plus.",
+      "instructionsHint": "Ton, longueur, format. Facultatif.",
+      "estimate": "Estimation :",
+      "estimateRead": "lues",
+      "estimateNote": "Les pages sont lues par le serveur ; Strata rédige la réponse en local.",
+      "go": "Rechercher",
+      "tooMany": "Trop de recherches en même temps : attendez la fin d’une recherche ou annulez-la.",
+      "failed": "La recherche n’a pas pu être lancée. Réessayez.",
+      "recent": "Récentes",
+      "allHistory": "Tout l’historique",
+      "todayAt": "aujourd’hui {{time}}",
+      "recentEmpty": "Vos recherches apparaîtront ici. Elles sont conservées sur le serveur."
+    },
+    "run": {
+      "waiting": "En attente de Strata",
+      "running": "Recherche en cours",
+      "failed": "La recherche a échoué",
+      "cancelled": "Recherche annulée",
+      "cancel": "Annuler la recherche",
+      "cancelledToast": "Recherche annulée. Elle reste dans l’historique.",
+      "llmStarting": "Strata démarre",
+      "llmStartingText": "La recherche commencera dès que le modèle sera prêt (environ 2 minutes au démarrage).",
+      "planning": "Le modèle décompose la question en requêtes…",
+      "steps": "Étapes de la recherche",
+      "step": {
+        "done": "terminée",
+        "now": "en cours",
+        "bad": "échec",
+        "stop": "interrompue",
+        "todo": "à venir"
+      },
+      "trace": "Déroulé de la recherche",
+      "traceSummary": "{{sources}} · {{cited}} citées · {{time}}",
+      "cancelledText_one": "{{count}} page lue avant l’arrêt. La recherche reste dans l’historique, sans réponse.",
+      "cancelledText_other": "{{count}} pages lues avant l’arrêt. La recherche reste dans l’historique, sans réponse.",
+      "again": "Relancer",
+      "edit": "Modifier la question",
+      "failedTitle": "Cause de l’échec",
+      "failedText": "Une erreur est survenue pendant la recherche.",
+      "failedTip": "Relancez la recherche : la lecture des pages sera refaite.",
+      "progress": "Avancement de la recherche",
+      "doing": {
+        "plan": "Le modèle décompose la question en requêtes…",
+        "search": "Interrogation du moteur de recherche…",
+        "read": "Lecture des pages : {{n}} sur {{total}}…",
+        "write": "Rédaction de la réponse à partir des sources…"
+      },
+      "timings": "Durée de chaque étape",
+      "timing": {
+        "plan": "Plan",
+        "search": "Recherche",
+        "read": "Lecture des pages",
+        "rank": "Choix des passages",
+        "write": "Rédaction"
+      },
+      "remarks": "Remarques du serveur",
+      "sourcesCount_one": "{{count}} source retenue",
+      "sourcesCount_other": "{{count}} sources retenues",
+      "cancelledText": "La recherche reste dans l’historique, sans réponse."
+    },
+    "answer": {
+      "eyebrow": "Recherche · Réponse",
+      "new": "Nouvelle recherche",
+      "title": "Réponse",
+      "missing": "Recherche introuvable",
+      "missingHelp": "Elle a peut-être été supprimée.",
+      "loadFailed": "La recherche ne s’est pas chargée",
+      "language": "Langue : {{language}}",
+      "noPage": "Aucune source retenue",
+      "citedCount_one": "{{count}} source citée",
+      "citedCount_other": "{{count}} sources citées",
+      "unsourced_one": "{{count}} paragraphe sans source",
+      "unsourced_other": "{{count}} paragraphes sans source",
+      "unsourcedHelp": "Ces paragraphes ne sont appuyés par aucune source.",
+      "removed_one": "{{count}} renvoi invalide retiré",
+      "removed_other": "{{count}} renvois invalides retirés",
+      "removedHelp": "Le modèle avait cité une source qui n’existe pas : le renvoi a été retiré par le serveur.",
+      "noSource": "Sans source",
+      "noSourceHelp": "Aucune source ne soutient ce paragraphe : à vérifier.",
+      "cite": "Source {{n}} : {{domain}}",
+      "picked": "Source {{n}} : {{title}}",
+      "emptyRunning": "La réponse s’écrira ici quand les pages auront été lues.",
+      "emptyStopped": "Aucune réponse : la recherche s’est arrêtée avant la rédaction.",
+      "copy": "Copier",
+      "copied": "Réponse copiée avec ses sources.",
+      "linkCopied": "Lien copié.",
+      "chat": "Poursuivre dans le chat",
+      "chatFailed": "La conversation n’a pas pu être créée.",
+      "deeper": "Relancer en approfondi",
+      "sources": "Sources",
+      "sourcesHint": "Cliquez sur un renvoi [n] de la réponse pour retrouver sa source.",
+      "sourcesList": "Sources :",
+      "sourcesWaiting": "Les sources citées apparaîtront ici pendant la rédaction.",
+      "noSources": "Aucune source citée.",
+      "sourceN": "Source {{n}} : ",
+      "showCites_one": "Voir le renvoi",
+      "showCites_other": "Voir les {{count}} renvois",
+      "copyLink": "Copier le lien de la source {{n}}",
+      "others": "Autres pages consultées ({{count}})",
+      "keptSources_one": "{{count}} source retenue",
+      "keptSources_other": "{{count}} sources retenues",
+      "pending": "Réponse en préparation",
+      "citesNothing": "Aucune source citée"
+    },
+    "delete": {
+      "title": "Supprimer cette recherche ?",
+      "body": "« {{question}} » sera supprimée du serveur avec sa réponse et ses sources. Cette action est définitive.",
+      "running": "La recherche en cours sera arrêtée.",
+      "done": "Recherche supprimée."
+    },
+    "history": {
+      "title": "Historique des recherches",
+      "lead": "Vos recherches passées, conservées sur le serveur : rouvrez-les, relancez-les ou supprimez-les.",
+      "search": "Rechercher dans l’historique",
+      "searchPlaceholder": "Rechercher dans vos recherches",
+      "filter": "Filtrer par état",
+      "filters": {
+        "all": "Tous les états",
+        "Succeeded": "Terminées",
+        "Running": "En cours",
+        "Cancelled": "Annulées",
+        "Failed": "En échec"
+      },
+      "keptDays_one": "Conservées {{count}} jour sur le serveur",
+      "keptDays_other": "Conservées {{count}} jours sur le serveur",
+      "keptForever": "Conservées sans limite sur le serveur",
+      "empty": "Aucune recherche pour le moment",
+      "emptyHelp": "Vos recherches sont enregistrées sur le serveur : vous les retrouverez ici, avec leur réponse et leurs sources.",
+      "emptyAction": "Poser une question",
+      "noMatch": "Aucune recherche ne correspond",
+      "noMatchHelp": "Essayez d’autres mots, ou retirez le filtre d’état.",
+      "reset": "Réinitialiser les filtres",
+      "count_one": "{{count}} recherche",
+      "count_other": "{{count}} recherches",
+      "day": {
+        "today": "Aujourd’hui",
+        "yesterday": "Hier",
+        "week": "Cette semaine",
+        "older": "Plus ancien"
+      },
+      "open": "Ouvrir",
+      "delete": "Supprimer la recherche « {{question}} »"
+    },
+    "live": {
+      "done": "Recherche terminée. La réponse est prête.",
+      "cancelled": "Recherche annulée.",
+      "failed": "La recherche a échoué."
+    },
+    "raw": {
+      "title": "Recherche brute",
+      "lead": "Les résultats du moteur de recherche tels quels, sans lecture ni synthèse.",
+      "formLabel": "Recherche brute",
+      "query": "Requête",
+      "placeholder": "Mots-clés, comme dans un moteur de recherche",
+      "go": "Chercher",
+      "tooShort": "Saisissez au moins deux caractères.",
+      "loading": "Interrogation des moteurs…",
+      "failed": "La recherche n’a pas abouti",
+      "empty": "Des résultats sans synthèse",
+      "emptyHelp": "La recherche brute renvoie la liste des résultats du moteur, sans lecture des pages ni rédaction. Utile pour vérifier une source ou choisir une page à lire.",
+      "none": "Aucun résultat pour « {{query}} »",
+      "noneHelp": "Essayez des mots plus courants ou activez d’autres sources.",
+      "noSource": "Activez au moins une source pour chercher.",
+      "toResearch": "Rédiger une réponse avec ces sources",
+      "engine": "Moteur",
+      "read": "Lire la page",
+      "copyLink": "Copier le lien de « {{title}} »",
+      "summary_one": "{{count}} résultat · {{seconds}} s",
+      "summary_other": "{{count}} résultats · {{seconds}} s",
+      "unresponsive": "Sans réponse : {{names}}",
+      "unresponsiveHelp": "Ces moteurs n’ont pas répondu : les résultats sont moins variés.",
+      "noSourceTitle": "Aucune source choisie",
+      "more_one": "Afficher {{count}} résultat de plus",
+      "more_other": "Afficher {{count}} résultats de plus"
+    },
+    "read": {
+      "title": "Lire une page",
+      "lead": "Récupère une adresse et en extrait le texte propre, sans menus ni publicités.",
+      "formLabel": "Lire une page",
+      "address": "Adresse de la page",
+      "go": "Lire la page",
+      "urlRequired": "Saisissez l’adresse d’une page.",
+      "urlInvalid": "Adresse invalide : seules les adresses http et https sont lues.",
+      "force": "Forcer le rendu JavaScript",
+      "forceHint": "À cocher si le texte lu est vide : la page est alors ouverte dans un navigateur sans interface.",
+      "loading": "Lecture de la page…",
+      "loadingJs": "Lecture de la page avec le navigateur sans interface…",
+      "empty": "Le texte propre d’une page",
+      "emptyHelp": "Le serveur télécharge l’adresse, retire menus et publicités, et vous rend le texte lisible. Seules les pages publiques sont lues.",
+      "another": "Essayer une autre adresse",
+      "kindHtml": "Page HTML",
+      "kindPdf": "Document PDF",
+      "copy": "Copier le texte",
+      "copied": "Texte copié.",
+      "open": "Ouvrir la page",
+      "method": "Méthode",
+      "methodDirect": "Lecture directe",
+      "methodJs": "Rendu JavaScript",
+      "extracted": "Texte extrait",
+      "words_one": "{{count}} mot",
+      "words_other": "{{count}} mots",
+      "duration": "Durée",
+      "view": "Affichage du texte",
+      "viewText": "Texte lisible",
+      "viewMd": "Markdown",
+      "extractedLabel": "Texte extrait",
+      "js": "Rendu JavaScript",
+      "truncated": "Texte tronqué",
+      "truncatedHelp": "La page est plus longue que la limite de lecture : seul le début est affiché.",
+      "type": "Type",
+      "author": "Auteur",
+      "published": "Publiée le",
+      "errors": {
+        "robots": {
+          "title": "Lecture refusée par robots.txt",
+          "text": "Le fichier robots.txt de ce site interdit la lecture automatique de cette page. Le respect de robots.txt est activé.",
+          "tip": "Demandez à un administrateur si cette lecture est nécessaire."
+        },
+        "tooBig": {
+          "title": "Page trop volumineuse",
+          "text": "Le contenu dépasse la taille maximale autorisée pour une page.",
+          "tip": ""
+        },
+        "timeout": {
+          "title": "Délai dépassé",
+          "text": "Le site n’a pas répondu dans le délai fixé.",
+          "tip": "Réessayez dans un moment."
+        },
+        "rateLimited": {
+          "title": "Trop de requêtes",
+          "text": "La limite de requêtes par minute est atteinte, ou le site demande de ralentir.",
+          "tip": "Réessayez dans une minute."
+        },
+        "refused": {
+          "title": "Adresse ou contenu refusé",
+          "text": "Le serveur ne lit que des pages publiques (HTML, texte, PDF, JSON). Cette adresse ou son contenu n’est pas accepté.",
+          "tip": ""
+        },
+        "other": {
+          "title": "La page n’a pas pu être lue",
+          "text": "Le site n’a pas répondu correctement ou le serveur n’a pas pu lire la page.",
+          "tip": "Vérifiez l’adresse, ou essayez de forcer le rendu JavaScript."
+        }
+      }
+    },
+    "settings": {
+      "title": "Réglages de la recherche",
+      "lead": "État des compagnons, politesse envers les sites, limites et conservation.",
+      "adminOnly": "Les réglages sont réservés aux administrateurs.",
+      "services": "État des services",
+      "servicesSub": "Les deux compagnons tournent à côté du serveur. Si l’un manque, le module est signalé comme dégradé.",
+      "svc": {
+        "searxng": "SearXNG · moteur de recherche",
+        "browser": "Navigateur sans interface (Playwright)"
+      },
+      "test": "Tester",
+      "testing": "Test en cours…",
+      "tested": "Test à {{at}} : {{message}}",
+      "formLabel": "Réglages",
+      "reading": "Lecture des pages",
+      "readingSub": "Comment le serveur se comporte face aux sites qu’il lit.",
+      "robots": "Respecter robots.txt",
+      "robotsHint": "Recommandé. Les pages que le site interdit aux robots sont ignorées.",
+      "robotsOff": {
+        "title": "robots.txt ne sera plus respecté",
+        "text": "Lire des pages que les sites interdisent peut enfreindre leurs conditions d’utilisation. À réserver à un usage interne."
+      },
+      "robotsConfirm": {
+        "title": "Ne plus respecter robots.txt ?",
+        "body": "Le serveur lira des pages que leurs sites interdisent aux robots. Cela peut enfreindre leurs conditions d’utilisation et faire bloquer l’adresse du serveur.",
+        "label": "Désactiver et enregistrer"
+      },
+      "delay": "Délai entre deux requêtes vers un même site",
+      "delayHint": "Évite de surcharger un site. 0 supprime la pause.",
+      "range": "Saisissez une valeur entre {{min}} et {{max}}.",
+      "limits": "Limites d’usage",
+      "limitsSub": "Pour qu’une clé d’API ou un compte ne monopolise pas le serveur.",
+      "rpm": "Requêtes par minute et par clé d’API",
+      "retention": "Conservation",
+      "retentionSub": "Les recherches sont enregistrées par compte sur le serveur.",
+      "keep": "Durée de conservation",
+      "keepDays_one": "{{count}} jour",
+      "keepDays_other": "{{count}} jours",
+      "keepYear": "1 an",
+      "keepForever": "Sans limite",
+      "keepHint": "Au-delà, les recherches sont supprimées automatiquement.",
+      "engines": "Moteurs de recherche",
+      "enginesSub": "Fixés par le fichier settings.yml livré avec SearXNG. Lecture seule. En rouge : sans réponse lors des dernières recherches.",
+      "enginesLabel": "Moteurs",
+      "unsaved": "Modifications non enregistrées",
+      "fixErrors": "corrigez les valeurs en erreur",
+      "saveDone": "Réglages enregistrés.",
+      "savedAt": "Réglages enregistrés à {{at}}.",
+      "upToDate": "Réglages à jour.",
+      "badge": {
+        "searxng": {
+          "ok": "Disponible",
+          "degraded": "Dégradé",
+          "down": "Arrêté"
+        },
+        "browser": {
+          "ok": "Prêt",
+          "down": "Arrêté",
+          "absent": "Non installé"
+        }
+      },
+      "detail": {
+        "searxng": {
+          "ok": "{{count}} moteurs actifs. Aucun port publié, interrogé en interne.",
+          "degraded": "Des moteurs n’ont pas répondu lors des dernières recherches : {{failed}}. La recherche reste possible.",
+          "down": "Aucune réponse : le compagnon est arrêté, injoignable ou non configuré ({{error}}). Démarrez le profil « search » de Docker Compose."
+        },
+        "browser": {
+          "ok": "Sortie réseau filtrée : adresses privées bloquées.",
+          "down": "Arrêté : les pages qui exigent JavaScript sont ignorées. Les pages HTML et PDF restent lues.",
+          "absent": "Non installé : les pages qui exigent JavaScript sont ignorées. Les pages HTML et PDF restent lues."
+        }
+      },
+      "testResult": {
+        "searxng": {
+          "ok": "Disponible · {{count}} moteurs",
+          "degraded": "Dégradé · sans réponse : {{failed}}",
+          "down": "Aucune réponse"
+        },
+        "browser": {
+          "ok": "Prêt",
+          "down": "Arrêté",
+          "absent": "Non installé"
+        }
+      },
+      "browser": "Utiliser le navigateur sans interface",
+      "browserHint": "Pour les pages qui exigent JavaScript. Sans lui, ces pages sont ignorées.",
+      "unit": {
+        "seconds": "secondes",
+        "perMinute": "par minute"
+      },
+      "rpmHint": "Recherches et lectures de pages comptées ensemble.",
+      "engineUp": "répond",
+      "engineDown": "n’a pas répondu"
     }
   }
 }

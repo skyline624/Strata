@@ -15,6 +15,7 @@ import { audioRoute } from '../modules/audio/routes'
 import { imageRoute } from '../modules/image/routes'
 import { LlmPage } from '../modules/llm/LlmPage'
 import { musicRoute } from '../modules/music/routes'
+import { searchRoute } from '../modules/search/routes'
 import { videoRoute } from '../modules/video/routes'
 import { RequireAdmin, RequireAuth } from './Guards'
 import { NotFound } from './NotFound'
@@ -38,6 +39,7 @@ export const routes: RouteObject[] = [
           videoRoute,
           imageRoute,
           musicRoute,
+          searchRoute,
           {
             path: 'admin',
             element: <RequireAdmin />,

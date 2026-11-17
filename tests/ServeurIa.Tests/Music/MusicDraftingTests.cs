@@ -47,6 +47,9 @@ public sealed class MusicDraftingTests : IDisposable
             calls.Enqueue(new Call(accountId, model, messages, maxTokens, options));
             return inner.CompleteAsync(accountId, model, messages, maxTokens, options, ct);
         }
+
+        public Task<LlmReply> ChatAsync(Guid accountId, string? model, IReadOnlyList<LlmMessage> messages, IReadOnlyList<LlmTool> tools, string? toolChoice = null, int? maxTokens = null, LlmOptions? options = null, CancellationToken ct = default) =>
+            inner.ChatAsync(accountId, model, messages, tools, toolChoice, maxTokens, options, ct);
     }
 
     private static string Url(Guid playlist, string path = "") => $"/api/music/playlists/{playlist}{path}";

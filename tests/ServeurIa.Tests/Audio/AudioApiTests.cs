@@ -368,6 +368,9 @@ public sealed class AudioApiTests : IDisposable
             calls.Enqueue((inner.GetType(), accountId));
             return inner.CompleteAsync(accountId, model, messages, maxTokens, options, ct);
         }
+
+        public Task<LlmReply> ChatAsync(Guid accountId, string? model, IReadOnlyList<LlmMessage> messages, IReadOnlyList<LlmTool> tools, string? toolChoice = null, int? maxTokens = null, LlmOptions? options = null, CancellationToken ct = default) =>
+            inner.ChatAsync(accountId, model, messages, tools, toolChoice, maxTokens, options, ct);
     }
 
     [Fact]

@@ -7,6 +7,7 @@ using ServeurIa.Modules.Audio;
 using ServeurIa.Modules.Image;
 using ServeurIa.Modules.Llm.Http;
 using ServeurIa.Modules.Music;
+using ServeurIa.Modules.Search;
 using ServeurIa.Modules.Video;
 
 namespace ServeurIa.Brain.Mcp;
@@ -33,6 +34,7 @@ internal static class ToolErrors
         VideoException video => video.Message,
         ImageException image => image.Message,
         MusicException music => music.Message,
+        SearchException or ServeurIa.Modules.Search.Providers.SearchProviderException or ServeurIa.Core.Web.WebFetchException => SearchErrors.Describe(e)!.Value.Message,
         MediaException media => media.Message,
         LlmApiException or SchedulerRejectedException or EngineStartException or RpcException => LlmApiException.From(e).Message,
         // Profile service contract: invalid input, unknown profile, conflict.

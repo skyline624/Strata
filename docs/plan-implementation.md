@@ -217,7 +217,7 @@ C'est la pièce centrale (ADR 0002) : à figer avant le socle et les modules.
 ## Après la V1
 
 - **Module Studio.** Reprendre de studio-sequences le domaine (séquences, montage, LoRA, écoute) en C#, et réécrire ses étapes (H3, LTX, Qwen-Image, YuE2, TRELLIS.2, Blender, écoute) en moteurs Python gRPC. La répartition multi-GPU (`repartition.py`) devient de la logique d'ordonnanceur. C'est le plus gros module : à découper lui-même par sous-capacité.
-- **Module Recherche.** Vane épinglé, piloté comme un moteur.
+- **Module Recherche.** Module natif du cerveau, SearXNG et un navigateur sans tête en conteneurs compagnons ([ADR 0004](adr/0004-recherche-native-searxng-compagnon.md), spécification dans [modules/search.md](modules/search.md)).
 - **Module OSINT.** Spiderfoot, crawl4ai et qdrant épinglés.
 
 ---

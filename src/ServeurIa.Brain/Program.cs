@@ -11,6 +11,7 @@ using ServeurIa.Modules.Audio;
 using ServeurIa.Modules.Image;
 using ServeurIa.Modules.Llm;
 using ServeurIa.Modules.Music;
+using ServeurIa.Modules.Search;
 using ServeurIa.Modules.Video;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -26,7 +27,7 @@ builder.Services
     .AddBrainApi()
     .AddBrainMcp();
 
-IBrainModule[] modules = [new LlmModule(), new AudioModule(), new VideoModule(), new ImageModule(), new MusicModule()];
+IBrainModule[] modules = [new LlmModule(), new AudioModule(), new VideoModule(), new ImageModule(), new MusicModule(), new SearchModule()];
 foreach (var module in modules)
 {
     module.AddServices(builder.Services, builder.Configuration);

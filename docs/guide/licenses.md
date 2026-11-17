@@ -30,6 +30,21 @@ Strata and Maya are MIT, derived from llama.cpp and ggml (MIT). Their notices an
 cuDNN runtimes, which are under NVIDIA's licence: the image is built on `nvidia/cuda`, and the Strata/Maya artifacts carry
 the CUDA 13 runtime libraries (`libcublas`, `libcudart`) under NVIDIA's CUDA EULA. sherpa-onnx is Apache-2.0.
 
+## Services (separate processes)
+
+The Search module ([search.md](search.md)) starts two companion containers from compose profile `search`. They are
+separate programs that the brain talks to over HTTP and WebSocket: nothing of them is linked into, vendored in or copied
+to this repository or to the serveur-ia image.
+
+| Service | Image | Licence | What to know |
+|---|---|---|---|
+| SearXNG (metasearch) | `searxng/searxng`, official image, unmodified, pinned by digest in `deploy/compose.yaml` | **AGPL-3.0** | Run as is in its own container, reached over HTTP/JSON. Only its configuration (`deploy/searxng/settings.yml`) is shipped here. Sources: <https://github.com/searxng/searxng>. If you patch SearXNG and offer it to others, the AGPL requires you to publish your patch |
+| Playwright browsers (headless Chromium for JavaScript pages) | `mcr.microsoft.com/playwright`, official Microsoft image, pinned by digest in `deploy/playwright/Dockerfile`, plus the `playwright-core` npm package | Apache-2.0 (Playwright); Chromium: BSD-3-Clause and the licences of its components | The image is Microsoft's; the build only adds `playwright-core` |
+
+The .NET client the brain uses to drive the browser (Microsoft.Playwright, MIT) and the other libraries of the module are
+listed in [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md). Using SearXNG and the engines it queries is subject to
+the terms of those search engines and of the pages you read.
+
 ## Your responsibility
 
 Using a model through serveur-ia does not change its licence. Keep the attribution that CC-BY models require when you

@@ -6,6 +6,7 @@ import { imageHandlers } from '../modules/image/mocks'
 import { mediaHandlers } from '../modules/media/mocks'
 import { musicHandlers } from '../modules/music/mocks'
 import { musicTaskTick, songHandlers } from '../modules/music/songs-mocks'
+import { searchHandlers, searchTaskTick } from '../modules/search/mocks'
 import { videoHandlers } from '../modules/video/mocks'
 import { db } from './db'
 
@@ -35,6 +36,7 @@ export const handlers: HttpHandler[] = [
   ...imageHandlers,
   ...musicHandlers,
   ...songHandlers,
+  ...searchHandlers,
   // ---- setup & auth ----
   http.get('/api/setup/state', () => HttpResponse.json({ needsAdmin: db.accounts.length === 0 })),
   http.get('/api/auth/csrf', () => HttpResponse.json({ token: CSRF })),
@@ -246,11 +248,13 @@ export function createSseHandlers(): HttpHandler[] {
       await delay(700)
       t.progressDone += 8
       musicTaskTick(t)
+      searchTaskTick(t)
       if (t.progressDone >= t.progressTotal) {
         t.progressDone = t.progressTotal
         t.state = 'Succeeded'
         t.endedAt = new Date().toISOString()
         musicTaskTick(t)
+        searchTaskTick(t)
       }
       client.send({ data: JSON.stringify(t) })
     }

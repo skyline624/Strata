@@ -15,7 +15,7 @@ proxy with its own authentication. Do not put it on the open Internet as it is.
 - The first administrator is created in the wizard; there is no default password. Passwords are hashed (ASP.NET Core
   Identity); the console session is a `HttpOnly`, `SameSite=Strict` cookie with a CSRF token on every write.
 - API clients use **keys**: `Authorization: Bearer <key>` or `x-api-key: <key>`. A key belongs to an account and carries
-  scopes: `llm`, `audio`, `video`, `image`, `mcp`, `admin` (`search` and `osint` are reserved for modules that do not exist yet). The media library (`/api/media`) and the LoRA store (`/api/loras`) are shared by `video` and `image`: a key with either scope reaches them. The secret is shown once; only a hash is stored. Give each client its own key
+  scopes: `llm`, `audio`, `video`, `image`, `mcp`, `admin` (`search`: web search; `osint` is reserved for a module that does not exist yet). The media library (`/api/media`) and the LoRA store (`/api/loras`) are shared by `video` and `image`: a key with either scope reaches them. The secret is shown once; only a hash is stored. Give each client its own key
   and the narrowest scopes it needs; revoke a key in the console to cut it off at once.
 - `admin` lets a key install engines, import models and manage accounts. Treat it like the administrator's password.
 - Disabling an account ends its sessions immediately.
@@ -60,6 +60,15 @@ proxy_buffering off; proxy_read_timeout 3600s;` (streaming responses and long re
 - `/import` is mounted read only: imported models are linked, never copied or modified.
 - The artifact repository is private while the project is. The download token (`SERVEURIA_RELEASETOKEN`) is sent with
   every artifact download, including one from a URL you give: do not point an install at a host you do not trust.
+
+## Web search (Search module)
+
+The brain fetches web pages for the Search module through one guarded client: it resolves the name itself and connects
+only to public addresses (loopback, private ranges, link-local and cloud metadata, CGNAT, IPv6 unique-local, IPv4-mapped
+IPv6 and multicast are refused), re-checks every redirect, and allows ports 80 and 443 only. The headless browser (pages
+that need JavaScript) cannot be trusted with that rule on its own, so it runs on an internal Docker network with no route
+out: its only way to the Internet is the brain's filtering proxy. Details and the other safeguards (robots.txt, rate
+limits, prompt injection) are in [search.md](search.md#security).
 
 ## Updates
 

@@ -14,6 +14,9 @@
   Gives WSL this many GiB of memory in .wslconfig (Strata needs about 72, Maya 64). WSL is restarted by you:
   run 'wsl --shutdown' afterwards.
 
+.PARAMETER Search
+  Also starts the Search module companions (SearXNG and a headless browser): adds --search to install.sh.
+
 .PARAMETER CheckOnly
   Verify and report; do not install.
 
@@ -24,6 +27,7 @@
 param(
   [string]$Distro,
   [int]$SetWslMemory = 0,
+  [switch]$Search,
   [switch]$CheckOnly,
   [string]$InstallArgs = ''
 )
@@ -99,6 +103,7 @@ if ($failed) { Write-Host 'Fix the failures above and run this script again.' -F
 if ($CheckOnly) { exit 0 }
 
 Write-Host 'Installing inside WSL'
+if ($Search) { $InstallArgs = "$InstallArgs --search".Trim() }
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $wslRepo = (& wsl.exe @wslArgs -- wslpath -a ($repo -replace '\\', '/')).Trim()
 & wsl.exe @wslArgs -- bash -lc "cd '$wslRepo' && bash deploy/install.sh $InstallArgs"

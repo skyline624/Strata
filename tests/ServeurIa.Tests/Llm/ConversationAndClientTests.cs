@@ -137,12 +137,11 @@ public class ConversationAndClientTests
     public async Task AnImageOnTheWebIsFetchedAndSentToTheEngine()
     {
         var fetched = new List<Uri>();
-        using var brain = new LlmBrain(configure: s => s.AddHttpClient(ServeurIa.Modules.Llm.Http.ImageLoader.HttpClientName)
-            .ConfigurePrimaryHttpMessageHandler(() => new StubHandler(r =>
-            {
-                fetched.Add(r.RequestUri!);
-                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([1, 2, 3]) { Headers = { ContentType = new("image/jpeg") } } };
-            })));
+        using var brain = new LlmBrain(configure: s => s.AddSingleton<ServeurIa.Core.Web.IWebFetcher>(new StubFetcher(r =>
+        {
+            fetched.Add(r.RequestUri!);
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([1, 2, 3]) { Headers = { ContentType = new("image/jpeg") } } };
+        })));
         using var http = brain.Http(await brain.KeyAsync("llm"));
         var body = new { model = "fake-llm", messages = new[] { new { role = "user", content = (object)new object[] { new { type = "text", text = "see" }, new { type = "image_url", image_url = new { url = "https://images.test/cat.jpg" } } } } } };
 
@@ -150,6 +149,41 @@ public class ConversationAndClientTests
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(new Uri("https://images.test/cat.jpg"), Assert.Single(fetched));
+    }
+
+    [Fact]
+    public async Task AToolCapableCompletionReturnsTheCallsTheModelMade()
+    {
+        using var brain = new LlmBrain();
+        using var admin = await brain.Factory.AdminAsync();
+        var account = await brain.Factory.AccountIdAsync("admin");
+        await using var scope = brain.Factory.Services.CreateAsyncScope();
+        var client = scope.ServiceProvider.GetRequiredService<ILlmClient>();
+        LlmTool[] tools = [new("lookup", "Find a fact.", """{"type":"object","properties":{"q":{"type":"string"}}}"""), new("other", "Not called.")];
+
+        var called = await client.ChatAsync(account, null, [new LlmMessage("system", "be brief"), new LlmMessage("user", "please call:lookup now")], tools, toolChoice: "auto");
+        var call = Assert.Single(called.ToolCalls);
+        var continued = await client.ChatAsync(
+            account,
+            null,
+            [
+                new LlmMessage("user", "please call:lookup now"),
+                new LlmMessage("assistant", "", [call]),
+                new LlmMessage("tool", "found: 42", ToolCallId: call.Id),
+                new LlmMessage("user", "thanks, what was it"),
+            ],
+            tools);
+        var plain = await client.ChatAsync(account, null, [new LlmMessage("user", "just talk")], tools, maxTokens: 50, options: new LlmOptions { Json = true, ReasoningOff = true });
+
+        Assert.Equal("tool_calls", called.FinishReason);
+        Assert.Equal(("call_0", "lookup", "{}"), (call.Id, call.Name, call.ArgumentsJson));
+        Assert.StartsWith("echo:", called.Text, StringComparison.Ordinal);
+        Assert.Equal("stop", continued.FinishReason);
+        Assert.Empty(continued.ToolCalls);
+        Assert.Equal("echo: thanks, what was it", continued.Text);
+        Assert.Equal("stop", plain.FinishReason);
+        Assert.Empty(plain.ToolCalls);
+        Assert.True(await brain.WaitUntilLeasesAreFreeAsync());
     }
 }
 

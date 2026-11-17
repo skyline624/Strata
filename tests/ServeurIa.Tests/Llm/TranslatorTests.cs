@@ -1,21 +1,55 @@
 using System.Net;
 using System.Text.Json;
 using ServeurIa.Contracts.Llm.V1;
+using ServeurIa.Core.Web;
 using ServeurIa.Modules.Llm.Anthropic;
 using ServeurIa.Modules.Llm.Http;
 using ServeurIa.Modules.Llm.OpenAi;
 
 namespace ServeurIa.Tests.Llm;
 
-internal sealed class StubHandler(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler
+/// <summary>
+/// An <see cref="IWebFetcher"/> that answers from a function and applies the same checks as the real one (status, type, size), so the
+/// callers' mapping of failures can be tested without a network. The real fetcher is tested in <c>SafeFetcherTests</c>.
+/// </summary>
+internal sealed class StubFetcher(Func<HttpRequestMessage, HttpResponseMessage> respond) : IWebFetcher
 {
-    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
-        Task.FromResult(respond(request));
-}
+    public async Task<FetchedPage> FetchAsync(Uri uri, FetchOptions? options = null, CancellationToken ct = default)
+    {
+        options ??= new FetchOptions();
+        using var response = respond(new HttpRequestMessage(HttpMethod.Get, uri));
+        var status = (int)response.StatusCode;
+        if (status is < 200 or >= 300)
+        {
+            throw new WebFetchException(WebFetchFailure.HttpStatus, $"HTTP {status}", status);
+        }
 
-internal sealed class StubClients(HttpMessageHandler handler) : IHttpClientFactory
-{
-    public HttpClient CreateClient(string name) => new(handler, disposeHandler: false);
+        var type = response.Content.Headers.ContentType?.MediaType ?? "";
+        if (!options.ContentTypes.Any(t => t.EndsWith("/*", StringComparison.Ordinal) ? type.StartsWith(t[..^1], StringComparison.Ordinal) : type == t))
+        {
+            throw new WebFetchException(WebFetchFailure.ContentType, type);
+        }
+
+        if (response.Content.Headers.ContentLength > options.MaxBytes)
+        {
+            throw new WebFetchException(WebFetchFailure.TooLarge, "too large");
+        }
+
+        using var buffer = new MemoryStream();
+        await using var body = await response.Content.ReadAsStreamAsync(ct);
+        var chunk = new byte[81920];
+        int read;
+        while ((read = await body.ReadAsync(chunk, ct)) > 0)
+        {
+            buffer.Write(chunk, 0, read);
+            if (buffer.Length > options.MaxBytes)
+            {
+                throw new WebFetchException(WebFetchFailure.TooLarge, "too large");
+            }
+        }
+
+        return new FetchedPage(uri, status, type, null, buffer.ToArray());
+    }
 }
 
 /// <summary>The request mapping alone: what the engine receives for what a client sent.</summary>
@@ -26,7 +60,7 @@ public class TranslatorTests
     private static readonly JsonSerializerOptions Snake = new(JsonSerializerDefaults.Web) { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower };
 
     private static ImageLoader Images(Func<HttpRequestMessage, HttpResponseMessage>? respond = null) =>
-        new(new StubClients(new StubHandler(respond ?? (_ => new HttpResponseMessage(HttpStatusCode.NotFound)))));
+        new(new StubFetcher(respond ?? (_ => new HttpResponseMessage(HttpStatusCode.NotFound))));
 
     private static HttpResponseMessage Png(byte[]? bytes = null, string type = "image/png") =>
         new(HttpStatusCode.OK) { Content = new ByteArrayContent(bytes ?? PngBytes) { Headers = { ContentType = new(type) } } };

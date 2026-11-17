@@ -35,6 +35,7 @@ export function Shell() {
     { to: '/video', label: t('nav.video'), icon: 'film' },
     { to: '/image', label: t('nav.image'), icon: 'image' },
     { to: '/music', label: t('nav.music'), icon: 'music' },
+    { to: '/search', label: t('nav.search'), icon: 'search' },
   ]
   const admin: NavItem[] = me?.role === 'Admin' ? [{ to: '/admin', label: t('nav.admin'), icon: 'admin' }] : []
 

@@ -1,0 +1,73 @@
+# SearXNG settings shipped with serveur-ia (the Search module). Mounted read-only on /etc/searxng/settings.yml.
+# Everything not listed here keeps the defaults of the official image. No secret here: the secret key comes from
+# the SEARXNG_SECRET environment variable (written to .env by deploy/install.sh --search).
+#
+# SearXNG only answers the brain over the internal network, so the limiter (bot protection) stays off. The engines
+# below answered from a residential IP when this file was written (2026-11-17, checked per category: general,
+# science, it, news, social media). Engines that fail from such addresses are left out: google, qwant, startpage,
+# google scholar, google news and reuters (access denied or CAPTCHA), reddit (no engine in the image), mojeek.
+# Results vary with your connection and the engines' mood: the "unresponsive_engines" field of a search shows what
+# fails right now (GET /api/search/health in serveur-ia). Add or remove engines here and restart the searxng container.
+use_default_settings:
+  engines:
+    # Only these engines exist; the other ~200 of the image are dropped (fewer outgoing requests, nothing unexpected).
+    keep_only:
+      # general
+      - duckduckgo
+      - bing
+      - brave
+      - wikipedia          # answers as an infobox (summary of the article), not as a result list
+      # news
+      - bing news
+      - duckduckgo news
+      - brave.news
+      - wikinews
+      # science
+      - arxiv
+      - semantic scholar
+      - pubmed
+      - europepmc
+      - crossref
+      - openalex
+      # it
+      - github
+      - stackoverflow
+      - askubuntu
+      - superuser
+      - mdn
+      - docker hub
+      - pypi
+      - hackernews
+      # social media: thin without reddit; lemmy comments and posts reuse the network of lemmy communities
+      - lemmy communities
+      - lemmy posts
+      - lemmy comments
+
+general:
+  instance_name: serveur-ia search
+  enable_metrics: false
+  # Wikipedia's API asks for a contact in the User-Agent.
+  contact_url: https://github.com/skyline624/serveur-ia
+
+search:
+  safe_search: 0
+  autocomplete: ''
+  # json is what the brain uses; html is only for debugging from a browser.
+  formats:
+    - html
+    - json
+
+server:
+  limiter: false
+  image_proxy: false
+  # secret_key: set by SEARXNG_SECRET, never here.
+  method: GET
+
+# No query logging.
+logging:
+  level: WARNING
+
+# Engines enabled by default in the image keep working; this one is kept only as a network for the other lemmy engines.
+engines:
+  - name: lemmy communities
+    disabled: true

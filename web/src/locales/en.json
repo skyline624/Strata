@@ -59,6 +59,7 @@
     "video": "Video",
     "image": "Image",
     "music": "Music",
+    "search": "Search",
     "system": "System",
     "admin": "Administration"
   },
@@ -356,6 +357,7 @@
       "video": "Video generation, montages and the media library.",
       "image": "Image generation and the media library.",
       "music": "Playlists: assembly, YouTube video, thumbnail and drafting.",
+      "search": "Web search: queries, page reading and written answers.",
       "mcp": "Tools exposed through MCP.",
       "admin": "Server administration. Keep for trusted keys only."
     },
@@ -2300,6 +2302,489 @@
       "goNeedsBg": "Choose the background of the video first.",
       "mobileLabel": "Video",
       "startFailed": "The video could not start."
+    }
+  },
+  "search": {
+    "tabs": {
+      "ask": "Search",
+      "history": "History",
+      "raw": "Raw search",
+      "read": "Read a page",
+      "settings": "Settings",
+      "admin": "Admin"
+    },
+    "health": {
+      "group": "State of the search services",
+      "see": "See the state of the services",
+      "searxng": "SearXNG",
+      "browser": "Browser",
+      "state": {
+        "ok": "ready",
+        "degraded": "degraded",
+        "down": "stopped",
+        "absent": "not installed"
+      }
+    },
+    "activity": {
+      "running": "Research in progress · {{stage}}",
+      "runningPlain": "Research in progress",
+      "waiting": "waiting for Strata"
+    },
+    "stage": {
+      "plan": "Plan",
+      "search": "Search",
+      "read": "Reading",
+      "readN": "Reading {{n}}/{{total}}",
+      "write": "Writing"
+    },
+    "state": {
+      "Queued": "Waiting",
+      "Running": "Running",
+      "Succeeded": "Done",
+      "Failed": "Failed",
+      "Cancelled": "Cancelled"
+    },
+    "sources": {
+      "web": {
+        "name": "Web",
+        "desc": "Public sites and pages"
+      },
+      "academic": {
+        "name": "Academic",
+        "desc": "Papers and preprints"
+      },
+      "discussions": {
+        "name": "Discussions",
+        "desc": "Forums and threads"
+      }
+    },
+    "modes": {
+      "speed": {
+        "name": "Fast",
+        "desc": "One query, a few pages. For a fact, a definition, a check.",
+        "time": "≈ 1 min",
+        "pages": "≈ 4 pages"
+      },
+      "balanced": {
+        "name": "Balanced",
+        "desc": "Several cross-checked queries. The right setting for most questions.",
+        "time": "≈ 3 min",
+        "pages": "≈ 8 pages"
+      },
+      "quality": {
+        "name": "In depth",
+        "desc": "Varied queries and wide reading. To compare, decide or document.",
+        "time": "≈ 5 min",
+        "pages": "≈ 12 pages"
+      }
+    },
+    "lang": {
+      "auto": "automatic",
+      "optionAuto": "Automatic (language of the question)",
+      "fr": "French",
+      "en": "English",
+      "es": "Spanish",
+      "de": "German"
+    },
+    "copyFailed": "Copy failed: the browser refused it.",
+    "notice": {
+      "seeServices": "See the state of the services",
+      "sxDown": {
+        "title": "Search is unavailable",
+        "text": "SearXNG, the companion search engine, is not configured or does not answer: the module is reported as degraded.",
+        "admin": "Check that the service is running (the “search” profile of Docker Compose).",
+        "user": "Tell an administrator.",
+        "readStill": "Reading a page still works."
+      },
+      "sxDegraded": {
+        "title": "Some engines are unavailable",
+        "text": "Engines that did not answer in the latest searches: {{names}}. Search works, with less varied results."
+      },
+      "busy": {
+        "title_one": "A research is already running",
+        "title_other": "{{count}} researches are already running",
+        "text": "“{{question}}”. You can start another one: the server limits how many run at once.",
+        "open": "See the running research"
+      },
+      "browserDown": {
+        "title": "Headless browser stopped",
+        "text": "Pages that need JavaScript will be skipped. HTML and PDF pages are still read normally."
+      },
+      "browser": {
+        "down": {
+          "title": "Headless browser stopped"
+        },
+        "absent": {
+          "title": "Headless browser not installed"
+        },
+        "ok": {
+          "title": "Headless browser ready"
+        },
+        "text": "Pages that need JavaScript will be skipped. HTML and PDF pages are still read normally."
+      }
+    },
+    "ask": {
+      "title": "Ask a question",
+      "lead": "The local model searches the web, reads the pages and writes an answer with its sources.",
+      "formLabel": "New research",
+      "question": "Your question",
+      "questionSub": "Ask it as you would a person: the model decides what to look for.",
+      "placeholder": "E.g. Should I pick vLLM or llama.cpp to serve a 30-billion-parameter model?",
+      "questionRequired": "Type a question to start the research.",
+      "questionHelp": "Ctrl + Enter to start. Search language: {{language}}.",
+      "examples": "Examples:",
+      "ex1": "Should I choose vLLM or llama.cpp to serve a 30-billion-parameter model on a 24 GB card?",
+      "ex2": "Why does the sky turn red at sunset?",
+      "ex3": "How do I set up an nftables firewall on a home server?",
+      "mode": "Mode",
+      "modeSub": "The more thorough the mode, the more pages it reads.",
+      "sources": "Sources",
+      "sourcesSub": "Where to look. At least one source is needed.",
+      "sourceRequired": "Choose at least one source.",
+      "options": "Options",
+      "optionsSummary": "Automatic language · optional instructions",
+      "language": "Search language",
+      "languageHint": "Sent to SearXNG and used for the answer.",
+      "instructions": "Instructions for the writing",
+      "instructionsPlaceholder": "Answer in five sentences at most.",
+      "instructionsHint": "Tone, length, format. Optional.",
+      "estimate": "Estimate:",
+      "estimateRead": "read",
+      "estimateNote": "The server reads the pages; Strata writes the answer locally.",
+      "go": "Search",
+      "tooMany": "Too many researches at once: wait for one to end or cancel it.",
+      "failed": "The research could not be started. Try again.",
+      "recent": "Recent",
+      "allHistory": "Whole history",
+      "todayAt": "today {{time}}",
+      "recentEmpty": "Your researches will show up here. They are kept on the server."
+    },
+    "run": {
+      "waiting": "Waiting for Strata",
+      "running": "Research in progress",
+      "failed": "The research failed",
+      "cancelled": "Research cancelled",
+      "cancel": "Cancel the research",
+      "cancelledToast": "Research cancelled. It stays in the history.",
+      "llmStarting": "Strata is starting",
+      "llmStartingText": "The research will begin as soon as the model is ready (about 2 minutes at startup).",
+      "planning": "The model is breaking the question down into queries…",
+      "steps": "Steps of the research",
+      "step": {
+        "done": "done",
+        "now": "in progress",
+        "bad": "failed",
+        "stop": "interrupted",
+        "todo": "to come"
+      },
+      "trace": "How the research went",
+      "traceSummary": "{{sources}} · {{cited}} cited · {{time}}",
+      "cancelledText_one": "{{count}} page read before it stopped. The research stays in the history, without an answer.",
+      "cancelledText_other": "{{count}} pages read before it stopped. The research stays in the history, without an answer.",
+      "again": "Run again",
+      "edit": "Edit the question",
+      "failedTitle": "Why it failed",
+      "failedText": "An error occurred during the research.",
+      "failedTip": "Run it again: the pages will be read again.",
+      "progress": "Progress of the research",
+      "doing": {
+        "plan": "The model is breaking the question down into queries…",
+        "search": "Querying the search engine…",
+        "read": "Reading pages: {{n}} of {{total}}…",
+        "write": "Writing the answer from the sources…"
+      },
+      "timings": "Time of each step",
+      "timing": {
+        "plan": "Plan",
+        "search": "Search",
+        "read": "Reading pages",
+        "rank": "Choosing passages",
+        "write": "Writing"
+      },
+      "remarks": "Notes from the server",
+      "sourcesCount_one": "{{count}} source kept",
+      "sourcesCount_other": "{{count}} sources kept",
+      "cancelledText": "The research stays in the history, without an answer."
+    },
+    "answer": {
+      "eyebrow": "Search · Answer",
+      "new": "New research",
+      "title": "Answer",
+      "missing": "Research not found",
+      "missingHelp": "It may have been deleted.",
+      "loadFailed": "The research did not load",
+      "language": "Language: {{language}}",
+      "noPage": "No source kept",
+      "citedCount_one": "{{count}} source cited",
+      "citedCount_other": "{{count}} sources cited",
+      "unsourced_one": "{{count}} paragraph without a source",
+      "unsourced_other": "{{count}} paragraphs without a source",
+      "unsourcedHelp": "No source backs these paragraphs.",
+      "removed_one": "{{count}} invalid reference removed",
+      "removed_other": "{{count}} invalid references removed",
+      "removedHelp": "The model had cited a source that does not exist: the server removed the reference.",
+      "noSource": "No source",
+      "noSourceHelp": "No source backs this paragraph: check it.",
+      "cite": "Source {{n}}: {{domain}}",
+      "picked": "Source {{n}}: {{title}}",
+      "emptyRunning": "The answer will be written here once the pages have been read.",
+      "emptyStopped": "No answer: the research stopped before writing.",
+      "copy": "Copy",
+      "copied": "Answer copied with its sources.",
+      "linkCopied": "Link copied.",
+      "chat": "Continue in the chat",
+      "chatFailed": "The conversation could not be created.",
+      "deeper": "Run again in depth",
+      "sources": "Sources",
+      "sourcesHint": "Click a reference [n] in the answer to find its source.",
+      "sourcesList": "Sources:",
+      "sourcesWaiting": "The cited sources will show up here while the answer is written.",
+      "noSources": "No source cited.",
+      "sourceN": "Source {{n}}: ",
+      "showCites_one": "Show the reference",
+      "showCites_other": "Show the {{count}} references",
+      "copyLink": "Copy the link of source {{n}}",
+      "others": "Other pages consulted ({{count}})",
+      "keptSources_one": "{{count}} source kept",
+      "keptSources_other": "{{count}} sources kept",
+      "pending": "Answer being prepared",
+      "citesNothing": "No source cited"
+    },
+    "delete": {
+      "title": "Delete this research?",
+      "body": "“{{question}}” will be deleted from the server with its answer and its sources. This cannot be undone.",
+      "running": "The running research will be stopped.",
+      "done": "Research deleted."
+    },
+    "history": {
+      "title": "Research history",
+      "lead": "Your past researches, kept on the server: reopen them, run them again or delete them.",
+      "search": "Search the history",
+      "searchPlaceholder": "Search your researches",
+      "filter": "Filter by state",
+      "filters": {
+        "all": "All states",
+        "Succeeded": "Done",
+        "Running": "Running",
+        "Cancelled": "Cancelled",
+        "Failed": "Failed"
+      },
+      "keptDays_one": "Kept {{count}} day on the server",
+      "keptDays_other": "Kept {{count}} days on the server",
+      "keptForever": "Kept on the server with no limit",
+      "empty": "No research yet",
+      "emptyHelp": "Your researches are saved on the server: you will find them here, with their answer and their sources.",
+      "emptyAction": "Ask a question",
+      "noMatch": "No research matches",
+      "noMatchHelp": "Try other words, or remove the state filter.",
+      "reset": "Reset the filters",
+      "count_one": "{{count}} research",
+      "count_other": "{{count}} researches",
+      "day": {
+        "today": "Today",
+        "yesterday": "Yesterday",
+        "week": "This week",
+        "older": "Older"
+      },
+      "open": "Open",
+      "delete": "Delete the research “{{question}}”"
+    },
+    "live": {
+      "done": "Research done. The answer is ready.",
+      "cancelled": "Research cancelled.",
+      "failed": "The research failed."
+    },
+    "raw": {
+      "title": "Raw search",
+      "lead": "The search engine’s results as they are, with no reading and no summary.",
+      "formLabel": "Raw search",
+      "query": "Query",
+      "placeholder": "Keywords, as in a search engine",
+      "go": "Search",
+      "tooShort": "Type at least two characters.",
+      "loading": "Querying the engines…",
+      "failed": "The search did not go through",
+      "empty": "Results without a summary",
+      "emptyHelp": "Raw search returns the engine’s list of results, without reading the pages or writing an answer. Handy to check a source or pick a page to read.",
+      "none": "No result for “{{query}}”",
+      "noneHelp": "Try more common words or turn on other sources.",
+      "noSource": "Turn on at least one source to search.",
+      "toResearch": "Write an answer with these sources",
+      "engine": "Engine",
+      "read": "Read the page",
+      "copyLink": "Copy the link of “{{title}}”",
+      "summary_one": "{{count}} result · {{seconds}} s",
+      "summary_other": "{{count}} results · {{seconds}} s",
+      "unresponsive": "No answer: {{names}}",
+      "unresponsiveHelp": "These engines did not answer: the results are less varied.",
+      "noSourceTitle": "No source chosen",
+      "more_one": "Show {{count}} more result",
+      "more_other": "Show {{count}} more results"
+    },
+    "read": {
+      "title": "Read a page",
+      "lead": "Fetches an address and extracts its clean text, without menus or ads.",
+      "formLabel": "Read a page",
+      "address": "Address of the page",
+      "go": "Read the page",
+      "urlRequired": "Type the address of a page.",
+      "urlInvalid": "Invalid address: only http and https addresses are read.",
+      "force": "Force JavaScript rendering",
+      "forceHint": "Turn on if the text read is empty: the page is then opened in a headless browser.",
+      "loading": "Reading the page…",
+      "loadingJs": "Reading the page with the headless browser…",
+      "empty": "The clean text of a page",
+      "emptyHelp": "The server downloads the address, removes menus and ads, and gives you the readable text. Only public pages are read.",
+      "another": "Try another address",
+      "kindHtml": "HTML page",
+      "kindPdf": "PDF document",
+      "copy": "Copy the text",
+      "copied": "Text copied.",
+      "open": "Open the page",
+      "method": "Method",
+      "methodDirect": "Direct reading",
+      "methodJs": "JavaScript rendering",
+      "extracted": "Text extracted",
+      "words_one": "{{count}} word",
+      "words_other": "{{count}} words",
+      "duration": "Time",
+      "view": "Text display",
+      "viewText": "Readable text",
+      "viewMd": "Markdown",
+      "extractedLabel": "Extracted text",
+      "js": "JavaScript rendering",
+      "truncated": "Text cut",
+      "truncatedHelp": "The page is longer than the reading limit: only its beginning is shown.",
+      "type": "Type",
+      "author": "Author",
+      "published": "Published",
+      "errors": {
+        "robots": {
+          "title": "Reading refused by robots.txt",
+          "text": "This site’s robots.txt forbids automatic reading of this page. Respecting robots.txt is turned on.",
+          "tip": "Ask an administrator whether this reading is needed."
+        },
+        "tooBig": {
+          "title": "Page too large",
+          "text": "The content is over the maximum size allowed for a page.",
+          "tip": ""
+        },
+        "timeout": {
+          "title": "Timed out",
+          "text": "The site did not answer within the set time.",
+          "tip": "Try again in a moment."
+        },
+        "rateLimited": {
+          "title": "Too many requests",
+          "text": "The limit of requests per minute is reached, or the site asks to slow down.",
+          "tip": "Try again in a minute."
+        },
+        "refused": {
+          "title": "Address or content refused",
+          "text": "The server only reads public pages (HTML, text, PDF, JSON). This address or its content is not accepted.",
+          "tip": ""
+        },
+        "other": {
+          "title": "The page could not be read",
+          "text": "The site did not answer correctly or the server could not read the page.",
+          "tip": "Check the address, or try forcing JavaScript rendering."
+        }
+      }
+    },
+    "settings": {
+      "title": "Search settings",
+      "lead": "State of the companions, politeness towards sites, limits and retention.",
+      "adminOnly": "Settings are for administrators only.",
+      "services": "State of the services",
+      "servicesSub": "The two companions run next to the server. If one is missing, the module is reported as degraded.",
+      "svc": {
+        "searxng": "SearXNG · search engine",
+        "browser": "Headless browser (Playwright)"
+      },
+      "test": "Test",
+      "testing": "Testing…",
+      "tested": "Tested at {{at}}: {{message}}",
+      "formLabel": "Settings",
+      "reading": "Reading pages",
+      "readingSub": "How the server behaves towards the sites it reads.",
+      "robots": "Respect robots.txt",
+      "robotsHint": "Recommended. Pages the site forbids to robots are skipped.",
+      "robotsOff": {
+        "title": "robots.txt will no longer be respected",
+        "text": "Reading pages that sites forbid may break their terms of use. Keep it for internal use."
+      },
+      "robotsConfirm": {
+        "title": "Stop respecting robots.txt?",
+        "body": "The server will read pages that their sites forbid to robots. This may break their terms of use and get the server’s address blocked.",
+        "label": "Turn off and save"
+      },
+      "delay": "Delay between two requests to the same site",
+      "delayHint": "Avoids overloading a site. 0 removes the pause.",
+      "range": "Type a value between {{min}} and {{max}}.",
+      "limits": "Usage limits",
+      "limitsSub": "So that one API key or account does not take over the server.",
+      "rpm": "Requests per minute and per API key",
+      "retention": "Retention",
+      "retentionSub": "Researches are saved per account on the server.",
+      "keep": "Retention period",
+      "keepDays_one": "{{count}} day",
+      "keepDays_other": "{{count}} days",
+      "keepYear": "1 year",
+      "keepForever": "No limit",
+      "keepHint": "After that, researches are deleted automatically.",
+      "engines": "Search engines",
+      "enginesSub": "Set by the settings.yml file shipped with SearXNG. Read only. In red: no answer in the latest searches.",
+      "enginesLabel": "Engines",
+      "unsaved": "Unsaved changes",
+      "fixErrors": "fix the values in error",
+      "saveDone": "Settings saved.",
+      "savedAt": "Settings saved at {{at}}.",
+      "upToDate": "Settings up to date.",
+      "badge": {
+        "searxng": {
+          "ok": "Available",
+          "degraded": "Degraded",
+          "down": "Stopped"
+        },
+        "browser": {
+          "ok": "Ready",
+          "down": "Stopped",
+          "absent": "Not installed"
+        }
+      },
+      "detail": {
+        "searxng": {
+          "ok": "{{count}} engines active. No published port, queried internally.",
+          "degraded": "Some engines did not answer in the latest searches: {{failed}}. Search is still possible.",
+          "down": "No answer: the companion is stopped, unreachable or not configured ({{error}}). Start the “search” profile of Docker Compose."
+        },
+        "browser": {
+          "ok": "Network egress filtered: private addresses blocked.",
+          "down": "Stopped: pages that need JavaScript are skipped. HTML and PDF pages are still read.",
+          "absent": "Not installed: pages that need JavaScript are skipped. HTML and PDF pages are still read."
+        }
+      },
+      "testResult": {
+        "searxng": {
+          "ok": "Available · {{count}} engines",
+          "degraded": "Degraded · no answer: {{failed}}",
+          "down": "No answer"
+        },
+        "browser": {
+          "ok": "Ready",
+          "down": "Stopped",
+          "absent": "Not installed"
+        }
+      },
+      "browser": "Use the headless browser",
+      "browserHint": "For pages that need JavaScript. Without it, those pages are skipped.",
+      "unit": {
+        "seconds": "seconds",
+        "perMinute": "per minute"
+      },
+      "rpmHint": "Searches and page readings are counted together.",
+      "engineUp": "answers",
+      "engineDown": "did not answer"
     }
   }
 }

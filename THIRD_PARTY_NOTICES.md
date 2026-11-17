@@ -46,6 +46,26 @@ These files describe the terms of the models the engine can run. They are not co
 
 The font is redistributed unmodified and not sold by itself, as the OFL requires. Keep `OFL.txt` next to the font file.
 
+## Services of the Search module (separate containers, not part of this repository)
+
+Run unmodified from their official images, reached over the network. Nothing of them is vendored here.
+
+| Service | Image | Licence | Notes |
+|---|---|---|---|
+| SearXNG | `searxng/searxng`, pinned by digest in `deploy/compose.yaml` | AGPL-3.0 | Only `deploy/searxng/settings.yml` is ours. Sources: https://github.com/searxng/searxng |
+| Playwright browsers | `mcr.microsoft.com/playwright`, pinned by digest in `deploy/playwright/Dockerfile` | Apache-2.0 (Playwright, Microsoft Corporation); Chromium: BSD-3-Clause and others | The build adds the `playwright-core` npm package (Apache-2.0) |
+
+## Libraries of the Search module (`modules/search/ServeurIa.Modules.Search`)
+
+NuGet packages, versions in `Directory.Packages.props`.
+
+| Package | Version | Licence | Copyright | Notes |
+|---|---|---|---|---|
+| AngleSharp | 1.10.4 | MIT | 2013-2026 AngleSharp | HTML parser |
+| SmartReader | 0.11.1 | Apache-2.0 | Strumenta | Port of Mozilla Readability (Apache-2.0, Mozilla) |
+| PdfPig | 0.1.16 | Apache-2.0 | UglyToad and contributors | PDF text extraction |
+| Microsoft.Playwright | 1.64.1 | MIT (client) / Apache-2.0 (driver) | Client LICENSE file: 2020 Darío Kondratiuk, published by Microsoft; driver: Microsoft Corporation | Drives the browser container |
+
 ## Products of this repository
 
 The Python SDK (`engines/python-sdk`) and the gRPC adapters (`modules/llm/engines/*/serve/grpc_adapter.py`) are part of this repository's own licence (see `LICENSE`).

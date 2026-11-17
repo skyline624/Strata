@@ -20,6 +20,21 @@ public sealed record LlmOptions
     public IReadOnlyList<string>? Stop { get; init; }
 }
 
+/// <summary>A function the model may call. <see cref="ParametersJson"/> is a JSON schema object.</summary>
+public sealed record LlmTool(string Name, string Description, string ParametersJson = """{"type":"object","properties":{}}""");
+
+/// <summary>A call the model made: <see cref="ArgumentsJson"/> is the JSON object of its arguments.</summary>
+public sealed record LlmToolCall(string Id, string Name, string ArgumentsJson);
+
+/// <summary>
+/// One turn of a conversation that may carry tool calls. An assistant turn lists the calls it made (<see cref="ToolCalls"/>);
+/// a tool turn (<c>role</c> = <c>tool</c>) answers one of them (<see cref="ToolCallId"/>) with its result as <see cref="Text"/>.
+/// </summary>
+public sealed record LlmMessage(string Role, string Text, IReadOnlyList<LlmToolCall>? ToolCalls = null, string? ToolCallId = null);
+
+/// <summary>What a tool-capable completion produced once it is finished.</summary>
+public sealed record LlmReply(string Text, IReadOnlyList<LlmToolCall> ToolCalls, string FinishReason);
+
 /// <summary>In-process access to an LLM engine (no HTTP): modules that need text generation use this.</summary>
 public interface ILlmClient
 {
@@ -28,4 +43,11 @@ public interface ILlmClient
 
     /// <summary>Same, for background work that has no current account.</summary>
     IAsyncEnumerable<string> CompleteAsync(Guid accountId, string? model, IReadOnlyList<(string role, string text)> messages, int? maxTokens = null, LlmOptions? options = null, CancellationToken ct = default);
+
+    /// <summary>
+    /// A completion that may call tools: the model's text and the calls it made (the finish reason is <c>tool_calls</c> when it wants
+    /// their results). <paramref name="toolChoice"/> is <c>auto</c>, <c>none</c>, <c>required</c> or a tool name; null leaves the
+    /// engine default. The caller runs the tools and continues with a new call that adds the assistant and tool turns.
+    /// </summary>
+    Task<LlmReply> ChatAsync(Guid accountId, string? model, IReadOnlyList<LlmMessage> messages, IReadOnlyList<LlmTool> tools, string? toolChoice = null, int? maxTokens = null, LlmOptions? options = null, CancellationToken ct = default);
 }
