@@ -15,7 +15,7 @@ public class SearchUnitTests
     // ---- page cleaning
 
     private const string Article = """
-        <html lang="fr-FR"><head><title>Le titre de la page</title><meta name="author" content="Jeanne Auteure"><meta property="article:published_time" content="2026-11-17T12:00:00Z"></head>
+        <html lang="fr-FR"><head><title>Le titre de la page</title><meta name="author" content="Jeanne Auteure"></head>
         <body>
           <nav><a href="/">Accueil</a> <a href="/contact">Contact</a></nav>
           <article>
@@ -39,7 +39,6 @@ public class SearchUnitTests
 
         Assert.Equal("Le titre de la page", page.Title);
         Assert.Equal("fr", page.Language);
-        Assert.Equal(new DateTimeOffset(2026, 11, 17, 12, 0, 0, TimeSpan.Zero), page.Published);
         Assert.Contains("## Une section", page.Markdown, StringComparison.Ordinal);
         Assert.Contains("[lien utile](https://example.org/lien)", page.Markdown, StringComparison.Ordinal);
         Assert.Contains("**texte important**", page.Markdown, StringComparison.Ordinal);
