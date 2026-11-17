@@ -54,6 +54,8 @@ RUN userdel -r ubuntu 2>/dev/null || true; \
  && chown sia:sia /data /models /engines /import
 
 COPY --from=brain /out/app /opt/serveur-ia/app
+# The NuGet driver ships owner-only execution; the brain runs as sia.
+RUN chmod 755 /opt/serveur-ia/app/.playwright/node/linux-x64/node
 COPY --from=web /src/web/dist /opt/serveur-ia/app/wwwroot
 COPY --from=sdk /wheels /opt/serveur-ia/app/sdk
 
@@ -65,6 +67,7 @@ ENV SERVEURIA_DATADIR=/data \
 
 USER sia
 WORKDIR /opt/serveur-ia/app
+RUN .playwright/node/linux-x64/node --version
 VOLUME ["/data", "/models", "/engines"]
 EXPOSE 8080 8443
 HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
