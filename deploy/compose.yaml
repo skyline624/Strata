@@ -14,6 +14,7 @@ services:
     ipc: host
     ulimits:
       memlock: -1
+    networks: [default, osint]
     ports:
       # Loopback only by default; SERVEURIA_BIND=0.0.0.0 opens the console to the network (see docs/guide/security.md).
       - "${SERVEURIA_BIND:-127.0.0.1}:${SERVEURIA_HTTPS_PORT:-8443}:8443"
@@ -28,6 +29,8 @@ services:
       # true behind a reverse proxy that sets X-Forwarded-For and X-Forwarded-Proto.
       SERVEURIA_FORWARDEDHEADERS: ${SERVEURIA_FORWARDEDHEADERS:-false}
       HF_TOKEN: ${HF_TOKEN:-}
+      # The OSINT module (off until an admin turns it on) talks to SpiderFoot here; see the spiderfoot service below.
+      SERVEURIA_Osint__SpiderFootUrl: ${SERVEURIA_SPIDERFOOT_URL:-http://spiderfoot:5001}
     volumes:
       # Database, media, TLS certificate, engine working data.
       - ${SERVEURIA_HOME:-./var}/data:/data
@@ -37,3 +40,28 @@ services:
       - ${SERVEURIA_HOME:-./var}/engines:/engines
       # Models you already have on this machine, read only, to import without copying (Models page, "Import").
       - ${SERVEURIA_IMPORT_DIR:-./var/import}:/import:ro
+
+  # OSINT companion: docker compose --profile osint up -d. SpiderFoot 4.0.0 built from the pinned source (deploy/osint/Dockerfile).
+  # No published port and no volume of the host: only the brain reaches it, on the osint network. Its web interface is not used.
+  # Its outbound traffic is NOT filtered or logged yet (docs/modules/osint.md, "Outbound traffic").
+  spiderfoot:
+    profiles: ["osint"]
+    image: ghcr.io/skyline624/serveur-ia-spiderfoot:${SERVEURIA_SPIDERFOOT_TAG:-4.0.0}
+    build:
+      context: osint
+    restart: unless-stopped
+    networks: [osint]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs: [/tmp]
+    mem_limit: 2g
+    pids_limit: 1024
+    volumes:
+      - spiderfoot-data:/var/lib/spiderfoot
+
+networks:
+  osint:
+
+volumes:
+  spiderfoot-data:

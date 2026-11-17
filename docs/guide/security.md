@@ -15,7 +15,7 @@ proxy with its own authentication. Do not put it on the open Internet as it is.
 - The first administrator is created in the wizard; there is no default password. Passwords are hashed (ASP.NET Core
   Identity); the console session is a `HttpOnly`, `SameSite=Strict` cookie with a CSRF token on every write.
 - API clients use **keys**: `Authorization: Bearer <key>` or `x-api-key: <key>`. A key belongs to an account and carries
-  scopes: `llm`, `audio`, `video`, `image`, `mcp`, `admin` (`search` and `osint` are reserved for modules that do not exist yet). The media library (`/api/media`) and the LoRA store (`/api/loras`) are shared by `video` and `image`: a key with either scope reaches them. The secret is shown once; only a hash is stored. Give each client its own key
+  scopes: `llm`, `audio`, `video`, `image`, `mcp`, `admin` (`search` is reserved for a module that does not exist yet) and `osint`. `osint` is never implicit: a console user needs the admin role, a key must list it, and only an admin can create such a key ([OSINT](osint.md)). The media library (`/api/media`) and the LoRA store (`/api/loras`) are shared by `video` and `image`: a key with either scope reaches them. The secret is shown once; only a hash is stored. Give each client its own key
   and the narrowest scopes it needs; revoke a key in the console to cut it off at once.
 - `admin` lets a key install engines, import models and manage accounts. Treat it like the administrator's password.
 - Disabling an account ends its sessions immediately.

@@ -30,6 +30,12 @@ Strata and Maya are MIT, derived from llama.cpp and ggml (MIT). Their notices an
 cuDNN runtimes, which are under NVIDIA's licence: the image is built on `nvidia/cuda`, and the Strata/Maya artifacts carry
 the CUDA 13 runtime libraries (`libcublas`, `libcudart`) under NVIDIA's CUDA EULA. sherpa-onnx is Apache-2.0.
 
+## Services
+
+The OSINT module drives SpiderFoot 4.0.0 (MIT, copyright 2022 Steve Micallef), built from its pinned source into a separate image
+(`deploy/osint`); it is not part of the serveur-ia image. SpiderFoot's modules call third-party services under their own terms and
+quotas, and 82 of them need your own API key: see [OSINT](osint.md).
+
 ## Your responsibility
 
 Using a model through serveur-ia does not change its licence. Keep the attribution that CC-BY models require when you

@@ -29,9 +29,13 @@ public sealed class ScopeHandler : AuthorizationHandler<ScopeRequirement>
         var isAdmin = user.FindFirstValue(ClaimTypes.Role) == nameof(AccountRole.Admin);
         var hasScope = user.HasClaim(ScopeClaim, requirement.Scope);
 
-        var allowed = requirement.Scope == Scopes.Admin
-            ? isAdmin && (!isKey || hasScope)
-            : !isKey || hasScope;
+        var allowed = requirement.Scope switch
+        {
+            Scopes.Admin => isAdmin && (!isKey || hasScope),
+            // OSINT is never implicit: a console user needs the admin role (there is no per-user grant), a key needs the scope.
+            Scopes.Osint => isKey ? hasScope : isAdmin,
+            _ => !isKey || hasScope,
+        };
         if (allowed)
         {
             context.Succeed(requirement);

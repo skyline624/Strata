@@ -46,6 +46,15 @@ These files describe the terms of the models the engine can run. They are not co
 
 The font is redistributed unmodified and not sold by itself, as the OFL requires. Keep `OFL.txt` next to the font file.
 
+## OSINT companion (`deploy/osint`)
+
+| Component | Where | Licence | Copyright |
+|---|---|---|---|
+| SpiderFoot 4.0.0 | not in this repository: `deploy/osint/Dockerfile` downloads the tag `v4.0` of github.com/smicallef/spiderfoot, checks its SHA-256 and builds it into a separate image (compose profile `osint`) | MIT | 2022 Steve Micallef |
+| Its Python dependencies | installed at build from `deploy/osint/requirements.txt` | each its own (MIT, BSD, Apache-2.0, LGPL for lxml's libraries) | their authors |
+
+The image keeps the SpiderFoot `LICENSE` file at `/home/spiderfoot/LICENSE`. The third-party services that SpiderFoot's modules query have their own terms; their API keys are the user's.
+
 ## Products of this repository
 
 The Python SDK (`engines/python-sdk`) and the gRPC adapters (`modules/llm/engines/*/serve/grpc_adapter.py`) are part of this repository's own licence (see `LICENSE`).

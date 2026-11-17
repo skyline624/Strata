@@ -16,6 +16,9 @@
   <Folder Name="/modules/music/">
     <Project Path="modules/music/ServeurIa.Modules.Music/ServeurIa.Modules.Music.csproj" />
   </Folder>
+  <Folder Name="/modules/osint/">
+    <Project Path="modules/osint/ServeurIa.Modules.Osint/ServeurIa.Modules.Osint.csproj" />
+  </Folder>
   <Folder Name="/modules/video/">
     <Project Path="modules/video/ServeurIa.Modules.Video/ServeurIa.Modules.Video.csproj" />
   </Folder>
