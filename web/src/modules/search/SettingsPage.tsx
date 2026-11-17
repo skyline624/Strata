@@ -14,6 +14,7 @@ import s from '../media/Studio.module.css'
 import {
   browserState,
   failedEngines,
+  llmState,
   searxState,
   useSaveSearchSettings,
   useSearchHealth,
@@ -112,12 +113,13 @@ function Services({ health }: { health: SearchHealth }) {
   const [tests, setTests] = useState<Record<string, Test>>({})
   const test = useTestHealth()
   const sx = searxState(health)
+  const llm = llmState(health)
   const br = browserState(health)
   const engines = health.searxng.engines.length
   const failed = failedEngines(health)
 
   // A test asks the brain for its health again and says what it found for this service.
-  const run = (id: 'searxng' | 'browser') => {
+  const run = (id: 'searxng' | 'browser' | 'llm') => {
     setTests((x) => ({ ...x, [id]: { busy: true } }))
     const done = (message: string) => {
       setTests((x) => ({ ...x, [id]: { busy: false, at: hhmm(new Date(), i18n.language), message } }))
@@ -127,7 +129,9 @@ function Services({ health }: { health: SearchHealth }) {
         done(
           id === 'searxng'
             ? t(`search.settings.testResult.searxng.${searxState(h)}`, { count: h.searxng.engines.length, failed: failedEngines(h).join(', '), error: h.searxng.error ?? '' })
-            : t(`search.settings.testResult.browser.${browserState(h)}`),
+            : id === 'browser'
+              ? t(`search.settings.testResult.browser.${browserState(h)}`)
+              : t(`search.settings.testResult.llm.${llmState(h)}`, { model: h.llm.model ?? '' }),
         )
       },
       onError: (e) => {
@@ -167,6 +171,18 @@ function Services({ health }: { health: SearchHealth }) {
           test={tests['browser']}
           onTest={() => {
             run('browser')
+          }}
+        />
+        <ServiceRow
+          id="llm"
+          icon="cpu"
+          title={t('search.settings.svc.llm')}
+          tone={llm === 'ready' ? 'ok' : llm === 'down' ? 'danger' : 'warn'}
+          label={t(`search.settings.badge.llm.${llm}`)}
+          detail={t(`search.settings.detail.llm.${llm}`, { model: health.llm.model ?? '' })}
+          test={tests['llm']}
+          onTest={() => {
+            run('llm')
           }}
         />
       </ul>

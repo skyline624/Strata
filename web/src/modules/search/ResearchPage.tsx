@@ -16,6 +16,7 @@ import {
   isActive,
   removedCount,
   searchKeys,
+  sourcesOf,
   unsourcedCount,
   useCancelResearch,
   useContinueInChat,
@@ -126,15 +127,20 @@ function ResearchView({ research }: { research: Research }) {
     pct: run.pct,
   }
 
-  const bySource = useMemo(() => new Map(research.references.map((x) => [x.index, x])), [research.references])
-  const parsed = useMemo(() => parseMarkdown(research.answer ?? '', new Set(bySource.keys())), [research.answer, bySource])
+  const sources = useMemo(() => sourcesOf(research), [research])
+  const bySource = useMemo(() => new Map(sources.map((x) => [x.index, x])), [sources])
+  // The answer is final at the end; while it is written the server sends what exists so far.
+  const text = research.answer ?? research.partialAnswer ?? ''
+  const writing = running && !research.answer && text !== ''
+  const parsed = useMemo(() => parseMarkdown(text, new Set(bySource.keys()), { streaming: writing }), [text, bySource, writing])
   const cited = [...parsed.cites.entries()]
     .sort(([a], [b]) => a - b)
     .flatMap(([n, count]) => {
       const source = bySource.get(n)
       return source ? [{ source, count }] : []
     })
-  const others = research.references.filter((x) => !parsed.cites.has(x.index))
+  const others = research.trace.pages.filter((p) => p.status === 'read' && !(typeof p.index === 'number' && parsed.cites.has(p.index)))
+  const readPages = research.trace.pages.filter((p) => p.status === 'read').length
 
   const pick = (n: number) => {
     setActive(n)
@@ -149,7 +155,7 @@ function ResearchView({ research }: { research: Research }) {
   }
 
   const asText = () =>
-    `# ${research.question}\n\n${citedText(research.answer ?? '', new Set(bySource.keys()))}\n\n${t('search.answer.sourcesList')}\n${cited.map(({ source }) => `[${String(source.index)}] ${source.title} — ${source.url}`).join('\n')}`
+    `# ${research.question}\n\n${citedText(text, new Set(bySource.keys()))}\n\n${t('search.answer.sourcesList')}\n${cited.map(({ source }) => `[${String(source.index)}] ${source.title} — ${source.url}`).join('\n')}`
 
   const again = (mode = research.mode) => {
     create.mutate(
@@ -200,7 +206,7 @@ function ResearchView({ research }: { research: Research }) {
         <Pill>{research.sources.map((k) => t(`search.sources.${k}.name`)).join(', ')}</Pill>
         <Pill>{t('search.answer.language', { language })}</Pill>
         <span className={r.mt}>
-          {research.references.length > 0 ? t('search.answer.keptSources', { count: research.references.length }) : t('search.answer.noPage')}
+          {research.trace.pages.length > 0 ? t('search.answer.pagesRead', { count: readPages, total: research.trace.pages.length }) : t('search.answer.noPage')}
           {cited.length > 0 && ` · ${t('search.answer.citedCount', { count: cited.length })}`}
           {seconds ? ` · ${dur(seconds)}` : ''} · {whenText(research.createdAt, i18n.language)}
         </span>
@@ -241,7 +247,17 @@ function ResearchView({ research }: { research: Research }) {
           <header className={r.answerHead}>
             <div className={r.ah}>
               <h2 id="search-answer-h">{t('search.answer.title')}</h2>
-              <span>{running ? t('search.answer.pending') : done ? t('search.answer.citedCount', { count: cited.length }) : ''}</span>
+              <span>
+                {running
+                  ? writing
+                    ? t('search.answer.writing')
+                    : t('search.answer.waitingSources')
+                  : done
+                    ? t('search.answer.citedCount', { count: cited.length })
+                    : hasText
+                      ? t('search.answer.incomplete')
+                      : ''}
+              </span>
             </div>
             {!running && (
               <div className={r.acts}>
@@ -310,12 +326,13 @@ function ResearchView({ research }: { research: Research }) {
               </div>
             )}
           </header>
-          <div className={r.md}>
+          <div className={r.md} aria-busy={writing}>
             {hasText ? (
               <MarkdownView
                 parsed={parsed}
+                caret={writing}
                 cites={{
-                  domains: new Map(research.references.map((x) => [x.index, hostOf(x.url)])),
+                  domains: new Map(sources.map((x) => [x.index, hostOf(x.url)])),
                   active,
                   onCite: pick,
                   onPeek: setPeek,

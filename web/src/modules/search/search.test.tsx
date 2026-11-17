@@ -6,7 +6,7 @@ import { emitSse, FakeEventSource } from '../../test/fakeEventSource'
 import { renderApp, signInAsAdmin } from '../../test/render'
 import { t } from '../../test/t'
 import { llmMock, resetLlmMock } from '../llm/mocks'
-import { addResearch, searchMock, setBrowser, setSearxng, setUnresponsive } from './mocks'
+import { addResearch, searchMock, setBrowser, setLlm, setSearxng, setUnresponsive } from './mocks'
 
 beforeAll(() => {
   configure({ asyncUtilTimeout: 5000 })
@@ -53,6 +53,18 @@ describe('navigation', () => {
 })
 
 describe('asking a question', () => {
+  test('an unavailable model blocks research, but an unloaded model can start on demand', async () => {
+    setLlm('Unavailable')
+    const { unmount } = renderApp('/search/ask')
+    expect(await screen.findByText(t('search.notice.llmDown.title'))).toBeVisible()
+    expect(screen.getByRole('button', { name: t('search.ask.go') })).toBeDisabled()
+    unmount()
+    setLlm('NotLoaded')
+    renderApp('/search/ask')
+    expect(await screen.findByText(t('search.notice.llmLoading.title.idle'))).toBeVisible()
+    expect(screen.getByRole('button', { name: t('search.ask.go') })).toBeEnabled()
+  })
+
   test('an empty question shows an error and nothing is sent', async () => {
     const user = userEvent.setup()
     renderApp('/search/ask')
@@ -185,6 +197,19 @@ describe('a finished research', () => {
 })
 
 describe('a running research', () => {
+  test('shows live queries, page outcomes and a partial answer with its citations', async () => {
+    const { research } = addResearch({ state: 'Running', progress: 90 })
+    renderApp(`/search/ask/${research.id}`)
+    expect(await screen.findByRole('heading', { name: t('search.run.queries') })).toBeVisible()
+    const pages = screen.getByRole('region', { name: t('search.run.pagesLabel') })
+    expect(within(pages).getByText('boutique-gpu.fr')).toBeVisible()
+    expect(within(pages).getAllByText((text) => text.startsWith(t('search.page.status.skipped_robots'))).length).toBeGreaterThan(0)
+    expect(within(pages).getAllByText(t('search.page.js')).length).toBeGreaterThan(0)
+    expect(screen.getByText(t('search.answer.writing'))).toBeVisible()
+    expect(screen.getAllByRole('button', { name: /^Source 1 :/ }).length).toBeGreaterThan(0)
+    expect(screen.queryByRole('button', { name: t('search.answer.chat') })).not.toBeInTheDocument()
+  })
+
   test('shows the stage the task reports, then the answer when the task ends', async () => {
     const { research, task } = addResearch({ state: 'Running', progress: 47 })
     renderApp(`/search/ask/${research.id}`)

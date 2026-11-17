@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '../../ui/Button'
 import { Icon } from '../../ui/Icon'
@@ -5,7 +6,7 @@ import { Notice } from '../../ui/Notice'
 import { Progress } from '../../ui/Progress'
 import s from '../media/Studio.module.css'
 import { durationSeconds, isActive, otherWarnings, type Research } from './api'
-import { Spin } from './bits'
+import { PageRow, Spin } from './bits'
 import { dur } from './format'
 import r from './Search.module.css'
 
@@ -20,33 +21,71 @@ export interface RunProgress {
 
 const TIMINGS = ['plan', 'search', 'read', 'rank', 'write'] as const
 
-/** What each stage cost and what the brain noticed on the way. */
-function Trace({ research }: { research: Research }) {
+/** The queries and the pages as they happen; once it is over, what each stage cost and what the brain noticed. */
+function Trace({ research, total, final }: { research: Research; total: number | null; final: boolean }) {
   const { t } = useTranslation()
+  const running = isActive(research.state)
   const remarks = otherWarnings(research)
+  const { queries, pages } = research.trace
+  const box = useRef<HTMLDivElement>(null)
+
+  // While pages are read, the list follows the last one.
+  useEffect(() => {
+    const el = box.current
+    if (el && running) el.scrollTop = el.scrollHeight
+  }, [pages.length, running])
+
   return (
     <>
-      <div>
-        <h3 className={r.th3}>{t('search.run.timings')}</h3>
-        <ol className={r.qs}>
-          {TIMINGS.filter((k) => research.timings[k] !== undefined).map((k) => (
-            <li key={k}>
-              <Icon name="check" />
-              <span>{t(`search.run.timing.${k}`)}</span>
-              <small>{dur((research.timings[k] ?? 0) / 1000)}</small>
-            </li>
-          ))}
-        </ol>
-      </div>
-      {remarks.length > 0 && (
+      {queries.length > 0 && (
         <div>
-          <h3 className={r.th3}>{t('search.run.remarks')}</h3>
-          <ul className={r.bul}>
-            {remarks.map((w) => (
-              <li key={w}>{w}</li>
+          <h3 className={r.th3}>{t('search.run.queries')}</h3>
+          <ol className={r.qs}>
+            {queries.map((q) => (
+              <li key={q.text}>
+                <Icon name="check" />
+                <span className="mono">{q.text}</span>
+                <small>{q.engine ? `${t('search.run.results', { count: q.resultCount })} · ${q.engine}` : t('search.run.results', { count: q.resultCount })}</small>
+              </li>
             ))}
-          </ul>
+          </ol>
         </div>
+      )}
+      {pages.length > 0 && (
+        <div>
+          <h3 className={r.th3}>{t('search.run.pages', { read: pages.length, total: Math.max(total ?? 0, pages.length) })}</h3>
+          <div ref={box} className={r.pages} tabIndex={0} role="region" aria-label={t('search.run.pagesLabel')}>
+            {pages.map((p) => (
+              <PageRow key={p.url} page={p} />
+            ))}
+          </div>
+        </div>
+      )}
+      {final && (
+        <>
+          <div>
+            <h3 className={r.th3}>{t('search.run.timings')}</h3>
+            <ol className={r.qs}>
+              {TIMINGS.filter((k) => research.timings[k] !== undefined).map((k) => (
+                <li key={k}>
+                  <Icon name="check" />
+                  <span>{t(`search.run.timing.${k}`)}</span>
+                  <small>{dur((research.timings[k] ?? 0) / 1000)}</small>
+                </li>
+              ))}
+            </ol>
+          </div>
+          {remarks.length > 0 && (
+            <div>
+              <h3 className={r.th3}>{t('search.run.remarks')}</h3>
+              <ul className={r.bul}>
+                {remarks.map((w) => (
+                  <li key={w}>{w}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </>
       )}
     </>
   )
@@ -71,16 +110,25 @@ export function RunPanel({ research, progress, elapsed, onCancel, cancelling, on
   const failed = research.state === 'Failed'
 
   if (research.state === 'Succeeded') {
-    const cited = research.references.filter((x) => x.cited).length
+    const { queries, pages } = research.trace
+    const ok = pages.filter((p) => p.status === 'read').length
     return (
       <details className={`${s.card} ${r.trace}`}>
         <summary>
           <Icon name="chevron" />
           <b>{t('search.run.trace')}</b>
-          <small>{t('search.run.traceSummary', { sources: t('search.run.sourcesCount', { count: research.references.length }), cited, time: dur(durationSeconds(research) ?? 0) })}</small>
+          <small>
+            {t('search.run.traceSummary', {
+              queries: t('search.run.queriesCount', { count: queries.length }),
+              pages: t('search.run.pagesCount', { count: pages.length }),
+              read: ok,
+              left: pages.length - ok,
+              time: dur(durationSeconds(research) ?? 0),
+            })}
+          </small>
         </summary>
         <div className={r.traceBody}>
-          <Trace research={research} />
+          <Trace research={research} total={progress.total} final />
         </div>
       </details>
     )
@@ -156,6 +204,7 @@ export function RunPanel({ research, progress, elapsed, onCancel, cancelling, on
             <Progress value={progress.pct} max={100} label={t('search.run.progress')} />
           </>
         )}
+        {!waiting && <Trace research={research} total={progress.total} final={false} />}
         {research.state === 'Cancelled' && (
           <Notice tone="info" title={t('search.run.cancelled')}>
             {t('search.run.cancelledText')}

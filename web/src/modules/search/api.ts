@@ -32,6 +32,42 @@ export interface ResearchSource {
   snippet: string
   /** Some `[n]` of the answer points to it. */
   cited: boolean
+  /** The page needed the JavaScript browser. */
+  rendered: boolean
+  kind: 'html' | 'pdf' | 'text'
+  contentType: string
+}
+
+/** Why a page was or was not read (`TracePage.status`). */
+export type PageStatus = 'read' | 'skipped_robots' | 'blocked' | 'too_big' | 'timeout' | 'error' | 'unsupported'
+
+/** One search sent to the engines (`TraceQuery`). */
+export interface TraceQuery {
+  text: string
+  /** Engines that answered, comma separated. */
+  engine?: string | null
+  resultCount: number
+  at: string
+}
+
+/** What happened to one page of the research (`TracePage`); a page shows up once it has been dealt with. */
+export interface TracePage {
+  /** The `n` of its citations, given once the passages are chosen (before the writing). */
+  index?: number | null
+  url: string
+  title?: string | null
+  domain: string
+  status: PageStatus
+  rendered: boolean
+  bytes?: number | null
+  ms?: number | null
+  at: string
+}
+
+/** The queries and the pages of a research as they happen; filled while it runs. */
+export interface ResearchTrace {
+  queries: TraceQuery[]
+  pages: TracePage[]
 }
 
 /** `ResearchDto`: `GET /api/search/research/{id}`, and the 202 of `POST /api/search/research`. */
@@ -45,13 +81,16 @@ export interface Research {
   language?: string | null
   state: ResearchState
   taskId: string
-  /** Markdown with `[n]` or `[n, m]` citations, already checked by the brain. Written once, at the end. */
+  /** Markdown with `[n]` or `[n, m]` citations, already checked by the brain. Set at the end. */
   answer?: string | null
   references: ResearchSource[]
   /** What the citation check and the pipeline found, in English ("Paragraph 2 has no source."). */
   warnings: string[]
   /** Milliseconds of each stage: plan, search, read, rank, write, total. */
   timings: Record<string, number>
+  trace: ResearchTrace
+  /** The answer being written (refreshed about once a second during `write`); null at the end. */
+  partialAnswer?: string | null
   createdAt: string
   endedAt?: string | null
   error?: string | null
@@ -77,6 +116,16 @@ export const citesNothing = (r: Pick<Research, 'warnings'>) => r.warnings.includ
 /** The remarks that the badges do not already say. */
 export const otherWarnings = (r: Pick<Research, 'warnings'>) =>
   r.warnings.filter((w) => !WARN_UNSOURCED.test(w) && !WARN_REMOVED.test(w) && w !== WARN_NO_CITE)
+
+/** What the answer may cite: its references, or, while it is written, the pages already numbered. */
+export function sourcesOf(r: Pick<Research, 'references' | 'trace'>): ResearchSource[] {
+  if (r.references.length > 0) return r.references
+  return r.trace.pages.flatMap((p): ResearchSource[] =>
+    typeof p.index === 'number'
+      ? [{ index: p.index, title: p.title ?? p.url, url: p.url, snippet: '', cited: false, rendered: p.rendered, kind: /\.pdf($|[?#])/i.test(p.url) ? 'pdf' : 'html', contentType: '' }]
+      : [],
+  )
+}
 
 /** Seconds the research took: the brain's own total, else the time between its start and end. */
 export function durationSeconds(r: Pick<Research, 'timings' | 'createdAt' | 'endedAt'>): number | null {
@@ -129,6 +178,11 @@ export interface FetchedPage {
   /** The text was cut at `maxChars`. */
   truncated: boolean
   markdown: string
+  bytes: number
+  /** PDF only. */
+  pages?: number | null
+  /** `ignored` when the administrator turned robots.txt off (a page it forbids is a 403). */
+  robots: 'allowed' | 'ignored'
   elapsedMs: number
 }
 
@@ -148,17 +202,21 @@ export function fetchFailure(e: unknown): FetchFailure {
 export interface SearchHealth {
   status: 'ok' | 'degraded' | 'disabled'
   searxng: { configured: boolean; reachable: boolean; error?: string | null; engines: string[] }
-  browser: { configured: boolean; reachable: boolean }
+  browser: { configured: boolean; reachable: boolean; state: 'Ready' | 'Unreachable' | 'NotConfigured' }
   /** "engine: reason" seen in the last searches. */
   recentUnresponsiveEngines: string[]
+  /** The language model the research writes with (any LLM engine the scheduler picks). */
+  llm: { model?: string | null; state: 'Ready' | 'Starting' | 'NotLoaded' | 'Unavailable' }
 }
 
 export type SearxState = 'ok' | 'degraded' | 'down'
 export type BrowserState = 'ok' | 'down' | 'absent'
+export type LlmState = 'ready' | 'loading' | 'idle' | 'down'
 
 export const searxState = (h: SearchHealth): SearxState =>
   !h.searxng.configured || !h.searxng.reachable ? 'down' : h.recentUnresponsiveEngines.length > 0 ? 'degraded' : 'ok'
-export const browserState = (h: SearchHealth): BrowserState => (h.browser.reachable ? 'ok' : h.browser.configured ? 'down' : 'absent')
+export const browserState = (h: SearchHealth): BrowserState => (h.browser.state === 'Ready' ? 'ok' : h.browser.state === 'Unreachable' ? 'down' : 'absent')
+export const llmState = (h: SearchHealth): LlmState => ({ Ready: 'ready', Starting: 'loading', NotLoaded: 'idle', Unavailable: 'down' } as const)[h.llm.state]
 /** Names of the engines that failed lately ("bing: timeout" -> "bing"). */
 export const failedEngines = (h: SearchHealth): string[] => [...new Set(h.recentUnresponsiveEngines.map((e) => e.split(':')[0]?.trim() ?? e))]
 
@@ -211,7 +269,7 @@ export const useResearch = (id: string) =>
     queryKey: searchKeys.one(id),
     queryFn: () => api<Research>(`/api/search/research/${encodeURIComponent(id)}`),
     // The task stream is the fast path; polling keeps the page right when it is cut.
-    refetchInterval: (q) => (q.state.data && isActive(q.state.data.state) ? 3000 : false),
+    refetchInterval: (q) => (q.state.data && isActive(q.state.data.state) ? 1500 : false),
   })
 
 export function useCreateResearch() {

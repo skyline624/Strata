@@ -167,12 +167,12 @@ export function HistoryPage() {
                           <span aria-hidden="true">·</span>
                           <span>{whenText(x.createdAt, i18n.language)}</span>
                           <span aria-hidden="true">·</span>
-                          {x.state === 'Succeeded' && (
-                            <>
-                              <span aria-hidden="true">·</span>
-                              <span>{t('search.answer.citedCount', { count: x.references.filter((y) => y.cited).length })}</span>
-                            </>
-                          )}
+                          <span aria-hidden="true">·</span>
+                          <span>
+                            {x.state === 'Succeeded'
+                              ? t('search.answer.citedCount', { count: x.references.filter((y) => y.cited).length })
+                              : t('search.history.pagesRead', { count: x.trace.pages.filter((p) => p.status === 'read').length })}
+                          </span>
                           {durationSeconds(x) ? (
                             <>
                               <span aria-hidden="true">·</span>

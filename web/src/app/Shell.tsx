@@ -36,13 +36,14 @@ export function Shell() {
     { to: '/image', label: t('nav.image'), icon: 'image' },
     { to: '/music', label: t('nav.music'), icon: 'music' },
     { to: '/search', label: t('nav.search'), icon: 'search' },
+    ...(me?.role === 'Admin' ? [{ to: '/mockups/osint.html', label: t('nav.osintPreview'), icon: 'shield' as const }] : []),
   ]
   const admin: NavItem[] = me?.role === 'Admin' ? [{ to: '/admin', label: t('nav.admin'), icon: 'admin' }] : []
 
   const renderItems = (items: NavItem[]) =>
     items.map((i) => (
       <li key={i.to}>
-        <NavLink to={i.to} end={i.end ?? false} className={s.link}>
+        <NavLink to={i.to} reloadDocument={i.to.endsWith('.html')} end={i.end ?? false} className={s.link}>
           <Icon name={i.icon} />
           <span>{i.label}</span>
           {i.soon && <span className={s.soon}>{t('common.soon')}</span>}

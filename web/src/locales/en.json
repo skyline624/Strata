@@ -1,5 +1,7 @@
 {
-  "app": { "name": "Serveur IA" },
+  "app": {
+    "name": "Serveur IA"
+  },
   "common": {
     "loading": "Loading…",
     "retry": "Try again",
@@ -45,7 +47,11 @@
     "light": "Light theme",
     "dark": "Dark theme"
   },
-  "lang": { "label": "Language", "fr": "Français", "en": "English" },
+  "lang": {
+    "label": "Language",
+    "fr": "Français",
+    "en": "English"
+  },
   "nav": {
     "main": "Main navigation",
     "menu": "Open the menu",
@@ -61,7 +67,8 @@
     "music": "Music",
     "search": "Search",
     "system": "System",
-    "admin": "Administration"
+    "admin": "Administration",
+    "osintPreview": "OSINT · Preview"
   },
   "auth": {
     "loginTitle": "Sign in",
@@ -83,10 +90,26 @@
       "desc": "Speech synthesis, transcription and voices.",
       "test": "Speaks a short sentence and checks that sound is produced."
     },
-    "video": { "name": "Video", "desc": "Generate videos with sound, assemble shots and edit.", "test": "Generates a very short test video." },
-    "image": { "name": "Image", "desc": "Generate images with references and LoRA.", "test": "Generates a test image." },
-    "music": { "name": "Music", "desc": "Rebuild the playlist of a music video, compose it and publish it.", "test": "Checks that the module answers." },
-    "search": { "name": "Search", "desc": "Search and synthesis over sources.", "test": "" },
+    "video": {
+      "name": "Video",
+      "desc": "Generate videos with sound, assemble shots and edit.",
+      "test": "Generates a very short test video."
+    },
+    "image": {
+      "name": "Image",
+      "desc": "Generate images with references and LoRA.",
+      "test": "Generates a test image."
+    },
+    "music": {
+      "name": "Music",
+      "desc": "Rebuild the playlist of a music video, compose it and publish it.",
+      "test": "Checks that the module answers."
+    },
+    "search": {
+      "name": "Search",
+      "desc": "Search and synthesis over sources.",
+      "test": ""
+    },
     "engine": "Engine",
     "gpus": "Cards",
     "vram": "VRAM per card",
@@ -273,13 +296,20 @@
     "queue": "Queue",
     "queueEmpty": "Nothing waiting",
     "queueEmptyHelp": "Requests waiting for a card show up here.",
-    "priority": { "Interactive": "Interactive", "Batch": "Batch" },
+    "priority": {
+      "Interactive": "Interactive",
+      "Batch": "Batch"
+    },
     "unload": "Unload",
     "unloadAria": "Unload the {{engine}} engine",
     "unloadTitle": "Unload {{engine}}?",
     "unloadBody": "The engine stops and frees its cards. It starts again on the next request, which then waits for it to load.",
     "unloadRequested": "{{engine}} is unloading.",
-    "stopReason": { "Idle": "idle", "Eviction": "room needed for another engine", "Manual": "unloaded by an admin" }
+    "stopReason": {
+      "Idle": "idle",
+      "Eviction": "room needed for another engine",
+      "Manual": "unloaded by an admin"
+    }
   },
   "tasks": {
     "title": "Tasks",
@@ -441,14 +471,22 @@
     "deleteConfirm": "Delete",
     "model": "Model",
     "effort": "Reasoning",
-    "efforts": { "off": "Off", "low": "Light", "medium": "Medium", "high": "Deep" },
+    "efforts": {
+      "off": "Off",
+      "low": "Light",
+      "medium": "Medium",
+      "high": "Deep"
+    },
     "noModels": "No model available",
     "noModelsHelp": "Enable the LLM module and download a model from the administration to start chatting.",
     "modelsFailed": "Could not list the models: the LLM module may be disabled.",
     "messages": "Messages",
     "empty": "Ask your first question",
     "emptyHelp": "The conversation is saved in your account and stays private.",
-    "role": { "user": "You", "assistant": "Assistant" },
+    "role": {
+      "user": "You",
+      "assistant": "Assistant"
+    },
     "attachment": "Attached image {{n}}",
     "reasoning": "Reasoning",
     "thinking": "Thinking…",
@@ -466,9 +504,23 @@
   },
   "audio": {
     "sections": "Audio sections",
-    "tabs": { "transcriptions": "Transcriptions", "persons": "Persons", "voices": "Voices", "speech": "Speech" },
-    "languages": { "fr": "French", "en": "English" },
-    "status": { "Queued": "Queued", "Running": "Running", "Succeeded": "Done", "Failed": "Failed", "Cancelled": "Cancelled" },
+    "tabs": {
+      "transcriptions": "Transcriptions",
+      "persons": "Persons",
+      "voices": "Voices",
+      "speech": "Speech"
+    },
+    "languages": {
+      "fr": "French",
+      "en": "English"
+    },
+    "status": {
+      "Queued": "Queued",
+      "Running": "Running",
+      "Succeeded": "Done",
+      "Failed": "Failed",
+      "Cancelled": "Cancelled"
+    },
     "upload": {
       "title": "New transcription",
       "file": "Audio or video file",
@@ -522,7 +574,13 @@
       "noTurns": "No text was recognised in this recording.",
       "seekAria": "Play from {{time}}",
       "exportTitle": "Export",
-      "export": { "json": "JSON", "text": "Plain text", "srt": "SRT subtitles", "vtt": "WebVTT subtitles", "dialogue": "Dialogue" }
+      "export": {
+        "json": "JSON",
+        "text": "Plain text",
+        "srt": "SRT subtitles",
+        "vtt": "WebVTT subtitles",
+        "dialogue": "Dialogue"
+      }
     },
     "waveform": {
       "label": "Speaker timeline: select a band to jump to that moment",
@@ -2322,13 +2380,17 @@
         "ok": "ready",
         "degraded": "degraded",
         "down": "stopped",
-        "absent": "not installed"
-      }
+        "absent": "not installed",
+        "ready": "ready",
+        "loading": "starting",
+        "idle": "not loaded"
+      },
+      "llm": "Local model"
     },
     "activity": {
       "running": "Research in progress · {{stage}}",
       "runningPlain": "Research in progress",
-      "waiting": "waiting for Strata"
+      "waiting": "waiting for the model"
     },
     "stage": {
       "plan": "Plan",
@@ -2421,6 +2483,17 @@
           "title": "Headless browser ready"
         },
         "text": "Pages that need JavaScript will be skipped. HTML and PDF pages are still read normally."
+      },
+      "llmDown": {
+        "title": "No local model available",
+        "text": "Install an LLM engine and its model before starting research with a written answer."
+      },
+      "llmLoading": {
+        "title": {
+          "loading": "The model is starting",
+          "idle": "The model will load on demand"
+        },
+        "text": "A cold start may take about two minutes. Research will wait until the model is ready."
       }
     },
     "ask": {
@@ -2450,7 +2523,7 @@
       "instructionsHint": "Tone, length, format. Optional.",
       "estimate": "Estimate:",
       "estimateRead": "read",
-      "estimateNote": "The server reads the pages; Strata writes the answer locally.",
+      "estimateNote": "The server reads the pages; the local model writes the answer.",
       "go": "Search",
       "tooMany": "Too many researches at once: wait for one to end or cancel it.",
       "failed": "The research could not be started. Try again.",
@@ -2460,13 +2533,13 @@
       "recentEmpty": "Your researches will show up here. They are kept on the server."
     },
     "run": {
-      "waiting": "Waiting for Strata",
+      "waiting": "Waiting for the model",
       "running": "Research in progress",
       "failed": "The research failed",
       "cancelled": "Research cancelled",
       "cancel": "Cancel the research",
       "cancelledToast": "Research cancelled. It stays in the history.",
-      "llmStarting": "Strata is starting",
+      "llmStarting": "The model is starting",
       "llmStartingText": "The research will begin as soon as the model is ready (about 2 minutes at startup).",
       "planning": "The model is breaking the question down into queries…",
       "steps": "Steps of the research",
@@ -2478,7 +2551,7 @@
         "todo": "to come"
       },
       "trace": "How the research went",
-      "traceSummary": "{{sources}} · {{cited}} cited · {{time}}",
+      "traceSummary": "{{queries}} · {{pages}} · {{read}} read · {{left}} skipped · {{time}}",
       "cancelledText_one": "{{count}} page read before it stopped. The research stays in the history, without an answer.",
       "cancelledText_other": "{{count}} pages read before it stopped. The research stays in the history, without an answer.",
       "again": "Run again",
@@ -2504,7 +2577,16 @@
       "remarks": "Notes from the server",
       "sourcesCount_one": "{{count}} source kept",
       "sourcesCount_other": "{{count}} sources kept",
-      "cancelledText": "The research stays in the history, without an answer."
+      "cancelledText": "The research stays in the history, without an answer.",
+      "queries": "Queries sent",
+      "results_one": "{{count}} result",
+      "results_other": "{{count}} results",
+      "pages": "Pages processed: {{read}}/{{total}}",
+      "pagesLabel": "Pages processed by the research",
+      "queriesCount_one": "{{count}} query",
+      "queriesCount_other": "{{count}} queries",
+      "pagesCount_one": "{{count}} page",
+      "pagesCount_other": "{{count}} pages"
     },
     "answer": {
       "eyebrow": "Search · Answer",
@@ -2548,7 +2630,12 @@
       "keptSources_one": "{{count}} source kept",
       "keptSources_other": "{{count}} sources kept",
       "pending": "Answer being prepared",
-      "citesNothing": "No source cited"
+      "citesNothing": "No source cited",
+      "pagesRead_one": "{{count}} page read out of {{total}}",
+      "pagesRead_other": "{{count}} pages read out of {{total}}",
+      "writing": "Writing…",
+      "waitingSources": "Reading sources…",
+      "incomplete": "Incomplete answer"
     },
     "delete": {
       "title": "Delete this research?",
@@ -2587,7 +2674,9 @@
         "older": "Older"
       },
       "open": "Open",
-      "delete": "Delete the research “{{question}}”"
+      "delete": "Delete the research “{{question}}”",
+      "pagesRead_one": "{{count}} page read",
+      "pagesRead_other": "{{count}} pages read"
     },
     "live": {
       "done": "Research done. The answer is ready.",
@@ -2667,7 +2756,7 @@
         "tooBig": {
           "title": "Page too large",
           "text": "The content is over the maximum size allowed for a page.",
-          "tip": ""
+          "tip": "Try a shorter page."
         },
         "timeout": {
           "title": "Timed out",
@@ -2682,24 +2771,30 @@
         "refused": {
           "title": "Address or content refused",
           "text": "The server only reads public pages (HTML, text, PDF, JSON). This address or its content is not accepted.",
-          "tip": ""
+          "tip": "Check that the address is public and its format is supported."
         },
         "other": {
           "title": "The page could not be read",
           "text": "The site did not answer correctly or the server could not read the page.",
           "tip": "Check the address, or try forcing JavaScript rendering."
         }
-      }
+      },
+      "downloaded": "Downloaded",
+      "pdfPages_one": "PDF · {{count}} page",
+      "pdfPages_other": "PDF · {{count}} pages",
+      "robotsOn": "robots.txt respected",
+      "robotsOff": "robots.txt ignored"
     },
     "settings": {
       "title": "Search settings",
       "lead": "State of the companions, politeness towards sites, limits and retention.",
       "adminOnly": "Settings are for administrators only.",
       "services": "State of the services",
-      "servicesSub": "The two companions run next to the server. If one is missing, the module is reported as degraded.",
+      "servicesSub": "Status of the search engine, browser and model used to write answers.",
       "svc": {
         "searxng": "SearXNG · search engine",
-        "browser": "Headless browser (Playwright)"
+        "browser": "Headless browser (Playwright)",
+        "llm": "Local writing model"
       },
       "test": "Test",
       "testing": "Testing…",
@@ -2750,6 +2845,12 @@
           "ok": "Ready",
           "down": "Stopped",
           "absent": "Not installed"
+        },
+        "llm": {
+          "ready": "Ready",
+          "loading": "Starting",
+          "idle": "Not loaded",
+          "down": "Unavailable"
         }
       },
       "detail": {
@@ -2762,6 +2863,12 @@
           "ok": "Network egress filtered: private addresses blocked.",
           "down": "Stopped: pages that need JavaScript are skipped. HTML and PDF pages are still read.",
           "absent": "Not installed: pages that need JavaScript are skipped. HTML and PDF pages are still read."
+        },
+        "llm": {
+          "ready": "Model {{model}} is ready.",
+          "loading": "Model {{model}} is starting.",
+          "idle": "Model {{model}} will load on demand.",
+          "down": "No LLM engine installed."
         }
       },
       "testResult": {
@@ -2774,6 +2881,12 @@
           "ok": "Ready",
           "down": "Stopped",
           "absent": "Not installed"
+        },
+        "llm": {
+          "ready": "Model {{model}} is ready.",
+          "loading": "Model {{model}} is starting.",
+          "idle": "Model {{model}} will load on demand.",
+          "down": "No LLM engine installed."
         }
       },
       "browser": "Use the headless browser",
@@ -2785,6 +2898,26 @@
       "rpmHint": "Searches and page readings are counted together.",
       "engineUp": "answers",
       "engineDown": "did not answer"
+    },
+    "page": {
+      "read": "Read",
+      "js": "JavaScript rendered",
+      "status": {
+        "skipped_robots": "Skipped · robots.txt",
+        "blocked": "Blocked",
+        "too_big": "Too large",
+        "timeout": "Timed out",
+        "error": "Error",
+        "unsupported": "Unsupported format"
+      },
+      "why": {
+        "skipped_robots": "The site forbids automated reading.",
+        "blocked": "The address or access was refused.",
+        "too_big": "The page exceeds the size limit.",
+        "timeout": "The site did not respond in time.",
+        "error": "The page could not be read.",
+        "unsupported": "This content type cannot be read."
+      }
     }
   }
 }

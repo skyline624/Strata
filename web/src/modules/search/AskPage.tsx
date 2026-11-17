@@ -7,7 +7,7 @@ import { Icon, type IconName } from '../../ui/Icon'
 import { Notice } from '../../ui/Notice'
 import { useToast } from '../../ui/Toast'
 import { Section } from '../media/kit'
-import { LANGUAGES, MODES, searxState, SOURCE_KINDS, useCreateResearch, useResearches, useSearchHealth, type SearchLanguage, type SearchMode, type SourceKind } from './api'
+import { LANGUAGES, MODES, llmState, searxState, SOURCE_KINDS, useCreateResearch, useResearches, useSearchHealth, type SearchLanguage, type SearchMode, type SourceKind } from './api'
 import { ChoiceCards, Pill } from './bits'
 import { dayGroup, guessLanguage, KIND_ICON, whenText } from './format'
 import { ServiceNotices } from './Notices'
@@ -35,7 +35,7 @@ export function AskPage() {
   const [failure, setFailure] = useState<string | null>(null)
   // Folded unless a setting was changed earlier; the reader's own opening is left alone.
   const [optionsOpen] = useState(() => ask.lang !== 'auto' || ask.instr !== '')
-  const down = health ? searxState(health) === 'down' : false
+  const down = health ? searxState(health) === 'down' || llmState(health) === 'down' : false
 
   const detected = ask.lang === 'auto' ? guessLanguage(ask.q) : ask.lang
   const language = detected ? t(`search.lang.${detected}`) : '—'

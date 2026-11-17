@@ -7,10 +7,12 @@ import type {
   FetchedPage,
   FetchRequest,
   RawQueryRequest,
+  PageStatus,
   RawResult,
   Research,
   ResearchRequest,
   ResearchSource,
+  TracePage,
   SearchHealth,
   SearchMode,
   SearchSettings,
@@ -25,7 +27,8 @@ interface SeedPage {
   title: string
   domain: string
   kind: SourceKind
-  status: 'read' | 'skipped'
+  status: PageStatus
+  rendered: boolean
   sourceIndex: number | null
   snippet: string
   pdf: boolean
@@ -39,12 +42,13 @@ interface Seed {
   answers: Record<SearchMode, string>
 }
 
-const P = (domain: string, path: string, title: string, kind: SourceKind, status: SeedPage['status'], n: number | null, snippet: string, o: { reason?: string; js?: boolean; pdf?: boolean; kb?: number } = {}): SeedPage => ({
+const P = (domain: string, path: string, title: string, kind: SourceKind, status: 'read' | 'skipped', n: number | null, snippet: string, o: { reason?: string; js?: boolean; pdf?: boolean; kb?: number } = {}): SeedPage => ({
   url: `https://${domain}${path}`,
   title,
   domain,
   kind,
-  status,
+  status: status === 'read' ? 'read' : (({ robots: 'skipped_robots', blocked: 'blocked', tooBig: 'too_big' }) as Record<string, PageStatus>)[o.reason ?? ''] ?? 'error',
+  rendered: o.js ?? false,
   sourceIndex: n,
   snippet,
   pdf: o.pdf ?? false,
@@ -175,6 +179,9 @@ Réduisez la taille maximale du contexte si la mémoire est saturée. Ne déchar
 
 /** What a research is written from, at most, per mode (`ModeProfile.Pages` of the brain). */
 const SOURCES_BY_MODE: Record<SearchMode, number> = { speed: 5, balanced: 9, quality: 10 }
+/** Pages the pipeline deals with and queries it sends, per mode. */
+const PAGES_BY_MODE: Record<SearchMode, number> = { speed: 6, balanced: 10, quality: 14 }
+const QUERIES_BY_MODE: Record<SearchMode, number> = { speed: 2, balanced: 3, quality: 4 }
 
 interface Stored {
   id: string
@@ -189,6 +196,9 @@ interface Stored {
   references: ResearchSource[]
   warnings: string[]
   timings: Record<string, number>
+  /** The searches sent and the pages dealt with, in the order the pipeline meets them. */
+  queries: { text: string; engine: string; resultCount: number }[]
+  pages: TracePage[]
   /** The error of a failed task. */
   failure: string | null
 }
@@ -219,8 +229,9 @@ function createSearchMock(): SearchMock {
     health: {
       status: 'ok',
       searxng: { configured: true, reachable: true, error: null, engines: ENGINES },
-      browser: { configured: true, reachable: true },
+      browser: { configured: true, reachable: true, state: 'Ready' },
       recentUnresponsiveEngines: [],
+      llm: { model: 'ista-iq3s', state: 'Ready' },
     },
     settings: { respectRobots: true, requestsPerMinute: 120, hostIntervalMs: 1000, retentionDays: 90, browserEnabled: true },
     calls: { research: [], query: [], fetch: [] },
@@ -257,7 +268,11 @@ export function setUnresponsive(engines: string[]): void {
 
 export function setBrowser(state: 'ok' | 'down' | 'absent'): void {
   const h = searchMock().health
-  h.browser = { configured: state !== 'absent', reachable: state === 'ok' }
+  h.browser = { configured: state !== 'absent', reachable: state === 'ok', state: state === 'ok' ? 'Ready' : state === 'down' ? 'Unreachable' : 'NotConfigured' }
+}
+
+export function setLlm(state: SearchHealth['llm']['state']): void {
+  searchMock().health.llm = { model: state === 'Unavailable' ? null : 'ista-iq3s', state }
 }
 
 const citedIn = (answer: string) => new Set([...answer.matchAll(/\[(\d{1,4}(?:\s*[,;]\s*\d{1,4})*)\]/g)].flatMap((m) => (m[1] ?? '').split(/[,;]/).map(Number)))
@@ -271,7 +286,22 @@ function build(request: ResearchRequest, id: string, taskId: string): Stored {
   let next = top
   const numbered = read.map((p) => ({ p, index: p.sourceIndex ?? ++next })).sort((a, b) => a.index - b.index)
   const cited = citedIn(answer)
-  const references = numbered.slice(0, SOURCES_BY_MODE[request.mode]).map(({ p, index }): ResearchSource => ({ index, title: p.title, url: p.url, snippet: p.snippet, cited: cited.has(index) }))
+  const references = numbered.slice(0, SOURCES_BY_MODE[request.mode]).map(({ p, index }): ResearchSource => ({ index, title: p.title, url: p.url, snippet: p.snippet, cited: cited.has(index), rendered: p.rendered, kind: p.pdf ? 'pdf' : 'html', contentType: p.pdf ? 'application/pdf' : 'text/html' }))
+  const numberOf = new Map(references.map((x) => [x.url, x.index]))
+  const pages = seed.pages.filter((p, i) => i < PAGES_BY_MODE[request.mode] || numberOf.has(p.url)).map((p): TracePage => ({
+    index: numberOf.get(p.url) ?? null,
+    url: p.url,
+    title: p.title,
+    domain: p.domain,
+    status: p.status,
+    rendered: p.rendered,
+    bytes: p.status === 'read' ? p.kb * 1024 : null,
+    ms: 500 + (hueOf(p.domain) % 25) * 100,
+    at: nowIso(),
+  }))
+  const queries = [request.question.slice(0, 70), `${request.question.split(' ').slice(0, 4).join(' ')} guide`, `${request.question.split(' ').slice(-3).join(' ')} comparatif`, `${request.question.split(' ')[1] ?? 'moteur'} mémoire`]
+    .slice(0, QUERIES_BY_MODE[request.mode])
+    .map((text) => ({ text, engine: 'google, duckduckgo', resultCount: 18 + (hueOf(text) % 14) }))
   const sourced = answer.split(/\n\n/).filter((x) => !x.startsWith('#') && x.length >= 60)
   const warnings = [
     ...sourced.flatMap((x, i) => (/\[\d/.test(x) ? [] : [`Paragraph ${String(i + 1)} has no source.`])),
@@ -289,6 +319,8 @@ function build(request: ResearchRequest, id: string, taskId: string): Stored {
     references,
     warnings,
     timings: { plan: 2100, search: 3400, read: 41_000, rank: 40, write: 21_000, total: 196_000 },
+    queries,
+    pages,
     failure: null,
   }
 }
@@ -350,6 +382,13 @@ export function viewOf(r: Stored): Research {
   const t = db.tasks.find((x) => x.id === r.taskId)
   const state = t?.state ?? 'Succeeded'
   const full = state === 'Succeeded'
+  const pct = full || !t ? 100 : (t.progressDone / t.progressTotal) * 100
+  // The trace fills as the task advances: queries answered from 15 %, pages from 20 % to 70 %, then the pages are numbered.
+  const queries = pct < 15 ? [] : r.queries.filter((_q, i) => full || pct >= 15 + ((i + 1) * 5) / r.queries.length)
+  const seen = full ? r.pages.length : pct < 20 ? 0 : Math.min(r.pages.length, Math.floor(((pct - 20) / 50) * r.pages.length))
+  const numbered = full || pct >= 70
+  const pages = r.pages.slice(0, seen).map((p) => (numbered ? p : { ...p, index: null }))
+  const partial = !full && pct >= 75 ? r.answer.slice(0, Math.floor(r.answer.length * Math.min(1, (pct - 75) / 25))) : ''
   return {
     id: r.id,
     question: r.question,
@@ -363,6 +402,8 @@ export function viewOf(r: Stored): Research {
     references: full ? r.references : [],
     warnings: full ? r.warnings : [],
     timings: full ? r.timings : {},
+    trace: { queries: queries.map((q) => ({ ...q, at: r.createdAt })), pages },
+    partialAnswer: partial === '' ? null : partial,
     createdAt: r.createdAt,
     endedAt: t?.endedAt ?? null,
     error: state === 'Failed' ? (r.failure ?? 'The language model failed to start: no model is ready.') : null,
@@ -487,6 +528,9 @@ export const searchHandlers: HttpHandler[] = [
       rendered,
       truncated: false,
       markdown: DOC,
+      bytes: (pdf ? 812 : rendered ? 212 : 84) * 1024,
+      pages: pdf ? 12 : null,
+      robots: st.settings.respectRobots ? 'allowed' : 'ignored',
     }
     return HttpResponse.json(page)
   }),

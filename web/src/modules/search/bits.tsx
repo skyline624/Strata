@@ -2,8 +2,10 @@ import type { CSSProperties, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import b from '../../ui/Button.module.css'
+import { formatBytes } from '../../ui/format'
 import { Icon, type IconName } from '../../ui/Icon'
 import { hueOf } from '../media/util'
+import type { TracePage } from './api'
 import r from './Search.module.css'
 
 export type Tone = 'neutral' | 'ok' | 'warn' | 'danger' | 'accent'
@@ -94,6 +96,43 @@ export function ChoiceCards<T extends string>({
           </label>
         )
       })}
+    </div>
+  )
+}
+
+const SKIP_ICON = { skipped_robots: 'ban', blocked: 'shield', too_big: 'warn', timeout: 'clock', error: 'warn', unsupported: 'warn' } as const
+
+/** One page of the research, once the server has dealt with it: read (and how), or left out (and why). */
+export function PageRow({ page }: { page: TracePage }) {
+  const { t, i18n } = useTranslation()
+  const title = page.title && page.title !== '' ? page.title : page.url
+  const took = page.ms ? ` · ${new Intl.NumberFormat(i18n.language, { maximumFractionDigits: 1 }).format(page.ms / 1000)} s` : ''
+  return (
+    <div className={r.pg}>
+      <Fav domain={page.domain} />
+      <div className={r.pt}>
+        <b title={title}>{title}</b>
+        <span className={r.dom}>{page.domain}</span>
+        {page.status !== 'read' && <small className={r.why}>{t(`search.page.why.${page.status}`)}</small>}
+      </div>
+      <div className={r.ps}>
+        {page.status === 'read' ? (
+          <>
+            <Pill tone="ok" dot>
+              {t('search.page.read')}
+              {page.bytes ? ` · ${formatBytes(page.bytes, i18n.language)}` : ''}
+              {took}
+            </Pill>
+            {page.rendered && <Pill tone="accent">{t('search.page.js')}</Pill>}
+            {/\.pdf($|[?#])/i.test(page.url) && <Pill>PDF</Pill>}
+          </>
+        ) : (
+          <Pill tone={page.status === 'skipped_robots' ? 'neutral' : 'warn'} icon={SKIP_ICON[page.status]}>
+            {t(`search.page.status.${page.status}`)}
+            {took}
+          </Pill>
+        )}
+      </div>
     </div>
   )
 }

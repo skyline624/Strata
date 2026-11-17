@@ -2,8 +2,8 @@ import { useTranslation } from 'react-i18next'
 import { Button } from '../../ui/Button'
 import { Icon } from '../../ui/Icon'
 import s from '../media/Studio.module.css'
-import type { ResearchSource } from './api'
-import { Fav, Pill } from './bits'
+import type { ResearchSource, TracePage } from './api'
+import { Fav, PageRow, Pill } from './bits'
 import { hostOf } from './format'
 import r from './Search.module.css'
 
@@ -30,7 +30,8 @@ function SourceCard({ source, count, on, peek, onToggle, onCopy }: CardProps) {
         </span>
         <Fav domain={domain} />
         <span className={r.dom}>{domain}</span>
-        {isPdf(source.url) && <Pill>PDF</Pill>}
+        {source.rendered && <Pill tone="accent">{t('search.page.js')}</Pill>}
+        {(source.kind === 'pdf' || isPdf(source.url)) && <Pill>PDF</Pill>}
       </div>
       <h3>
         <a href={source.url} target="_blank" rel="noopener noreferrer">
@@ -56,8 +57,8 @@ function SourceCard({ source, count, on, peek, onToggle, onCopy }: CardProps) {
 interface Props {
   /** The cited sources by index, sorted, with the number of citations of each. */
   cited: { source: ResearchSource; count: number }[]
-  /** Pages the answer was written from but does not cite. */
-  others: ResearchSource[]
+  /** Pages that were read but the answer does not cite. */
+  others: TracePage[]
   running: boolean
   active: number | null
   peek: number | null
@@ -101,17 +102,8 @@ export function SourcePanel({ cited, others, running, active, peek, onToggle, on
         <details className={`${s.plain} ${r.othersBox}`}>
           <summary>{t('search.answer.others', { count: others.length })}</summary>
           <div className={r.others}>
-            {others.map((o) => (
-              <div key={o.index} className={r.pg}>
-                <Fav domain={hostOf(o.url)} />
-                <div className={r.pt}>
-                  <a href={o.url} target="_blank" rel="noopener noreferrer" title={o.title}>
-                    <b>{o.title}</b>
-                    <span className="sr-only"> {t('common.newTab')}</span>
-                  </a>
-                  <span className={r.dom}>{hostOf(o.url)}</span>
-                </div>
-              </div>
+            {others.map((p) => (
+              <PageRow key={p.url} page={p} />
             ))}
           </div>
         </details>

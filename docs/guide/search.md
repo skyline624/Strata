@@ -7,6 +7,8 @@ that need JavaScript). Spec: [../modules/search.md](../modules/search.md); decis
 
 ## Enable it
 
+The console exposes research, history, raw search, a page reader and administrator settings under `/search`. Research shows the queries and page outcomes as they arrive, then the answer with numbered citations. The model and browser status are shown alongside SearXNG; an unloaded model starts on demand.
+
 ```
 deploy/install.sh --search            # Windows: deploy\install-wsl.ps1 -Search
 ```

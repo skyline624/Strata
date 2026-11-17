@@ -1,5 +1,7 @@
 {
-  "app": { "name": "Serveur IA" },
+  "app": {
+    "name": "Serveur IA"
+  },
   "common": {
     "loading": "Chargement…",
     "retry": "Réessayer",
@@ -45,7 +47,11 @@
     "light": "Thème clair",
     "dark": "Thème sombre"
   },
-  "lang": { "label": "Langue", "fr": "Français", "en": "English" },
+  "lang": {
+    "label": "Langue",
+    "fr": "Français",
+    "en": "English"
+  },
   "nav": {
     "main": "Navigation principale",
     "menu": "Ouvrir le menu",
@@ -61,7 +67,8 @@
     "music": "Musique",
     "search": "Recherche",
     "system": "Système",
-    "admin": "Administration"
+    "admin": "Administration",
+    "osintPreview": "OSINT · Maquette"
   },
   "auth": {
     "loginTitle": "Connexion",
@@ -83,10 +90,26 @@
       "desc": "Synthèse vocale, transcription et voix.",
       "test": "Synthétise une courte phrase et vérifie qu’un son est produit."
     },
-    "video": { "name": "Vidéo", "desc": "Générer des vidéos avec son, assembler des plans et monter.", "test": "Génère une très courte vidéo de test." },
-    "image": { "name": "Image", "desc": "Générer des images, avec références et LoRA.", "test": "Génère une image de test." },
-    "music": { "name": "Musique", "desc": "Recréer la playlist d’une vidéo musicale, la recomposer et la publier.", "test": "Vérifie que le module répond." },
-    "search": { "name": "Recherche", "desc": "Recherche et synthèse sur des sources.", "test": "" },
+    "video": {
+      "name": "Vidéo",
+      "desc": "Générer des vidéos avec son, assembler des plans et monter.",
+      "test": "Génère une très courte vidéo de test."
+    },
+    "image": {
+      "name": "Image",
+      "desc": "Générer des images, avec références et LoRA.",
+      "test": "Génère une image de test."
+    },
+    "music": {
+      "name": "Musique",
+      "desc": "Recréer la playlist d’une vidéo musicale, la recomposer et la publier.",
+      "test": "Vérifie que le module répond."
+    },
+    "search": {
+      "name": "Recherche",
+      "desc": "Recherche et synthèse sur des sources.",
+      "test": ""
+    },
     "engine": "Moteur",
     "gpus": "Cartes",
     "vram": "VRAM par carte",
@@ -273,13 +296,20 @@
     "queue": "File d’attente",
     "queueEmpty": "Rien en attente",
     "queueEmptyHelp": "Les demandes qui attendent une carte apparaissent ici.",
-    "priority": { "Interactive": "Interactif", "Batch": "Lot" },
+    "priority": {
+      "Interactive": "Interactif",
+      "Batch": "Lot"
+    },
     "unload": "Décharger",
     "unloadAria": "Décharger le moteur {{engine}}",
     "unloadTitle": "Décharger {{engine}} ?",
     "unloadBody": "Le moteur s'arrête et libère ses cartes. Il redémarre à la prochaine requête, qui attendra alors son chargement.",
     "unloadRequested": "{{engine}} se décharge.",
-    "stopReason": { "Idle": "inactif", "Eviction": "place libérée pour un autre moteur", "Manual": "déchargé par un admin" }
+    "stopReason": {
+      "Idle": "inactif",
+      "Eviction": "place libérée pour un autre moteur",
+      "Manual": "déchargé par un admin"
+    }
   },
   "tasks": {
     "title": "Tâches",
@@ -441,14 +471,22 @@
     "deleteConfirm": "Supprimer",
     "model": "Modèle",
     "effort": "Raisonnement",
-    "efforts": { "off": "Désactivé", "low": "Léger", "medium": "Moyen", "high": "Poussé" },
+    "efforts": {
+      "off": "Désactivé",
+      "low": "Léger",
+      "medium": "Moyen",
+      "high": "Poussé"
+    },
     "noModels": "Aucun modèle disponible",
     "noModelsHelp": "Activez le module LLM et téléchargez un modèle depuis l’administration pour pouvoir discuter.",
     "modelsFailed": "Impossible de lister les modèles : le module LLM est peut-être désactivé.",
     "messages": "Messages",
     "empty": "Posez votre première question",
     "emptyHelp": "La conversation est enregistrée dans votre compte et reste privée.",
-    "role": { "user": "Vous", "assistant": "Assistant" },
+    "role": {
+      "user": "Vous",
+      "assistant": "Assistant"
+    },
     "attachment": "Image jointe {{n}}",
     "reasoning": "Raisonnement",
     "thinking": "Réflexion en cours…",
@@ -466,9 +504,23 @@
   },
   "audio": {
     "sections": "Sections audio",
-    "tabs": { "transcriptions": "Transcriptions", "persons": "Personnes", "voices": "Voix", "speech": "Synthèse" },
-    "languages": { "fr": "Français", "en": "Anglais" },
-    "status": { "Queued": "En attente", "Running": "En cours", "Succeeded": "Terminée", "Failed": "Échec", "Cancelled": "Annulée" },
+    "tabs": {
+      "transcriptions": "Transcriptions",
+      "persons": "Personnes",
+      "voices": "Voix",
+      "speech": "Synthèse"
+    },
+    "languages": {
+      "fr": "Français",
+      "en": "Anglais"
+    },
+    "status": {
+      "Queued": "En attente",
+      "Running": "En cours",
+      "Succeeded": "Terminée",
+      "Failed": "Échec",
+      "Cancelled": "Annulée"
+    },
     "upload": {
       "title": "Nouvelle transcription",
       "file": "Fichier audio ou vidéo",
@@ -522,7 +574,13 @@
       "noTurns": "Aucun texte n’a été reconnu dans cet enregistrement.",
       "seekAria": "Lire à partir de {{time}}",
       "exportTitle": "Exporter",
-      "export": { "json": "JSON", "text": "Texte brut", "srt": "Sous-titres SRT", "vtt": "Sous-titres WebVTT", "dialogue": "Dialogue" }
+      "export": {
+        "json": "JSON",
+        "text": "Texte brut",
+        "srt": "Sous-titres SRT",
+        "vtt": "Sous-titres WebVTT",
+        "dialogue": "Dialogue"
+      }
     },
     "waveform": {
       "label": "Frise des locuteurs : choisissez une bande pour aller à ce moment",
@@ -2322,13 +2380,17 @@
         "ok": "prêt",
         "degraded": "dégradé",
         "down": "arrêté",
-        "absent": "non installé"
-      }
+        "absent": "non installé",
+        "ready": "prêt",
+        "loading": "démarrage",
+        "idle": "non chargé"
+      },
+      "llm": "Modèle local"
     },
     "activity": {
       "running": "Recherche en cours · {{stage}}",
       "runningPlain": "Recherche en cours",
-      "waiting": "attente de Strata"
+      "waiting": "attente du modèle"
     },
     "stage": {
       "plan": "Plan",
@@ -2421,6 +2483,17 @@
           "title": "Navigateur sans interface prêt"
         },
         "text": "Les pages qui exigent JavaScript seront ignorées. Les pages HTML et PDF restent lues normalement."
+      },
+      "llmDown": {
+        "title": "Aucun modèle local disponible",
+        "text": "Installez un moteur LLM et son modèle avant de lancer une recherche avec synthèse."
+      },
+      "llmLoading": {
+        "title": {
+          "loading": "Le modèle démarre",
+          "idle": "Le modèle sera chargé à la demande"
+        },
+        "text": "Le premier démarrage peut prendre environ deux minutes. La recherche attendra que le modèle soit prêt."
       }
     },
     "ask": {
@@ -2450,7 +2523,7 @@
       "instructionsHint": "Ton, longueur, format. Facultatif.",
       "estimate": "Estimation :",
       "estimateRead": "lues",
-      "estimateNote": "Les pages sont lues par le serveur ; Strata rédige la réponse en local.",
+      "estimateNote": "Les pages sont lues par le serveur ; le modèle local rédige la réponse.",
       "go": "Rechercher",
       "tooMany": "Trop de recherches en même temps : attendez la fin d’une recherche ou annulez-la.",
       "failed": "La recherche n’a pas pu être lancée. Réessayez.",
@@ -2460,13 +2533,13 @@
       "recentEmpty": "Vos recherches apparaîtront ici. Elles sont conservées sur le serveur."
     },
     "run": {
-      "waiting": "En attente de Strata",
+      "waiting": "En attente du modèle",
       "running": "Recherche en cours",
       "failed": "La recherche a échoué",
       "cancelled": "Recherche annulée",
       "cancel": "Annuler la recherche",
       "cancelledToast": "Recherche annulée. Elle reste dans l’historique.",
-      "llmStarting": "Strata démarre",
+      "llmStarting": "Le modèle démarre",
       "llmStartingText": "La recherche commencera dès que le modèle sera prêt (environ 2 minutes au démarrage).",
       "planning": "Le modèle décompose la question en requêtes…",
       "steps": "Étapes de la recherche",
@@ -2478,7 +2551,7 @@
         "todo": "à venir"
       },
       "trace": "Déroulé de la recherche",
-      "traceSummary": "{{sources}} · {{cited}} citées · {{time}}",
+      "traceSummary": "{{queries}} · {{pages}} · {{read}} lues · {{left}} ignorées · {{time}}",
       "cancelledText_one": "{{count}} page lue avant l’arrêt. La recherche reste dans l’historique, sans réponse.",
       "cancelledText_other": "{{count}} pages lues avant l’arrêt. La recherche reste dans l’historique, sans réponse.",
       "again": "Relancer",
@@ -2504,7 +2577,16 @@
       "remarks": "Remarques du serveur",
       "sourcesCount_one": "{{count}} source retenue",
       "sourcesCount_other": "{{count}} sources retenues",
-      "cancelledText": "La recherche reste dans l’historique, sans réponse."
+      "cancelledText": "La recherche reste dans l’historique, sans réponse.",
+      "queries": "Requêtes envoyées",
+      "results_one": "{{count}} résultat",
+      "results_other": "{{count}} résultats",
+      "pages": "Pages traitées : {{read}}/{{total}}",
+      "pagesLabel": "Pages traitées par la recherche",
+      "queriesCount_one": "{{count}} requête",
+      "queriesCount_other": "{{count}} requêtes",
+      "pagesCount_one": "{{count}} page",
+      "pagesCount_other": "{{count}} pages"
     },
     "answer": {
       "eyebrow": "Recherche · Réponse",
@@ -2548,7 +2630,12 @@
       "keptSources_one": "{{count}} source retenue",
       "keptSources_other": "{{count}} sources retenues",
       "pending": "Réponse en préparation",
-      "citesNothing": "Aucune source citée"
+      "citesNothing": "Aucune source citée",
+      "pagesRead_one": "{{count}} page lue sur {{total}}",
+      "pagesRead_other": "{{count}} pages lues sur {{total}}",
+      "writing": "Rédaction en cours…",
+      "waitingSources": "Lecture des sources en cours…",
+      "incomplete": "Réponse incomplète"
     },
     "delete": {
       "title": "Supprimer cette recherche ?",
@@ -2587,7 +2674,9 @@
         "older": "Plus ancien"
       },
       "open": "Ouvrir",
-      "delete": "Supprimer la recherche « {{question}} »"
+      "delete": "Supprimer la recherche « {{question}} »",
+      "pagesRead_one": "{{count}} page lue",
+      "pagesRead_other": "{{count}} pages lues"
     },
     "live": {
       "done": "Recherche terminée. La réponse est prête.",
@@ -2667,7 +2756,7 @@
         "tooBig": {
           "title": "Page trop volumineuse",
           "text": "Le contenu dépasse la taille maximale autorisée pour une page.",
-          "tip": ""
+          "tip": "Essayez une page plus courte."
         },
         "timeout": {
           "title": "Délai dépassé",
@@ -2682,24 +2771,30 @@
         "refused": {
           "title": "Adresse ou contenu refusé",
           "text": "Le serveur ne lit que des pages publiques (HTML, texte, PDF, JSON). Cette adresse ou son contenu n’est pas accepté.",
-          "tip": ""
+          "tip": "Vérifiez que l’adresse est publique et que son format est pris en charge."
         },
         "other": {
           "title": "La page n’a pas pu être lue",
           "text": "Le site n’a pas répondu correctement ou le serveur n’a pas pu lire la page.",
           "tip": "Vérifiez l’adresse, ou essayez de forcer le rendu JavaScript."
         }
-      }
+      },
+      "downloaded": "Téléchargé",
+      "pdfPages_one": "PDF · {{count}} page",
+      "pdfPages_other": "PDF · {{count}} pages",
+      "robotsOn": "robots.txt respecté",
+      "robotsOff": "robots.txt ignoré"
     },
     "settings": {
       "title": "Réglages de la recherche",
       "lead": "État des compagnons, politesse envers les sites, limites et conservation.",
       "adminOnly": "Les réglages sont réservés aux administrateurs.",
       "services": "État des services",
-      "servicesSub": "Les deux compagnons tournent à côté du serveur. Si l’un manque, le module est signalé comme dégradé.",
+      "servicesSub": "État du moteur de recherche, du navigateur et du modèle utilisé pour rédiger les réponses.",
       "svc": {
         "searxng": "SearXNG · moteur de recherche",
-        "browser": "Navigateur sans interface (Playwright)"
+        "browser": "Navigateur sans interface (Playwright)",
+        "llm": "Modèle de rédaction local"
       },
       "test": "Tester",
       "testing": "Test en cours…",
@@ -2750,6 +2845,12 @@
           "ok": "Prêt",
           "down": "Arrêté",
           "absent": "Non installé"
+        },
+        "llm": {
+          "ready": "Prêt",
+          "loading": "Démarrage",
+          "idle": "Non chargé",
+          "down": "Indisponible"
         }
       },
       "detail": {
@@ -2762,6 +2863,12 @@
           "ok": "Sortie réseau filtrée : adresses privées bloquées.",
           "down": "Arrêté : les pages qui exigent JavaScript sont ignorées. Les pages HTML et PDF restent lues.",
           "absent": "Non installé : les pages qui exigent JavaScript sont ignorées. Les pages HTML et PDF restent lues."
+        },
+        "llm": {
+          "ready": "Le modèle {{model}} est prêt.",
+          "loading": "Le modèle {{model}} démarre.",
+          "idle": "Le modèle {{model}} sera chargé à la demande.",
+          "down": "Aucun moteur LLM installé."
         }
       },
       "testResult": {
@@ -2774,6 +2881,12 @@
           "ok": "Prêt",
           "down": "Arrêté",
           "absent": "Non installé"
+        },
+        "llm": {
+          "ready": "Le modèle {{model}} est prêt.",
+          "loading": "Le modèle {{model}} démarre.",
+          "idle": "Le modèle {{model}} sera chargé à la demande.",
+          "down": "Aucun moteur LLM installé."
         }
       },
       "browser": "Utiliser le navigateur sans interface",
@@ -2785,6 +2898,26 @@
       "rpmHint": "Recherches et lectures de pages comptées ensemble.",
       "engineUp": "répond",
       "engineDown": "n’a pas répondu"
+    },
+    "page": {
+      "read": "Lue",
+      "js": "Rendu JavaScript",
+      "status": {
+        "skipped_robots": "Ignorée · robots.txt",
+        "blocked": "Bloquée",
+        "too_big": "Trop volumineuse",
+        "timeout": "Délai dépassé",
+        "error": "Erreur",
+        "unsupported": "Format non pris en charge"
+      },
+      "why": {
+        "skipped_robots": "Le site interdit cette lecture automatique.",
+        "blocked": "L’adresse ou l’accès a été refusé.",
+        "too_big": "La page dépasse la taille autorisée.",
+        "timeout": "Le site n’a pas répondu à temps.",
+        "error": "La page n’a pas pu être lue.",
+        "unsupported": "Ce type de contenu ne peut pas être lu."
+      }
     }
   }
 }

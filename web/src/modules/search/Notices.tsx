@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useMe } from '../../api/queries'
 import { Notice } from '../../ui/Notice'
-import { browserState, failedEngines, isActive, searxState, useResearches, useSearchHealth } from './api'
+import { browserState, failedEngines, isActive, llmState, searxState, useResearches, useSearchHealth } from './api'
 import { LinkButton } from './bits'
 import r from './Search.module.css'
 
@@ -40,6 +40,19 @@ export function ServiceNotices({ where }: { where: 'ask' | 'raw' | 'read' }) {
         </Notice>,
       )
   }
+  const llm = llmState(health)
+  if (where === 'ask' && llm === 'down')
+    notes.push(
+      <Notice key="llm-down" tone="danger" alert title={t('search.notice.llmDown.title')}>
+        {t('search.notice.llmDown.text')}
+      </Notice>,
+    )
+  else if (where === 'ask' && (llm === 'loading' || llm === 'idle'))
+    notes.push(
+      <Notice key="llm" tone="warn" title={t(`search.notice.llmLoading.title.${llm}`)}>
+        {t('search.notice.llmLoading.text')}
+      </Notice>,
+    )
   if (where === 'ask' && running.length > 0)
     notes.push(
       <Notice key="busy" tone="info" title={t('search.notice.busy.title', { count: running.length })}>

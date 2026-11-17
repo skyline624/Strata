@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { citesNothing, durationSeconds, otherWarnings, removedCount, searxState, browserState, unsourcedCount, type SearchHealth } from './api'
+import { citesNothing, durationSeconds, otherWarnings, removedCount, searxState, browserState, llmState, unsourcedCount, type SearchHealth } from './api'
 import { normalizeUrl } from './format'
 import { citedText, parseMarkdown } from './markdown'
 import { parseStage } from './stage'
@@ -83,7 +83,8 @@ describe('health', () => {
   const health = (over: Partial<SearchHealth> = {}): SearchHealth => ({
     status: 'ok',
     searxng: { configured: true, reachable: true, engines: ['a'] },
-    browser: { configured: true, reachable: true },
+    browser: { configured: true, reachable: true, state: 'Ready' },
+    llm: { model: 'test-model', state: 'Ready' },
     recentUnresponsiveEngines: [],
     ...over,
   })
@@ -95,10 +96,17 @@ describe('health', () => {
     expect(searxState(health({ searxng: { configured: false, reachable: false, engines: [] } }))).toBe('down')
   })
 
+  test('the model is ready, starting, unloaded or unavailable', () => {
+    expect(llmState(health())).toBe('ready')
+    expect(llmState(health({ llm: { state: 'Starting' } }))).toBe('loading')
+    expect(llmState(health({ llm: { state: 'NotLoaded' } }))).toBe('idle')
+    expect(llmState(health({ llm: { state: 'Unavailable' } }))).toBe('down')
+  })
+
   test('the browser is ready, stopped or not installed', () => {
     expect(browserState(health())).toBe('ok')
-    expect(browserState(health({ browser: { configured: true, reachable: false } }))).toBe('down')
-    expect(browserState(health({ browser: { configured: false, reachable: false } }))).toBe('absent')
+    expect(browserState(health({ browser: { configured: true, reachable: false, state: 'Unreachable' } }))).toBe('down')
+    expect(browserState(health({ browser: { configured: false, reachable: false, state: 'NotConfigured' } }))).toBe('absent')
   })
 })
 

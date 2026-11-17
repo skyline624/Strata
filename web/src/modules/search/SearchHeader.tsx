@@ -4,7 +4,7 @@ import { Link, NavLink, useParams } from 'react-router'
 import { useMe, useTask, useTaskLive } from '../../api/queries'
 import { Icon } from '../../ui/Icon'
 import s from '../media/Studio.module.css'
-import { browserState, isActive, searxState, useResearches, useSearchHealth } from './api'
+import { browserState, isActive, llmState, searxState, useResearches, useSearchHealth } from './api'
 import { Pill, type Tone } from './bits'
 import { parseStage } from './stage'
 import r from './Search.module.css'
@@ -86,7 +86,6 @@ export function SearchHeader({ title, lead, answer = false }: Props) {
               </Link>
             </div>
           )}
-          <p className={s.eyebrow}>{answer ? t('search.answer.eyebrow') : t('modules.search.name')}</p>
           <h1 ref={heading} tabIndex={-1}>
             {title}
           </h1>
@@ -96,6 +95,7 @@ export function SearchHeader({ title, lead, answer = false }: Props) {
           <div className={r.health} role="group" aria-label={t('search.health.group')}>
             {service('searxng', searxState(health), searxState(health) === 'ok' ? 'ok' : searxState(health) === 'degraded' ? 'warn' : 'danger')}
             {service('browser', browserState(health), browserState(health) === 'ok' ? 'ok' : 'warn')}
+            {service('llm', llmState(health), llmState(health) === 'ready' ? 'ok' : llmState(health) === 'idle' ? 'neutral' : llmState(health) === 'loading' ? 'warn' : 'danger')}
           </div>
         )}
       </header>

@@ -5,6 +5,7 @@ import { useMe } from '../../api/queries'
 import { Button } from '../../ui/Button'
 import { EmptyState } from '../../ui/EmptyState'
 import { Icon } from '../../ui/Icon'
+import { formatBytes } from '../../ui/format'
 import { Notice } from '../../ui/Notice'
 import { Segmented, Switch } from '../media/kit'
 import s from '../media/Studio.module.css'
@@ -158,6 +159,7 @@ export function ReadPage() {
                 <div className={r.meta} style={{ margin: 'var(--space-1) 0 0' }}>
                   <Pill>{/pdf/i.test(data.contentType) ? t('search.read.kindPdf') : t('search.read.kindHtml')}</Pill>
                   {data.rendered && <Pill tone="accent">{t('search.read.js')}</Pill>}
+                  <Pill tone={data.robots === 'allowed' ? 'ok' : 'warn'}>{data.robots === 'allowed' ? t('search.read.robotsOn') : t('search.read.robotsOff')}</Pill>
                   {data.truncated && (
                     <Pill tone="warn" icon="warn" title={t('search.read.truncatedHelp')}>
                       {t('search.read.truncated')}
@@ -183,7 +185,11 @@ export function ReadPage() {
             <dl className={r.rdStats}>
               <div>
                 <dt>{t('search.read.method')}</dt>
-                <dd>{data.rendered ? t('search.read.methodJs') : t('search.read.methodDirect')}</dd>
+                <dd>{data.pages ? t('search.read.pdfPages', { count: data.pages }) : data.rendered ? t('search.read.methodJs') : t('search.read.methodDirect')}</dd>
+              </div>
+              <div>
+                <dt>{t('search.read.downloaded')}</dt>
+                <dd>{formatBytes(data.bytes, i18n.language)}</dd>
               </div>
               <div>
                 <dt>{t('search.read.type')}</dt>
