@@ -8,16 +8,8 @@ Decided 2026-11-17 by the product owner. Source analysis of the old stack (Vane 
 - **Native module in the brain** (`modules/search/ServeurIa.Modules.Search`, scope `search`, already in `Scopes`),
   no gRPC engine. Vane is not reused (ADR to write: `docs/adr/0004-recherche-native-searxng-compagnon.md`,
   superseding the plan's "Vane pinned, driven as an engine").
-- **SearXNG** (AGPL-3.0) runs as an unmodified official container, pinned by digest, compose service in profile
-  `search`, no published port, `secret_key` generated at install, JSON API only. Never vendored in the repo or image:
-  the product stays MIT. Shipped `settings.yml` (engines that answer from a residential IP; the old one had bing,
-  github, arxiv). The brain detects its absence and reports the module as degraded.
-- **JavaScript pages from V1**: a headless browser (Playwright, official image, pinned) in a second compagnon
-  container, profile `search`, driven by the brain over Playwright's remote protocol. Its network egress must not
-  reach private ranges (SSRF): only through a filtering egress path (e.g. the browser on an internal network whose
-  only way out is a filtering proxy that applies the same rules as `SafeFetcher`). Plain HTML/PDF pages are fetched
-  directly by the brain; the browser is used when the page needs JavaScript (heuristic: empty/short readable text, or
-  explicit `render: true`).
+- **SearXNG** runs from its pinned filesystem as a native worker. Its Unix socket is private to the module. The installer generates its secret and supplies the selected engines.
+- **JavaScript pages** are rendered by the native Playwright worker. Its isolated network namespace reaches the Studio filtering proxy over a Unix socket. Plain HTML and PDF pages use the guarded client. See [native workers](native-workers.md).
 - **Search providers**: SearXNG only in V1; an API provider (Brave etc., owner's key) may be added later behind
   `ISearchProvider`.
 - No Qdrant, no embeddings in V1: passage ranking by BM25.

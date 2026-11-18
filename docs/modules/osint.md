@@ -114,11 +114,7 @@ MCP tools (scope `mcp` and `osint`; hidden from other keys): `osint_start_scan` 
 
 ## Deploy
 
-`deploy/compose.yaml`: service `spiderfoot` in profile `osint` (`docker compose --profile osint up -d`), image built from
-`deploy/osint/Dockerfile` (`docker compose --profile osint build spiderfoot`), no published port, only on the `osint` network that the
-brain also joins, `cap_drop: ALL`, `no-new-privileges`, read-only root, 2 GB, 1024 processes, a named volume for its database and cache.
-The brain reads `SERVEURIA_Osint__SpiderFootUrl` (`http://spiderfoot:5001`). Without the profile the module answers 502 "SpiderFoot is
-unreachable" and nothing else is affected.
+The OSINT module supervises the native SpiderFoot, Crawl4AI and Qdrant workers. Their root filesystems are built from pinned images and their state lives under the server project. See [native worker deployment](native-workers.md).
 
 The image pins the source: tag `v4.0` (SpiderFoot 4.0.0, commit `b9c345de`), archive SHA-256
 `8b5dac6b846ae854f85243839e3a16c7412cdfbb87b2c3689829a5e40d3ccf4e`, checked at build. Base `python:3.12-slim-bookworm` (the upstream image is
@@ -128,7 +124,7 @@ that third-party API changes have broken. Rebuild and re-run the smoke test befo
 
 ### Outbound traffic — deferred
 
-SpiderFoot reaches the Internet directly from its container: **no logging egress proxy yet**. A proxy would only see HTTP(S): SpiderFoot's
+SpiderFoot reaches public services from its native runtime: **no logging egress proxy yet**. A proxy would only see HTTP(S): SpiderFoot's
 DNS lookups, WHOIS, raw sockets and port scans do not use the proxy setting, so an internal-only network behind a proxy would break the
 passive DNS modules. The audit (who asked for what) is complete; what SpiderFoot then sends where is not logged. Next step: a dedicated
 network with a firewall rule logging new outbound connections of the container (and refusing the private ranges, the same list as

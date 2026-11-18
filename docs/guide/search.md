@@ -1,9 +1,7 @@
 # Web search (Search module)
 
 The Search module answers questions with sources from the web, and exposes the building blocks: raw search, clean page
-text, and a research agent that reads pages and writes a cited answer with your local LLM. It lives in the brain; two
-optional companion containers do the parts that cannot: SearXNG (the metasearch engine) and a headless browser (pages
-that need JavaScript). Spec: [../modules/search.md](../modules/search.md); decision: [ADR 0004](../adr/0004-recherche-native-searxng-compagnon.md).
+text, and a research agent that reads pages and writes a cited answer with your local LLM. It runs in the Studio with two isolated native processes, SearXNG for metasearch and Playwright for JavaScript pages.
 
 ## Enable it
 
@@ -13,41 +11,17 @@ The console exposes research, history, raw search, a page reader and administrat
 deploy/install.sh --search            # Windows: deploy\install-wsl.ps1 -Search
 ```
 
-This writes to `deploy/.env` (keeping an existing `SEARXNG_SECRET`, so a re-run does not rotate it) and starts the
-companions:
-
-```
-COMPOSE_PROFILES=search
-SEARXNG_SECRET=<generated, 64 hex characters>
-SERVEURIA_SEARCH__SEARXNGURL=http://searxng:8080
-SERVEURIA_SEARCH__BROWSERURL=ws://playwright:3000/
-SERVEURIA_SEARCH__BROWSERPROXYURL=http://serveur-ia:3128
-```
-
-By hand: put the same lines in `.env` (generate the secret with `openssl rand -hex 32`) and run `docker compose up -d`.
-`SERVEURIA_SEARCH__BROWSERPROXYPORT` (default 3128) is the port of the brain's proxy for the browser. The first start
-builds the browser image (the Playwright base image is large) and pulls SearXNG. Then give an API key the `search` scope in the console.
+The installer provisions both runtimes and keeps the SearXNG secret in the deployment configuration. Give the calling key the `search` scope.
 
 ## What runs where
 
-```
-                  default / search-net                      search-net
-  clients  --->   serveur-ia (brain)  ------ HTTP/JSON ---> searxng  ---> Internet (its engines)
- :8443 only            |
-                       |  browser-net (internal: no route out)
-                       +---- ws://playwright:3000 ---> playwright (Chromium)
-                       <---- http://serveur-ia:3128 --- (its only way out: the brain's filtering proxy)
-                       |
-                       +--- direct HTTPS fetches of plain pages and PDFs (guarded client) ---> Internet
-```
-
-Nothing is published to the host except the console port of the brain. SearXNG and the browser have no host port.
+The Studio starts both workers over private Unix sockets. SearXNG queries its configured search engines. Chromium runs in a separate Linux network namespace and reaches the Studio's filtering proxy through a dedicated Unix socket. Plain HTML and PDF requests use the Studio's guarded HTTP client. Installation, lifecycle and migration are described in [native workers](../modules/native-workers.md).
 
 ## Degraded mode
 
 The brain does not wait for the companions. Without SearXNG, search and research report the module as degraded
 (`GET /api/search/health` says why) but `fetch_page` still reads URLs you give it. Without the browser, pages that need
-JavaScript come back with the little text they have. Leave the profile off and the three `SERVEURIA_SEARCH__*` URLs empty
+JavaScript come back with the little text they have. Leave the native workers disabled and the three `SERVEURIA_SEARCH__*` URLs empty
 to run without the module's companions.
 
 ## Settings
@@ -90,11 +64,7 @@ so far; `answer` is final only when the state is `Succeeded`. Each reference car
   (loopback, private ranges, link-local and cloud metadata, CGNAT, IPv6 unique-local, IPv4-mapped IPv6 and multicast are
   refused; checked at connect time, so DNS rebinding does not help), re-checks every redirect (5 at most), allows ports 80
   and 443, caps size and time, and accepts HTML, text, JSON and PDF only. URLs with credentials are refused.
-- **Browser egress.** A browser bypasses application-level checks, so it is boxed in by the network instead: `browser-net`
-  is an internal Docker network, with no route to the Internet or your LAN. The only peer the browser can reach is the
-  brain, whose filtering proxy resolves names itself and applies the rules above. If the browser ignores the proxy it simply
-  has no network (fail closed). The container drops all capabilities, runs as a non-root user, and has memory and process
-  limits.
+- **Browser egress.** The browser's private network namespace has only loopback. Its proxy forwards over a Unix socket to the Studio, which resolves names and checks destination addresses. The browser runs under its own unprivileged account with memory and process limits.
 - **robots.txt** is respected by default; requests carry an identifiable User-Agent and are rate limited per host.
 - **Prompt injection.** Page text is data, tagged as such, and the research agent only has read-only tools. Citations
   `[n]` are checked by code: an unknown reference is removed and a paragraph without a source is flagged.

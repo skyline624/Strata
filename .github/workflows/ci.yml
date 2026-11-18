@@ -52,3 +52,10 @@ jobs:
           git diff --exit-code -- .
           test -z "$(git status --porcelain -- .)"
       - run: pytest
+      - name: Native module transport, migration and deployment layout
+        working-directory: .
+        env:
+          SERVEURIA_HOME: /tmp/studio
+        run: |
+          python -m unittest discover -s tests/native-workers
+          test "$(docker compose -f deploy/compose.yaml -f deploy/modules/compose.search.yaml -f deploy/modules/compose.documents.yaml -f deploy/modules/compose.osint.yaml config --services)" = serveur-ia

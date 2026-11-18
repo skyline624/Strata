@@ -4,8 +4,7 @@ In the Docker deployment, the OSINT console uses SpiderFoot to collect public DN
 
 ## Turn it on
 
-1. Start the companion: `docker compose --profile osint up -d --build spiderfoot` (in `deploy/`). It has no published port: only
-   serveur-ia reaches it.
+1. Install the OSINT runtimes with `deploy/install.sh --osint`. The Studio starts the engines over private Unix sockets. For existing volumes follow the [native worker migration](../modules/native-workers.md).
 2. As an administrator, `PUT /api/osint/settings` with `{ "enabled": true }` (retention 30 days, 10 scans a day per account and 2 at
    once by default; all adjustable).
 3. Create an API key with the `osint` scope (and `mcp` for the tools). Only an administrator can create one.

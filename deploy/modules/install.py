@@ -1,4 +1,5 @@
 """Install isolated native module runtimes on a Linux systemd host. Docker is used only to build/extract artifacts."""
+
 import argparse
 import hashlib
 import os
@@ -14,108 +15,205 @@ DEPLOY = Path(__file__).resolve().parents[1]
 SEARX = "searxng/searxng:2026.11.17-cf3c20177@sha256:47f9f764a453752574d117f6d77d40a1168fe3c95cb9e117cbc6aa6b295831c3"
 CRAWL = "unclecode/crawl4ai:0.9.2@sha256:bd36741e7bdd35ddc1a05d9183e1d6d8cefb61dd640d944a25d026b76e917690"
 ENGINES = {
-    "searxng": (SEARX, "/usr/local/searxng", "/usr/sbin/python3", "/tmp/searx.sock /usr/local/searxng/.venv/bin/granian --uds /tmp/searx.sock --interface wsgi searx.webapp:app"),
-    "playwright": ("serveur-ia-native-playwright", "/", "/usr/bin/python3", "3000 /usr/bin/playwright-core run-server --host 127.0.0.1 --port 3000"),
-    "crawl4ai": (CRAWL, "/tmp", "/usr/local/bin/python3", "11235 /usr/local/bin/python3 /studio-extract.py"),
-    "qdrant": ("serveur-ia-native-qdrant", "/qdrant", "/usr/bin/python3", "6333 /qdrant/qdrant"),
-    "spiderfoot": ("serveur-ia-native-spiderfoot", "/home/spiderfoot", "/usr/local/bin/python3", "/tmp/spiderfoot.sock /opt/venv/bin/python /studio-spiderfoot.py"),
+    "searxng": (
+        SEARX,
+        "/usr/local/searxng",
+        "/usr/sbin/python3",
+        "/tmp/searx.sock /usr/local/searxng/.venv/bin/granian --uds /tmp/searx.sock --interface wsgi searx.webapp:app",
+    ),
+    "playwright": (
+        "serveur-ia-native-playwright",
+        "/",
+        "/usr/bin/python3",
+        "3000 /usr/bin/playwright-core run-server --host 127.0.0.1 --port 3000",
+    ),
+    "crawl4ai": (
+        CRAWL,
+        "/tmp",
+        "/usr/local/bin/python3",
+        "11235 /usr/local/bin/python3 /studio-extract.py",
+    ),
+    "qdrant": (
+        "serveur-ia-native-qdrant",
+        "/qdrant",
+        "/usr/bin/python3",
+        "6333 /qdrant/qdrant",
+    ),
+    "spiderfoot": (
+        "serveur-ia-native-spiderfoot",
+        "/home/spiderfoot",
+        "/usr/local/bin/python3",
+        "/tmp/spiderfoot.sock /opt/venv/bin/python /studio-spiderfoot.py",
+    ),
 }
+
+
 def call(*args):
     return subprocess.check_output(args, text=True).strip()
 
+
 def install_image(engine, root):
     image = ENGINES[engine][0]
-    def layers():
-        result = subprocess.run(["docker","image","inspect","--format","{{json .RootFS.Layers}}",image],text=True,capture_output=True)
-        return result.stdout.strip() if result.returncode == 0 else None
-    previous = layers()
-    previous_dir = root/"images"/call("docker","image","inspect","--format","{{.Id}}",image).split(":")[1] if previous else None
     if engine == "qdrant":
-        subprocess.run(["docker", "build", "-t", image, "-f", str(DEPLOY/"modules/Dockerfile.qdrant"), str(DEPLOY/"modules")], check=True)
+        subprocess.run(
+            [
+                "docker",
+                "build",
+                "-t",
+                image,
+                "-f",
+                str(DEPLOY / "modules/Dockerfile.qdrant"),
+                str(DEPLOY / "modules"),
+            ],
+            check=True,
+        )
     elif engine == "playwright":
-        subprocess.run(["docker", "build", "-t", image, str(DEPLOY/"playwright")], check=True)
+        subprocess.run(
+            ["docker", "build", "-t", image, str(DEPLOY / "playwright")], check=True
+        )
     elif engine == "spiderfoot":
-        subprocess.run(["docker", "build", "-t", image, str(DEPLOY/"osint")], check=True)
-    elif subprocess.run(["docker","image","inspect",image],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode:
-        subprocess.run(["docker","pull",image],check=True)
-    current = layers()
-    if not current:
-        raise RuntimeError("No engine image layers")
+        subprocess.run(
+            ["docker", "build", "-t", image, str(DEPLOY / "osint")], check=True
+        )
+    elif subprocess.run(
+        ["docker", "image", "inspect", image],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    ).returncode:
+        subprocess.run(["docker", "pull", image], check=True)
+    current = call(
+        "docker", "image", "inspect", "--format", "{{json .RootFS.Layers}}", image
+    )
     digest = hashlib.sha256(current.encode()).hexdigest()
-    target = root/"images"/digest
-    if previous == current and previous_dir and previous_dir.is_dir() and not target.exists():
-        target.parent.mkdir(parents=True,exist_ok=True)
-        target.symlink_to(previous_dir.name, target_is_directory=True)
+    target = root / "images" / digest
     if target.is_dir():
         return target
-    target.parent.mkdir(parents=True,exist_ok=True)
+    target.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=target.parent) as temp:
-        stage = Path(temp)/"root"
+        stage = Path(temp) / "root"
         stage.mkdir()
-        container = call("docker","create",image)
+        container = call("docker", "create", image)
         try:
-            with subprocess.Popen(["docker","export",container], stdout=subprocess.PIPE) as stream:
-                subprocess.run(["tar","--extract","--numeric-owner","--directory",str(stage)],stdin=stream.stdout,check=True)
-                if stream.wait(): raise RuntimeError("incomplete engine filesystem")
+            with subprocess.Popen(
+                ["docker", "export", container], stdout=subprocess.PIPE
+            ) as stream:
+                subprocess.run(
+                    ["tar", "--extract", "--numeric-owner", "--directory", str(stage)],
+                    stdin=stream.stdout,
+                    check=True,
+                )
+                if stream.wait():
+                    raise RuntimeError("incomplete engine filesystem")
         finally:
-            subprocess.run(["docker","rm","-v",container],check=True,stdout=subprocess.DEVNULL)
+            subprocess.run(
+                ["docker", "rm", "-v", container], check=True, stdout=subprocess.DEVNULL
+            )
         stage.rename(target)
     return target
 
+
 def install(engine, home, env):
-    root = home/"module-runtimes"
+    root = home / "module-runtimes"
     artifact = install_image(engine, root).resolve(strict=True)
     user = "sia-" + engine
     try:
         uid = pwd.getpwnam(user).pw_uid
     except KeyError:
-        subprocess.run(["useradd", "--system", "--no-create-home", "--shell", "/usr/sbin/nologin", user], check=True)
+        subprocess.run(
+            [
+                "useradd",
+                "--system",
+                "--no-create-home",
+                "--shell",
+                "/usr/sbin/nologin",
+                user,
+            ],
+            check=True,
+        )
         uid = pwd.getpwnam(user).pw_uid
-    sockdir = root/"sockets"/engine
-    io = sockdir/"io"
-    state = root/"state"/engine
-    egress = root/"browser-egress"
-    for directory,owner in [(io,uid),(state,uid),(egress,1000)]:
-        directory.mkdir(parents=True,exist_ok=True)
-        os.chown(directory,owner,1000)
-        os.chmod(directory,0o770)
-    conf = root/"config"/engine
-    conf.mkdir(parents=True,exist_ok=True)
-    shutil.copyfile(DEPLOY/"modules/worker.py",conf/"worker.py")
-    unit = "serveur-ia-module-"+engine
-    _,cwd,python,command = ENGINES[engine]
-    binds = [f"BindReadOnlyPaths={conf}/worker.py:/studio-worker.py",f"BindPaths={io}:/run/studio-engine {state}:/state"]
-    settings = ["HOME=/state","PYTHONDONTWRITEBYTECODE=1","PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin"]
+    sockdir = root / "sockets" / engine
+    io = sockdir / "io"
+    state = root / "state" / engine
+    egress = root / "browser-egress"
+    for directory, owner in [(io, uid), (state, uid), (egress, 1000)]:
+        directory.mkdir(parents=True, exist_ok=True)
+        os.chown(directory, owner, 1000)
+        os.chmod(directory, 0o770)
+    conf = root / "config" / engine
+    conf.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(DEPLOY / "modules/worker.py", conf / "worker.py")
+    unit = "serveur-ia-module-" + engine
+    _, cwd, python, command = ENGINES[engine]
+    binds = [
+        f"BindReadOnlyPaths={conf}/worker.py:/studio-worker.py",
+        f"BindPaths={io}:/run/studio-engine {state}:/state",
+    ]
+    settings = [
+        "HOME=/state",
+        "PYTHONDONTWRITEBYTECODE=1",
+        "PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin",
+    ]
     key = None
-    if engine=="searxng":
-        shutil.copyfile(DEPLOY/"searxng/settings.yml",conf/"settings.yml")
-        binds.append(f"BindReadOnlyPaths={conf}/settings.yml:/etc/searxng/settings.yml /etc/resolv.conf:/etc/resolv.conf")
-        settings.extend(["SEARXNG_SETTINGS_PATH=/etc/searxng/settings.yml","SEARXNG_DATA_PATH=/state","GRANIAN_WORKERS=1"])
-        key = ("SEARXNG_SECRET",env.get("SEARXNG_SECRET") or secrets.token_hex(32))
-    if engine=="playwright":
+    if engine == "searxng":
+        shutil.copyfile(DEPLOY / "searxng/settings.yml", conf / "settings.yml")
+        binds.append(
+            f"BindReadOnlyPaths={conf}/settings.yml:/etc/searxng/settings.yml /etc/resolv.conf:/etc/resolv.conf"
+        )
+        settings.extend(
+            [
+                "SEARXNG_SETTINGS_PATH=/etc/searxng/settings.yml",
+                "SEARXNG_DATA_PATH=/state",
+                "GRANIAN_WORKERS=1",
+            ]
+        )
+        key = ("SEARXNG_SECRET", env.get("SEARXNG_SECRET") or secrets.token_hex(32))
+    if engine == "playwright":
         binds.append(f"BindReadOnlyPaths={egress}:/run/studio-egress")
-        settings.extend(["STUDIO_PROXY=1","PLAYWRIGHT_BROWSERS_PATH=/ms-playwright"])
-    if engine=="crawl4ai":
-        shutil.copyfile(DEPLOY/"osint/extract.py",conf/"extract.py")
+        settings.extend(["STUDIO_PROXY=1", "PLAYWRIGHT_BROWSERS_PATH=/ms-playwright"])
+    if engine == "crawl4ai":
+        shutil.copyfile(DEPLOY / "osint/extract.py", conf / "extract.py")
         binds.append(f"BindReadOnlyPaths={conf}/extract.py:/studio-extract.py")
-    if engine=="spiderfoot":
-        shutil.copyfile(DEPLOY/"modules/spiderfoot.py",conf/"entry.py")
-        binds.append(f"BindReadOnlyPaths={conf}/entry.py:/studio-spiderfoot.py /etc/resolv.conf:/etc/resolv.conf")
-        binds.extend(["IPAddressDeny=localhost link-local 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 100.64.0.0/10 fc00::/7", "IPAddressAllow=127.0.0.53/32"])
-        settings.extend(["SPIDERFOOT_DATA=/state","SPIDERFOOT_LOGS=/state/log","SPIDERFOOT_CACHE=/state/cache"])
-    if engine=="qdrant":
-        if not env.get("SERVEURIA_QDRANT_KEY"):raise ValueError("SERVEURIA_QDRANT_KEY is required")
-        key=("QDRANT__SERVICE__API_KEY",env["SERVEURIA_QDRANT_KEY"])
-        settings.extend(["QDRANT__STORAGE__STORAGE_PATH=/state/storage","QDRANT__STORAGE__SNAPSHOTS_PATH=/state/snapshots","QDRANT__AUDIT__DIR=/state/storage/audit","QDRANT__SERVICE__HOST=127.0.0.1","QDRANT__TELEMETRY_DISABLED=true"])
+    if engine == "spiderfoot":
+        shutil.copyfile(DEPLOY / "modules/spiderfoot.py", conf / "entry.py")
+        binds.append(
+            f"BindReadOnlyPaths={conf}/entry.py:/studio-spiderfoot.py /etc/resolv.conf:/etc/resolv.conf"
+        )
+        binds.extend(
+            [
+                "IPAddressDeny=localhost link-local 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 100.64.0.0/10 fc00::/7",
+                "IPAddressAllow=127.0.0.53/32",
+            ]
+        )
+        settings.extend(
+            [
+                "SPIDERFOOT_DATA=/state",
+                "SPIDERFOOT_LOGS=/state/log",
+                "SPIDERFOOT_CACHE=/state/cache",
+            ]
+        )
+    if engine == "qdrant":
+        if not env.get("SERVEURIA_QDRANT_KEY"):
+            raise ValueError("SERVEURIA_QDRANT_KEY is required")
+        key = ("QDRANT__SERVICE__API_KEY", env["SERVEURIA_QDRANT_KEY"])
+        settings.extend(
+            [
+                "QDRANT__STORAGE__STORAGE_PATH=/state/storage",
+                "QDRANT__STORAGE__SNAPSHOTS_PATH=/state/snapshots",
+                "QDRANT__AUDIT__DIR=/state/storage/audit",
+                "QDRANT__SERVICE__HOST=127.0.0.1",
+                "QDRANT__TELEMETRY_DISABLED=true",
+            ]
+        )
     if key:
-        if not re.fullmatch(r"[A-Za-z0-9_+=/.-]+",key[1]):raise ValueError("Unsupported environment-file key encoding")
-        secret = conf/"worker.env"
+        if not re.fullmatch(r"[A-Za-z0-9_+=/.-]+", key[1]):
+            raise ValueError("Unsupported environment-file key encoding")
+        secret = conf / "worker.env"
         with tempfile.NamedTemporaryFile(mode="w", dir=conf, delete=False) as f:
             f.write(f"{key[0]}={key[1]}\n")
-        os.replace(f.name,secret)
+        os.replace(f.name, secret)
         binds.append(f"EnvironmentFile={secret}")
     units = Path("/etc/systemd/system")
-    (units/(unit+".socket")).write_text(f"""[Unit]
+    (units / (unit + ".socket")).write_text(f"""[Unit]
 Description=Studio IA {engine} control socket
 [Socket]
 ListenStream={sockdir}/control.sock
@@ -127,7 +225,8 @@ RemoveOnStop=true
 [Install]
 WantedBy=sockets.target
 """)
-    (units/(unit+"@.service")).write_text(f"""[Unit]
+    (units / (unit + "@.service")).write_text(
+        f"""[Unit]
 Description=Studio IA {engine} module process
 [Service]
 User={user}
@@ -137,31 +236,43 @@ WorkingDirectory={cwd}
 StandardInput=socket
 StandardOutput=journal
 StandardError=journal
-PrivateNetwork={'no' if engine in ('searxng','spiderfoot') else 'yes'}
+PrivateNetwork={"no" if engine in ("searxng", "spiderfoot") else "yes"}
 PrivateDevices=yes
 PrivateTmp=yes
 ProtectSystem=strict
-ProtectHome={'no' if engine=='spiderfoot' else 'yes'}
+ProtectHome={"no" if engine == "spiderfoot" else "yes"}
 MountAPIVFS=yes
 NoNewPrivileges=yes
 CapabilityBoundingSet=
-MemoryMax={'2G' if engine=='playwright' else '1G'}
+MemoryMax={"2G" if engine == "playwright" else "1G"}
 TasksMax=512
 UMask=0007
 KillMode=control-group
 TimeoutStopSec=30
-Environment={' '.join(settings)}
-"""+ "\n".join(binds)+f"\nExecStart={python} /studio-worker.py {command}\n")
-    subprocess.run(["systemctl","daemon-reload"],check=True)
-    subprocess.run(["systemctl","enable","--now",unit+".socket"],check=True)
+Environment={" ".join(settings)}
+"""
+        + "\n".join(binds)
+        + f"\nExecStart={python} /studio-worker.py {command}\n"
+    )
+    subprocess.run(["systemctl", "daemon-reload"], check=True)
+    subprocess.run(["systemctl", "enable", "--now", unit + ".socket"], check=True)
 
-if __name__=="__main__":
-    parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--home",required=True,type=Path)
-    parser.add_argument("--env-file",required=True,type=Path)
-    parser.add_argument("engines",nargs="+",choices=ENGINES)
-    args=parser.parse_args()
-    home=args.home.resolve(strict=True)
-    if not re.fullmatch(r"/[A-Za-z0-9_./-]+",str(home)):parser.error("Use a service directory without whitespace or systemd specifiers")
-    env=dict(line.split("=",1) for line in args.env_file.read_text().splitlines() if "=" in line and not line.startswith("#"))
-    for name in args.engines: install(name,home,env)
+
+if __name__ == "__main__":
+    # Systemd's unprivileged worker needs to traverse the installed filesystem. Secret files have their own 0600 mode.
+    os.umask(0o022)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--home", required=True, type=Path)
+    parser.add_argument("--env-file", required=True, type=Path)
+    parser.add_argument("engines", nargs="+", choices=ENGINES)
+    args = parser.parse_args()
+    home = args.home.resolve(strict=True)
+    if not re.fullmatch(r"/[A-Za-z0-9_./-]+", str(home)):
+        parser.error("Use a service directory without whitespace or systemd specifiers")
+    env = dict(
+        line.split("=", 1)
+        for line in args.env_file.read_text().splitlines()
+        if "=" in line and not line.startswith("#")
+    )
+    for name in args.engines:
+        install(name, home, env)
