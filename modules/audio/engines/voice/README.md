@@ -9,8 +9,8 @@ The Brain never loads a model itself (ADR 0002).
 | `Transcribe` | Parakeet TDT 0.6b v3 int8 (ONNX Runtime) | 25 European languages, language detected by the model. Progress events, then the transcript with timed words |
 | `Diarize` | pyannote-3.0 segmentation + 3D-Speaker ERes2Net (sherpa-onnx) | Turns and one embedding per speaker, labelled `SPEAKER_00`... by first appearance |
 | `EmbedVoice` | 3D-Speaker ERes2Net (sherpa-onnx) | One vector per clip, with its `model_id` |
-| `Synthesize` | Kokoro multi-lang v1.0 (sherpa-onnx); F5-TTS when `reference_audio` is set | PCM s16le, one chunk per sentence, the last one has `final = true` |
-| `ListVoices` | | 53 Kokoro voices, plus one cloning entry (`f5-<language>`) per F5 export found |
+| `Synthesize` | Qwen3-TTS 1.7B CustomVoice or Base (ONNX Runtime) | PCM s16le, one chunk per sentence, the last one has `final = true` |
+| `ListVoices` | | Nine Qwen voices and the `qwen3-clone` capability |
 
 ## Input audio
 
@@ -26,45 +26,31 @@ Long audio is cut into windows of at most 30 s, at the quietest 100 ms frame in 
 | `VOICE_ONNX_PROVIDER` | `auto` | `cuda`, `cpu`, or `auto` (CUDA when it loads, else CPU). `cuda` fails at start if CUDA is unusable |
 | `VOICE_NUM_THREADS` | min(8, cores) | CPU threads |
 | `VOICE_CLUSTERING_THRESHOLD` | `0.95` | Diarization clustering (higher = fewer speakers). Calibrated on three recordings only, see `VoiceOptions.cs` |
-| `VOICE_FFMPEG_PATH` | `ffmpeg` | |
-| `VOICE_PARAKEET_DIR`, `VOICE_SPEAKER_EMBEDDING_MODEL`, `VOICE_SEGMENTATION_MODEL`, `VOICE_KOKORO_DIR`, `VOICE_F5_DIR_PREFIX` | see `VoiceOptions.cs` | Paths relative to the models dir |
+| `VOICE_FFMPEG_PATH` | `ffmpeg` | Decodes references and adjusts speaking speed |
+| `VOICE_PYTHON_PATH` | `python` | Python interpreter for the isolated ONNX worker. The Docker image supplies it |
+| `VOICE_PARAKEET_DIR`, `VOICE_SPEAKER_EMBEDDING_MODEL`, `VOICE_SEGMENTATION_MODEL` | see `VoiceOptions.cs` | Paths relative to the models dir |
 
 Options reach the services through `IOptions<VoiceOptions>`; `VoiceOptions.FromEnvironment` is the only reader of the environment.
 
 Fetch the models (checks every sha256 from `engine.yaml`, resumes by skipping what is already correct):
 
 ```
-scripts/fetch-models.sh /path/to/models                 # everything, about 2.7 GB
-scripts/fetch-models.sh /path/to/models kokoro-multi-lang-v1_0 parakeet-tdt-0.6b-v3-int8 ...   # a subset
+scripts/fetch-models.sh /path/to/models
 ```
 
-## Windows note
+Outside Docker, create a Python environment and install `ServeurIa.Engines.Voice/Tts/requirements.txt`. Set `VOICE_PYTHON_PATH` to the environment's interpreter. The model registry pins the ONNX exports and their tokenizer files separately.
 
-espeak-ng (Kokoro phonemizer) opens its data files with the ANSI code page: a models path with accented characters
-(`E:\Développement\...`) makes the native library abort the process ("Illegal byte sequence"). Use an ASCII path
-(a junction is enough). Linux is not affected.
+## Speech and reference voices
 
-## Health: READY means loaded
+The engine warms up Parakeet, segmentation and embeddings before reporting READY. The first speech request starts a Qwen3-TTS worker on the engine's assigned device. Switching between CustomVoice and Base replaces the warm worker to release its memory.
 
-The engine is `STARTING` while it loads Parakeet, the diarizer (segmentation + embedding) and Kokoro in the background,
-then `READY`. If a model file is missing or does not load it is `FAILED` and the message names the files. While a request runs
-it reports `BUSY`. F5-TTS is the exception: each export is ~1.5 GB and only voice cloning needs it, so it loads on the first
-cloning request (at most two stay resident, the least recently used is released). `Describe` lists the loaded models;
-the VRAM figures in `engine.yaml` are measured (see Linux and GPU), the per-model split in `Describe` is an estimate.
+A request with reference audio and its exact transcript uses Base. French and English work with the same model and reference voices keep their saved IDs. A reference clip can be up to 20 seconds. Preset requests use CustomVoice. Legacy Kokoro voice IDs use the Qwen default and the original language when the request leaves `language` empty. The resulting timbre changes.
 
-## Voice cloning (F5-TTS)
-
-An export is a folder `<models>/f5-tts-<language>/` with `F5_Preprocess.onnx`, `F5_Transformer.onnx`, `F5_Decode.onnx` and
-`vocab.txt`, as produced by [DakeQQ/F5-TTS-ONNX](https://github.com/DakeQQ/F5-TTS-ONNX). The engine drives that export's real
-graph contract (preprocess, then one `F5_Transformer` call per flow-matching step, then decode). Only English is listed in
-`engine.yaml` (`nibor1896/F5-TTS-English-ONNX`); it is CC-BY-NC-4.0, non-commercial. Other languages: drop another export in
-`f5-tts-<language>`. A request clones when `reference_audio` (5 to 12 s, at most 20 s) and `reference_text` (its exact transcript)
-are set; `language` picks the export (`en` when empty). `voice` and `speed` are ignored when cloning. The sample rate of the
-result is 24 kHz.
+The API returns signed 16-bit PCM or WAV at 24 kHz. PCM starts when the first sentence has been generated. The worker uses the pinned [onnx-community Qwen3-TTS runtime](https://huggingface.co/onnx-community/Qwen3-TTS-12Hz-1.7B-Base/blob/16ec6f3335d919e0e007d825a6f47fdd2cd77594/inference.py), with ONNX Runtime handling model inference.
 
 ## ONNX Runtime: one native library for two packages
 
-`org.k2fsa.sherpa.onnx` (diarization, embeddings, Kokoro) and `Microsoft.ML.OnnxRuntime.Gpu` (Parakeet, F5) both ship
+`org.k2fsa.sherpa.onnx` (diarization and embeddings) and `Microsoft.ML.OnnxRuntime.Gpu` (Parakeet) both ship
 `runtimes/<rid>/native/libonnxruntime.so` (`onnxruntime.dll` on Windows), and the build copies only one of them. VoxMind hit
 this: the managed 1.22 library was picked, sherpa's C API demands the `VERS_1.23.2` symbols, and the process crashed with
 `DllNotFoundException`. It was patched by overwriting the library with sherpa's own after build and publish.
@@ -73,7 +59,7 @@ Here the cause is removed instead of patched: both are pinned to the same ONNX R
 (`OnnxRuntimeVersion` in `Directory.Packages.props`; sherpa-onnx 1.12.32 is built against it, so bump them together). Whichever
 copy lands in the output then satisfies both. Microsoft's is the one that must win, because the CUDA execution provider
 (`libonnxruntime_providers_cuda.so`) only exists next to it, so the `.csproj` copies Microsoft's natives over the output after
-`Build` and `Publish`. sherpa-onnx is then given `provider = "cuda"` and uses that same library. This is why the conflict stays
+`Build` and `Publish`. sherpa-onnx uses that same library. This is why the conflict stays
 in this process and never reaches the Brain.
 
 The CUDA provider needs the CUDA 12 runtime and cuDNN 9 on the host. With `auto`, the engine probes
@@ -87,12 +73,10 @@ image `scripts/gpu-smoke.Dockerfile` (.NET 10 SDK, ffmpeg, CUDA 12.9 + cuDNN 9; 
 `-r linux-x64`, checks that `libonnxruntime.so` carries the `VERS_1.23.2` symbols and that `libonnxruntime_providers_cuda.so` is next to it,
 runs the `Category=Models` tests (which include `BenchTests`, the timings) once per provider, and samples `nvidia-smi` to fail when
 the CUDA run never touches the GPU. It needs `SERVEURIA_MODELS_DIR` and `VOICE_TEST_AUDIO_DIR` (VoxMind `test_audio`).
-`VOICE_BENCH_F5=0` skips the F5 part (70 s on CPU).
+`VOICE_BENCH_CLONE=0` skips the reference-voice benchmark.
 
 Measured on 2 x RTX 3090 (one used), AMD EPYC 7232P 8 cores / 16 threads, driver 615, CUDA 12.9, cuDNN 9:
 
-* READY after 5 to 8 s with the models in the page cache (`startupTimeoutSeconds: 180` leaves room for a cold disk); 2.1 to 2.6 GiB of VRAM, about 6.3 GiB at peak with one F5 export loaded.
-* Kokoro: first chunk 0.3 s on CUDA, 1.4 s on CPU. F5-TTS (3 s of speech): 10 to 12 s on CUDA, 60 to 65 s on CPU (one chunk, no streaming).
 * Transcription (int8 Parakeet) runs at 0.07 to 0.1 x real time on both: the int8 graph runs mostly on CPU, CUDA brings nothing.
   A float export might gain; none is in `engine.yaml`, not tested.
 * Diarization: ERes2Net sees a new input length for every segment and is twice as slow on CUDA (0.27 x real time) as on CPU (0.13, A/B on an idle host). The host is shared in practice: timings move by a factor of 2 with other CPU load.
@@ -104,4 +88,3 @@ Measured on 2 x RTX 3090 (one used), AMD EPYC 7232P 8 cores / 16 threads, driver
 Cohere, Coqui and Chatterbox engines, the Qwen3/vLLM sidecar, `SessionManager` and the SQLite profile store, the file bridge,
 the one-model-at-a-time switch by file, the monolithic configuration object, the Silero VAD (audio is cut at quiet frames
 instead) and the stopword language detector (`Transcript.language` echoes the request; the Brain detects it from text).
-The F5 code was rewritten: VoxMind assumed a graph contract that the public exports do not have.

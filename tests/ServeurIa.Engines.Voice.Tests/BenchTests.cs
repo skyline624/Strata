@@ -71,18 +71,18 @@ public sealed class BenchTests(Xunit.Abstractions.ITestOutputHelper output)
         for (var run = 1; run <= 2; run++)
         {
             var (first, total, audio) = await Synthesize(engine, new SynthesizeRequest { Text = text, Language = "en" });
-            Report("kokoro", $"run={run} first_chunk_s={first:F2} total_s={total:F2} audio_s={audio:F1}");
+            Report("qwen3-customvoice", $"run={run} first_chunk_s={first:F2} total_s={total:F2} audio_s={audio:F1}");
         }
 
-        if (!Models.HasF5 || Environment.GetEnvironmentVariable("VOICE_BENCH_F5") == "0")
+        if (!Models.HasQwenClone || Environment.GetEnvironmentVariable("VOICE_BENCH_CLONE") == "0")
         {
-            Report("f5", "skipped=no-export-or-VOICE_BENCH_F5=0");
+            Report("qwen3-base", "skipped=no-export-or-VOICE_BENCH_CLONE=0");
             return;
         }
 
-        // Reference clip: Kokoro itself, as float32 at 24 kHz (what the engine resamples to).
+        // Reference clip: Qwen3-TTS CustomVoice, as float32 at 24 kHz (what the engine resamples to).
         var reference = new List<byte>();
-        using (var call = engine.Audio.Synthesize(new SynthesizeRequest { Text = ReferenceText, Voice = "af_bella", Language = "en" }))
+        using (var call = engine.Audio.Synthesize(new SynthesizeRequest { Text = ReferenceText, Voice = "serena", Language = "en" }))
         {
             await foreach (var chunk in call.ResponseStream.ReadAllAsync())
             {
@@ -108,7 +108,7 @@ public sealed class BenchTests(Xunit.Abstractions.ITestOutputHelper output)
             };
             var (first, total, audio) = (0.0, 0.0, 0.0);
             var (_, vram) = await Measured(baseline, async () => (first, total, audio) = await Synthesize(engine, request));
-            Report("f5", $"run={run} first_chunk_s={first:F2} total_s={total:F2} audio_s={audio:F1} vram_mib={vram}");
+            Report("qwen3-base", $"run={run} first_chunk_s={first:F2} total_s={total:F2} audio_s={audio:F1} vram_mib={vram}");
         }
 
         Report("end", $"vram_mib={GpuUsedMib() - baseline}");

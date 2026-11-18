@@ -24,8 +24,9 @@ export function SpeechPage() {
   const [audioUrl, setAudioUrl] = useState<string | null>(null)
 
   const builtins = builtin.data ?? []
+  const presets = builtins.filter((item) => !item.cloning)
   const references = refs.data ?? []
-  const chosen = voice || builtins[0]?.id || ''
+  const chosen = voice || presets[0]?.id || (references[0] ? `${REF}${references[0].id}` : '')
 
   // Free the previous result when a new one replaces it or the page goes away.
   useEffect(
@@ -88,7 +89,7 @@ export function SpeechPage() {
             }}
           >
             <optgroup label={t('audio.speech.builtinVoices')}>
-              {builtins.map((b) => (
+              {presets.map((b) => (
                 <option key={b.id} value={b.id}>
                   {b.id} ({b.language})
                 </option>

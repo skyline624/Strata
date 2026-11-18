@@ -50,16 +50,16 @@ public class TextAndMappingTests
     public void PrepareReturnsNothingForEmptyText() => Assert.Empty(TtsText.Prepare("  \n "));
 
     [Fact]
-    public void KokoroVoicesFollowTheModelOrder()
+    public void QwenResolvesFrenchAndLegacyVoiceIds()
     {
-        Assert.Equal(53, KokoroVoice.All.Count);
-        Assert.Equal(("ff_siwis", 30, "fr", "fr"), (KokoroVoice.All[30].Id, KokoroVoice.All[30].SpeakerId, KokoroVoice.All[30].Language, KokoroVoice.All[30].Espeak));
-        Assert.Equal("af_heart", KokoroVoice.Resolve("", "").Id);
-        Assert.Equal("ff_siwis", KokoroVoice.Resolve("", "fr-FR").Id);
-        Assert.Equal("bf_emma", KokoroVoice.Resolve("", "en-gb").Id);
-        Assert.Equal("zm_yunxi", KokoroVoice.Resolve("ZM_YUNXI", "fr").Id);
-        Assert.Throws<ArgumentException>(() => KokoroVoice.Resolve("nobody", ""));
-        Assert.Throws<ArgumentException>(() => KokoroVoice.Resolve("", "xx"));
+        Assert.Equal("serena", Synthesizer.ResolveVoice(""));
+        Assert.Equal("serena", Synthesizer.ResolveVoice("ff_siwis"));
+        Assert.Equal("vivian", Synthesizer.ResolveVoice("VIVIAN"));
+        Assert.Equal("french", Synthesizer.ResolveLanguage("fr-FR", ""));
+        Assert.Equal("french", Synthesizer.ResolveLanguage("", "FF_SIWIS"));
+        Assert.Equal("auto", Synthesizer.ResolveLanguage("", "ryan"));
+        Assert.Throws<ArgumentException>(() => Synthesizer.ResolveVoice("nobody"));
+        Assert.Throws<ArgumentException>(() => Synthesizer.ResolveLanguage("xx", ""));
     }
 
     [Fact]
@@ -163,7 +163,7 @@ public class TextAndMappingTests
             ["VOICE_ONNX_PROVIDER"] = "CPU",
             ["VOICE_NUM_THREADS"] = "3",
             ["VOICE_CLUSTERING_THRESHOLD"] = "0.8",
-            ["VOICE_KOKORO_DIR"] = "kokoro-other",
+            ["VOICE_PYTHON_PATH"] = "/opt/qwen/bin/python",
         };
 
         var options = VoiceOptions.FromEnvironment(k => env.GetValueOrDefault(k));
@@ -172,7 +172,7 @@ public class TextAndMappingTests
         Assert.Equal(OnnxProvider.Cpu, options.Provider);
         Assert.Equal(3, options.NumThreads);
         Assert.Equal(0.8f, options.ClusteringThreshold);
-        Assert.Equal(Path.Combine("/models", "kokoro-other"), options.Path(options.KokoroDir));
+        Assert.Equal("/opt/qwen/bin/python", options.PythonPath);
         Assert.Equal(OnnxProvider.Auto, VoiceOptions.FromEnvironment(_ => null).Provider);
     }
 

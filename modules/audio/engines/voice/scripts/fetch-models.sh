@@ -3,9 +3,7 @@
 # Files already present with the right hash are skipped, so the script can be re-run safely.
 #
 # Usage: fetch-models.sh <models-dir> [model-id ...]
-#   Without model ids, everything is fetched. f5-tts-en (1.4 GB, non-commercial licence) can be left out
-#   by naming the other ids: parakeet-tdt-0.6b-v3-int8 3dspeaker-eres2net-base-sv-zh-cn-16k
-#   pyannote-segmentation-3-0 kokoro-multi-lang-v1_0
+#   Without model ids, everything is fetched, including Qwen3-TTS CustomVoice and Base.
 # Needs: bash, curl, awk, sha256sum (or shasum).
 set -euo pipefail
 

@@ -17,7 +17,7 @@ public class ManifestTests
         Assert.Contains("{socket}", manifest.Runtime.Command);
         Assert.Equal(new GpuRange(0, 1), manifest.Requirements.Gpus);
         Assert.Equal(
-            ["3dspeaker-eres2net-base-sv-zh-cn-16k", "f5-tts-en", "kokoro-multi-lang-v1_0", "parakeet-tdt-0.6b-v3-int8", "pyannote-segmentation-3-0"],
+            ["3dspeaker-eres2net-base-sv-zh-cn-16k", "parakeet-tdt-0.6b-v3-int8", "pyannote-segmentation-3-0", "qwen3-tts-1.7b-base", "qwen3-tts-1.7b-base-tokenizer", "qwen3-tts-1.7b-customvoice", "qwen3-tts-1.7b-customvoice-tokenizer"],
             manifest.Models.Select(m => m.Id).Order());
 
         var options = new VoiceOptions();
@@ -30,11 +30,10 @@ public class ManifestTests
             $"{options.ParakeetDir}/vocab.txt",
             options.SpeakerEmbeddingModel,
             options.SegmentationModel,
-            $"{options.KokoroDir}/model.onnx",
-            $"{options.KokoroDir}/voices.bin",
-            $"{options.KokoroDir}/tokens.txt",
-            $"{options.KokoroDir}/espeak-ng-data/phondata",
-            $"{options.F5DirPrefix}en/F5_Transformer.onnx",
+            "qwen3-tts-1.7b-customvoice/cuda_fp16/talker_cache.onnx.data",
+            "qwen3-tts-1.7b-base/cuda_fp16/speaker_encoder.onnx",
+            "qwen3-tts-1.7b-base/cuda_fp16/tok_encoder.onnx",
+            "qwen3-tts-1.7b-base-tokenizer/tokenizer_config.json",
         })
         {
             Assert.Contains(required, declared);

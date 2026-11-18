@@ -1,0 +1,106 @@
+"""Run the pinned Qwen3-TTS graphs. Standard input and output carry JSON lines."""
+
+import base64
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+import numpy as np
+import onnxruntime as ort
+from transformers import AutoTokenizer
+
+from qwen_inference import Pipeline
+
+
+class Qwen(Pipeline):
+    def __init__(self, model_dir, config_dir, provider, threads):
+        self.provider = provider
+        if provider not in ort.get_available_providers():
+            raise RuntimeError(f"ONNX Runtime does not provide {provider}")
+        self._cfg = json.loads((config_dir / "config.json").read_text(encoding="utf-8"))
+        self._tok = AutoTokenizer.from_pretrained(config_dir, local_files_only=True, trust_remote_code=False)
+        options = ort.SessionOptions()
+        options.intra_op_num_threads = threads
+        options.log_severity_level = 3
+        for name in ("text_embed", "codec_embed", "code_predictor", "residual_embed", "tok_decoder",
+                     "tok_encoder", "speaker_encoder", "talker_cache"):
+            graph = model_dir / f"{name}.onnx"
+            session = ort.InferenceSession(str(graph), options, providers=[provider]) if graph.is_file() else None
+            if session is not None and session.get_providers()[0] != provider:
+                raise RuntimeError(f"{graph.name} could not initialize {provider}")
+            setattr(self, name, session)
+        self._past_names = [item.name for item in self.talker_cache.get_inputs()][3:]
+        self._outputs = [item.name for item in self.talker_cache.get_outputs()]
+
+    def talker_cache_step(self, inputs_embeds, position_ids, attention_mask, past):
+        if self.provider == "CPUExecutionProvider":
+            return super().talker_cache_step(inputs_embeds, position_ids, attention_mask, past)
+        binding = self.talker_cache.io_binding()
+        for name, value in (("inputs_embeds", inputs_embeds), ("position_ids", position_ids),
+                            ("attention_mask", attention_mask)):
+            binding.bind_cpu_input(name, np.ascontiguousarray(value))
+        for name, value in zip(self._past_names, past, strict=True):
+            if isinstance(value, np.ndarray):
+                binding.bind_cpu_input(name, value)
+            else:
+                binding.bind_ortvalue_input(name, value)
+        for index, output in enumerate(self._outputs):
+            binding.bind_output(output, "cpu" if index < 2 else "cuda")
+        self.talker_cache.run_with_iobinding(binding)
+        logits, hidden, *cache = binding.get_outputs()
+        return logits.numpy(), hidden.numpy(), cache
+
+    @staticmethod
+    def _load_ref_wav(pcm):
+        return np.frombuffer(base64.b64decode(pcm, validate=True), dtype="<i2").astype(np.float32) / 32768.0
+
+
+def synthesize(model, request, ffmpeg):
+    codes = model.generate(request["text"], language=request["language"], speaker=request.get("voice"),
+                           ref_audio=request.get("reference"), ref_text=request.get("referenceText"),
+                           max_new_tokens=512, verbose=False)
+    if not 0 < len(codes) < 512:
+        raise RuntimeError("Qwen3-TTS produced empty or incomplete audio")
+    samples = model.decode_chunked(codes[None]).reshape(-1)
+    if not np.isfinite(samples).all():
+        raise RuntimeError("Qwen3-TTS produced invalid PCM")
+    pcm = (np.clip(samples, -1, 1) * 32767).astype("<i2").tobytes()
+    speed = request["speed"]
+    if speed != 1:
+        filters = []
+        while speed < 0.5:
+            filters.append("atempo=0.5")
+            speed *= 2
+        while speed > 2:
+            filters.append("atempo=2")
+            speed /= 2
+        filters.append(f"atempo={speed}")
+        pcm = subprocess.run([ffmpeg, "-v", "error", "-f", "s16le", "-ar", "24000", "-ac", "1", "-i", "pipe:0",
+                              "-af", ",".join(filters), "-f", "s16le", "pipe:1"],
+                             input=pcm, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True, timeout=30).stdout
+        if not pcm:
+            raise RuntimeError("Qwen3-TTS produced empty resampled audio")
+    return base64.b64encode(pcm).decode("ascii")
+
+
+def main():
+    root, model_id, device, threads, ffmpeg = sys.argv[1:]
+    os.environ["HF_HUB_OFFLINE"] = "1"
+    model_dir = Path(root) / model_id
+    provider = "CUDAExecutionProvider" if device == "cuda" else "CPUExecutionProvider"
+    model = Qwen(model_dir / "cuda_fp16", Path(root) / f"{model_id}-tokenizer", provider, int(threads))
+    print(json.dumps({"ready": True}), flush=True)
+    for line in sys.stdin:
+        try:
+            request = json.loads(line)
+            reply = {"pcm": synthesize(model, request, ffmpeg)}
+        except Exception as exc:
+            print(f"Qwen3-TTS inference failed ({type(exc).__name__})", file=sys.stderr, flush=True)
+            reply = {"error": "Qwen3-TTS could not synthesize this request"}
+        print(json.dumps(reply), flush=True)
+
+
+if __name__ == "__main__":
+    main()

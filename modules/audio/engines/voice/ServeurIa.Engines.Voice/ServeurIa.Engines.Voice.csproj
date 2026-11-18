@@ -17,6 +17,7 @@
 
   <ItemGroup>
     <None Include="engine.yaml" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Tts/qwen_*.py" CopyToOutputDirectory="PreserveNewest" />
     <InternalsVisibleTo Include="ServeurIa.Engines.Voice.Tests" />
   </ItemGroup>
 

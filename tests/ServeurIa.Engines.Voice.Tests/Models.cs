@@ -12,7 +12,8 @@ internal static class Models
         "parakeet-tdt-0.6b-v3-int8/encoder-model.int8.onnx",
         "3dspeaker-eres2net-base-sv-zh-cn-16k/3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx",
         "pyannote-segmentation-3-0/model.onnx",
-        "kokoro-multi-lang-v1_0/model.onnx",
+        "qwen3-tts-1.7b-customvoice/cuda_fp16/talker_cache.onnx.data",
+        "qwen3-tts-1.7b-customvoice-tokenizer/config.json",
     ];
 
     public static string RepoRoot
@@ -52,7 +53,7 @@ internal static class Models
         }
     }
 
-    public static bool HasF5 => ModelsDir is { } d && File.Exists(Path.Combine(d, "f5-tts-en", "F5_Transformer.onnx"));
+    public static bool HasQwenClone => ModelsDir is { } d && File.Exists(Path.Combine(d, "qwen3-tts-1.7b-base/cuda_fp16/talker_cache.onnx.data"));
 
     public static string Audio(string name) => Path.Combine(AudioDir!, name);
 

@@ -16,11 +16,7 @@ public sealed class VoiceOptions
     /// <summary>Relative to <see cref="ModelsDir"/>: pyannote-3.0 segmentation model.</summary>
     public string SegmentationModel { get; set; } = "pyannote-segmentation-3-0/model.onnx";
 
-    /// <summary>Relative to <see cref="ModelsDir"/>: sherpa-onnx Kokoro multi-language folder.</summary>
-    public string KokoroDir { get; set; } = "kokoro-multi-lang-v1_0";
-
-    /// <summary>Folders named <c>{F5DirPrefix}{language}</c> under <see cref="ModelsDir"/> hold one F5-TTS export per language.</summary>
-    public string F5DirPrefix { get; set; } = "f5-tts-";
+    public string PythonPath { get; set; } = "python";
 
     /// <summary>ffmpeg executable used to decode <c>path</c> inputs (<c>VOICE_FFMPEG_PATH</c>).</summary>
     public string FfmpegPath { get; set; } = "ffmpeg";
@@ -91,14 +87,9 @@ public sealed class VoiceOptions
             o.SegmentationModel = v;
         }
 
-        if ((v = get("VOICE_KOKORO_DIR")) is { Length: > 0 })
+        if ((v = get("VOICE_PYTHON_PATH")) is { Length: > 0 })
         {
-            o.KokoroDir = v;
-        }
-
-        if ((v = get("VOICE_F5_DIR_PREFIX")) is { Length: > 0 })
-        {
-            o.F5DirPrefix = v;
+            o.PythonPath = v;
         }
 
         return o;

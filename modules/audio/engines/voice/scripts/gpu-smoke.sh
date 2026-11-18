@@ -19,13 +19,13 @@ audio=${VOICE_TEST_AUDIO_DIR:?set VOICE_TEST_AUDIO_DIR}
 gpu=${GPU_DEVICE:-0}
 nuget=${NUGET_CACHE:-$HOME/.cache/voice-smoke-nuget}
 out=${OUT_DIR:-$repo/out/gpu-smoke}
-image=voice-smoke:cuda12
+image=voice-smoke:qwen-cuda12
 modes=("$@")
 [ ${#modes[@]} -gt 0 ] || modes=(cpu cuda)
 mkdir -p "$nuget" "$out"
 rm -f "$out"/bench-*.txt "$out"/gpu-*.csv
 
-docker image inspect "$image" >/dev/null 2>&1 || docker build -t "$image" -f "$here/gpu-smoke.Dockerfile" "$here"
+docker image inspect "$image" >/dev/null 2>&1 || docker build -t "$image" -f "$here/gpu-smoke.Dockerfile" "$here/.."
 
 # Same user as the host so that bin/ obj/ out/ stay deletable; HOME is a scratch dir for the dotnet CLI.
 common=(--rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e NUGET_PACKAGES=/nuget -v "$nuget:/nuget" -v "$repo:/src" -w /src

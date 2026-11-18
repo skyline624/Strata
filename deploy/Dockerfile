@@ -59,11 +59,17 @@ RUN chmod 755 /opt/serveur-ia/app/.playwright/node/linux-x64/node
 COPY --from=web /src/web/dist /opt/serveur-ia/app/wwwroot
 COPY --from=sdk /wheels /opt/serveur-ia/app/sdk
 
+COPY modules/audio/engines/voice/ServeurIa.Engines.Voice/Tts/requirements.txt /tmp/qwen-tts-requirements.txt
+RUN python3.12 -m venv /opt/qwen-tts \
+ && /opt/qwen-tts/bin/pip install --no-cache-dir -r /tmp/qwen-tts-requirements.txt \
+ && rm /tmp/qwen-tts-requirements.txt
+
 ENV SERVEURIA_DATADIR=/data \
     SERVEURIA_MODELSDIR=/models \
     SERVEURIA_ENGINESDIR=/engines \
     SERVEURIA_HTTPPORT=8080 \
-    SERVEURIA_HTTPSPORT=8443
+    SERVEURIA_HTTPSPORT=8443 \
+    VOICE_PYTHON_PATH=/opt/qwen-tts/bin/python
 
 USER sia
 WORKDIR /opt/serveur-ia/app

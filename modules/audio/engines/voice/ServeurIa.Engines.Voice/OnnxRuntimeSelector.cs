@@ -5,8 +5,7 @@ using Microsoft.ML.OnnxRuntime;
 namespace ServeurIa.Engines.Voice;
 
 /// <summary>
-/// Decides once whether ONNX Runtime runs on CUDA or CPU, and builds matching options for the
-/// managed sessions (Parakeet, F5) and the provider string sherpa-onnx expects.
+/// Selects the ONNX Runtime provider shared by Parakeet and the Qwen3-TTS worker.
 /// </summary>
 public sealed class OnnxRuntimeSelector
 {
@@ -27,9 +26,6 @@ public sealed class OnnxRuntimeSelector
     public bool UseCuda { get; }
 
     public string Name => UseCuda ? "cuda" : "cpu";
-
-    /// <summary>Provider string for the sherpa-onnx models that gain from CUDA (Kokoro: about 3x faster on an RTX 3090).</summary>
-    public string SherpaProvider => Name;
 
     /// <summary>
     /// Provider of the speaker models (segmentation, ERes2Net embeddings): always CPU. Measured on an RTX 3090 with an 8-core EPYC:

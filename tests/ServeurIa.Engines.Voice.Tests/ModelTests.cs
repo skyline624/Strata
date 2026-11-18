@@ -86,39 +86,34 @@ public sealed class ModelTests : IDisposable
     }
 
     [ModelsFact]
-    public void KokoroSpeaksSomething()
+    public async Task QwenSynthesizesAndClonesFrench()
     {
-        var kokoro = Own(new KokoroSynthesizer(_options, _onnx, NullLogger<KokoroSynthesizer>.Instance));
-
-        var english = kokoro.Generate(KokoroVoice.Resolve("", "en"), "Hello, this is a test of the voice engine.", 1f);
-        var french = kokoro.Generate(KokoroVoice.Resolve("", "fr"), "Bonjour, ceci est un essai.", 1f);
-
-        foreach (var samples in new[] { english, french })
+        if (!Models.HasQwenClone)
         {
-            Assert.True(samples.Length > KokoroSynthesizer.SampleRate / 2, "less than half a second of audio");
-            Assert.True(samples.Max(Math.Abs) > 0.01f, "silent audio");
-        }
-    }
-
-    [ModelsFact]
-    public void ClonesAReferenceVoiceAndTheResultIsIntelligible()
-    {
-        if (!Models.HasF5)
-        {
-            return; // optional download (1.4 GB, non-commercial licence)
+            return;
         }
 
-        var kokoro = Own(new KokoroSynthesizer(_options, _onnx, NullLogger<KokoroSynthesizer>.Instance));
-        var f5 = Own(new F5Synthesizer(_options, _onnx, NullLogger<F5Synthesizer>.Instance));
-        const string referenceText = "The quick brown fox jumps over the lazy dog.";
-        var reference = kokoro.Generate(KokoroVoice.Resolve("af_bella", ""), referenceText, 1f);
+        var synth = Own(new Synthesizer(_options, _onnx, NullLogger<Synthesizer>.Instance));
+        const string referenceText = "Bonjour, je lis cette phrase pour tester la voix du studio.";
+        var reference = await Speech(synth, new(referenceText, "serena", "fr", 1, null, "", 0));
+        var cloned = await Speech(synth, new("Demain, nous prendrons le train pour Paris.", "", "fr", 1, reference, referenceText, 0));
 
-        var cloned = f5.Synthesize("en", reference, referenceText, "Good morning everyone.", CancellationToken.None);
-
-        Assert.True(cloned.Length > Synthesizer.NativeRate / 2);
         var transcriber = Own(new Transcriber(_options, _onnx, NullLogger<Transcriber>.Instance));
         var heard = transcriber.Transcribe(Pcm16k(cloned), null, CancellationToken.None).Text;
-        Assert.Contains("morning", heard, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Paris", heard, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static async Task<float[]> Speech(Synthesizer synth, SynthesisRequest request)
+    {
+        var samples = new List<float>();
+        await foreach (var audio in synth.Synthesize(request, CancellationToken.None))
+        {
+            samples.AddRange(audio.Samples);
+        }
+
+        Assert.True(samples.Count > Synthesizer.NativeRate / 2);
+        Assert.Contains(samples, value => Math.Abs(value) > 0.01f);
+        return [.. samples];
     }
 
     public void Dispose() => _disposables.ForEach(d => d.Dispose());

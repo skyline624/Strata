@@ -80,29 +80,17 @@ public sealed class VoiceAudioService(
             float[]? reference = request.ReferenceAudio is null ? null : await loader.LoadAsync(request.ReferenceAudio, Synthesizer.NativeRate, ct);
             var synthesis = new SynthesisRequest(request.Text, request.Voice, request.Language, request.Speed, reference, request.ReferenceText, (int)request.SampleRate);
 
-            // One piece is held back so the last chunk sent can carry final = true.
-            using var pieces = synthesizer.Synthesize(synthesis, ct).GetEnumerator();
-            SynthesizedAudio? held = null;
-            while (await Task.Run(pieces.MoveNext, ct))
+            await foreach (var piece in synthesizer.Synthesize(synthesis, ct))
             {
-                if (held is not null)
-                {
-                    await responseStream.WriteAsync(ProtoMapping.ToChunk(held.Samples, held.SampleRate, final: false), ct);
-                }
-
-                held = pieces.Current;
+                await responseStream.WriteAsync(ProtoMapping.ToChunk(piece.Samples, piece.SampleRate, piece.Final), ct);
             }
-
-            await responseStream.WriteAsync(
-                held is null ? ProtoMapping.ToChunk([], Synthesizer.NativeRate, final: true) : ProtoMapping.ToChunk(held.Samples, held.SampleRate, final: true),
-                ct);
         });
     }
 
     public override Task<ListVoicesReply> ListVoices(ListVoicesRequest request, ServerCallContext context)
     {
         var reply = new ListVoicesReply();
-        reply.Voices.AddRange(synthesizer.ListVoices().Select(v => v.ToProto()));
+        reply.Voices.AddRange(Synthesizer.ListVoices().Select(v => v.ToProto()));
         return Task.FromResult(reply);
     }
 

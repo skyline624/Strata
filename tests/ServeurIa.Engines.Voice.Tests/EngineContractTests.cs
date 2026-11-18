@@ -25,11 +25,11 @@ public class EngineContractTests
         var description = await engine.Engine.DescribeAsync(new DescribeRequest());
         Assert.Equal("audio", description.Module);
         Assert.Contains("transcribe", description.Capabilities);
-        Assert.Equal(3, description.Models.Count);
+        Assert.Equal(2, description.Models.Count);
 
         // ListVoices
         var voices = (await engine.Audio.ListVoicesAsync(new ListVoicesRequest())).Voices;
-        Assert.Contains(voices, v => v.Id == "ff_siwis" && v.Language == "fr" && !v.Cloning);
+        Assert.Contains(voices, v => v.Id == "serena" && v.Model == "qwen3-tts-1.7b-customvoice" && !v.Cloning);
 
         var two = new AudioInput { Path = Models.Audio("3-two-speakers-en.wav") };
 
