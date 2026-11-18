@@ -1,7 +1,8 @@
 """Install isolated native module runtimes on a Linux systemd host. Docker is used only to build/extract artifacts."""
 import argparse
-import json
+import hashlib
 import os
+import pwd
 from pathlib import Path
 import re
 import secrets
@@ -24,6 +25,11 @@ def call(*args):
 
 def install_image(engine, root):
     image = ENGINES[engine][0]
+    def layers():
+        result = subprocess.run(["docker","image","inspect","--format","{{json .RootFS.Layers}}",image],text=True,capture_output=True)
+        return result.stdout.strip() if result.returncode == 0 else None
+    previous = layers()
+    previous_dir = root/"images"/call("docker","image","inspect","--format","{{.Id}}",image).split(":")[1] if previous else None
     if engine == "qdrant":
         subprocess.run(["docker", "build", "-t", image, "-f", str(DEPLOY/"modules/Dockerfile.qdrant"), str(DEPLOY/"modules")], check=True)
     elif engine == "playwright":
@@ -32,8 +38,14 @@ def install_image(engine, root):
         subprocess.run(["docker", "build", "-t", image, str(DEPLOY/"osint")], check=True)
     elif subprocess.run(["docker","image","inspect",image],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode:
         subprocess.run(["docker","pull",image],check=True)
-    digest = call("docker","image","inspect","--format","{{.Id}}",image).split(":")[1]
+    current = layers()
+    if not current:
+        raise RuntimeError("No engine image layers")
+    digest = hashlib.sha256(current.encode()).hexdigest()
     target = root/"images"/digest
+    if previous == current and previous_dir and previous_dir.is_dir() and not target.exists():
+        target.parent.mkdir(parents=True,exist_ok=True)
+        target.symlink_to(previous_dir.name, target_is_directory=True)
     if target.is_dir():
         return target
     target.parent.mkdir(parents=True,exist_ok=True)
@@ -53,11 +65,17 @@ def install_image(engine, root):
 def install(engine, home, env):
     root = home/"module-runtimes"
     artifact = install_image(engine, root)
+    user = "sia-" + engine
+    try:
+        uid = pwd.getpwnam(user).pw_uid
+    except KeyError:
+        subprocess.run(["useradd", "--system", "--no-create-home", "--shell", "/usr/sbin/nologin", user], check=True)
+        uid = pwd.getpwnam(user).pw_uid
     sockdir = root/"sockets"/engine
     io = sockdir/"io"
     state = root/"state"/engine
     egress = root/"browser-egress"
-    for directory,owner in [(io,65534),(state,65534),(egress,1000)]:
+    for directory,owner in [(io,uid),(state,uid),(egress,1000)]:
         directory.mkdir(parents=True,exist_ok=True)
         os.chown(directory,owner,1000)
         os.chmod(directory,0o770)
@@ -112,7 +130,7 @@ WantedBy=sockets.target
     (units/(unit+"@.service")).write_text(f"""[Unit]
 Description=Studio IA {engine} module process
 [Service]
-User=nobody
+User={user}
 Group=1000
 RootDirectory={artifact}
 WorkingDirectory={cwd}
