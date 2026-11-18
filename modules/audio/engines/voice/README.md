@@ -38,7 +38,7 @@ Fetch the models (checks every sha256 from `engine.yaml`, resumes by skipping wh
 scripts/fetch-models.sh /path/to/models
 ```
 
-Outside Docker, create a Python environment and install `ServeurIa.Engines.Voice/Tts/requirements.txt`. Set `VOICE_PYTHON_PATH` to the environment's interpreter. The model registry pins the ONNX exports and their tokenizer files separately.
+Outside Docker, create a Python environment and install `ServeurIa.Engines.Voice/Tts/requirements.txt`. Set `VOICE_PYTHON_PATH` to the environment's interpreter. The model registry pins the ONNX exports and their tokenizer files separately. The first CUDA load writes derived graphs with FP32 normalization next to the original weights; the models directory must be writable for that load.
 
 ## Speech and reference voices
 

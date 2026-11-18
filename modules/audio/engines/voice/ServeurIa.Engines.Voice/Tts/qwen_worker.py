@@ -12,6 +12,7 @@ import onnxruntime as ort
 from transformers import AutoTokenizer
 
 from qwen_inference import Pipeline
+from qwen_precision import repair_fp16
 
 
 class Qwen(Pipeline):
@@ -30,13 +31,16 @@ class Qwen(Pipeline):
         for name in ("text_embed", "codec_embed", "code_predictor", "residual_embed", "tok_decoder",
                      "tok_encoder", "speaker_encoder", "talker_cache"):
             graph = model_dir / f"{name}.onnx"
+            if provider == "CUDAExecutionProvider" and name in ("talker_cache", "code_predictor"):
+                graph = repair_fp16(graph)
             session = ort.InferenceSession(str(graph), options, providers=[provider]) if graph.is_file() else None
             if session is not None and session.get_providers()[0] != provider:
                 raise RuntimeError(f"{graph.name} could not initialize {provider}")
             setattr(self, name, session)
         inputs = self.talker_cache.get_inputs()
         self._past_names = [item.name for item in inputs][3:]
-        self._input_dtypes = {item.name: np.float16 if item.type == "tensor(float16)" else None for item in inputs}
+        dtypes = {"tensor(float16)": np.float16, "tensor(float)": np.float32, "tensor(int64)": np.int64}
+        self._input_dtypes = {item.name: dtypes[item.type] for item in inputs}
         self._outputs = [item.name for item in self.talker_cache.get_outputs()]
         hidden_type = self.code_predictor.get_inputs()[0].type
         self._predictor_dtype = np.float16 if hidden_type == "tensor(float16)" else np.float32

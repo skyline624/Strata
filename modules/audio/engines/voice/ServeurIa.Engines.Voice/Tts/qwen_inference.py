@@ -266,6 +266,8 @@ class Pipeline:
         all_codes, prev_first = [], []
         for step in range(max_new_tokens):
             first = logits[0, -1].astype(np.float64).copy()
+            if not np.isfinite(first).all() or np.ptp(first) == 0:
+                raise RuntimeError("Qwen3-TTS produced invalid talker logits")
             first[suppress] = -np.inf
             first = _apply_repetition_penalty(first, prev_first, repetition_penalty)
             code0 = _sample(first, do_sample, top_k, top_p, temperature, rng)
