@@ -8,7 +8,8 @@ cherrypy-cors>=1.6,<2
 Mako>=1.1.5,<2
 beautifulsoup4>=4.10.0,<5
 lxml>=4.9.4,<6
-netaddr>=0.8.0,<2
+# SpiderFoot 4 calls IPAddress.is_private(), removed in netaddr 1.x.
+netaddr==0.10.1
 pysocks>=1.7.1,<2
 requests>=2.26.0,<3
 ipwhois>=1.1.0,<1.2.0

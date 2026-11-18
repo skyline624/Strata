@@ -1,8 +1,6 @@
 # OSINT (SpiderFoot)
 
-The OSINT module scans a public target (a domain, an IP address, a network block, an AS number) with [SpiderFoot](https://github.com/smicallef/spiderfoot)
-and keeps the findings for you. It is **off until an administrator turns it on**, and it never runs for a console user who is not an
-administrator. The design and every guardrail are in [docs/modules/osint.md](../modules/osint.md).
+In the Docker deployment, the OSINT console uses SpiderFoot to collect public DNS and certificate records for domains. Scans are off until an administrator enables them. The console is at `/osint` and requires the administrator role.
 
 ## Turn it on
 
@@ -16,9 +14,7 @@ administrator. The design and every guardrail are in [docs/modules/osint.md](../
 
 - Every scan needs a **purpose** (why you analyse this target). It is stored with the scan and in an audit log nobody can edit.
 - **Private or internal targets are refused** (10.x, 192.168.x, 127.x, `localhost`, `.local`, `.internal`...).
-- Scans are **passive** by default: SpiderFoot asks third parties, not the target. Active scans are for administrators.
-- **Natural persons** (an e-mail address, a username, a name, a phone number) are only for administrators, only passive, and the request
-  must say `"acknowledged": true`: you declare a legitimate purpose and that the law (the GDPR in France) is respected.
+- The Compose deployment accepts passive checks of public domains using the DNS and certificate modules.
 - Results are yours alone. Scans and findings are deleted after the retention period; delete them earlier with `DELETE /api/osint/scans/{id}`.
   The audit entry (who, when, target, purpose) stays.
 
@@ -36,6 +32,12 @@ GET /api/osint/scans/{id}/export?format=csv
 
 The MCP tools `osint_start_scan`, `osint_scan_status`, `osint_scan_results`, `osint_list_scans`, `osint_delete_scan` and
 `osint_list_modules` do the same for an agent.
+
+## Archived pages
+
+Open **OSINT → Archived pages** to save a public HTML page and find it by keyword. The brain retrieves the page through its public-address filter and respects robots.txt. Crawl4AI extracts the text offline and Qdrant indexes it for the current account. You can delete pages from the archive independently of scan retention.
+
+The `osint-docs` Compose profile starts the two services on an internal network. Set `SERVEURIA_OSINT_EXTRACTOR_URL=http://crawl4ai:11235`, `SERVEURIA_OSINT_INDEX_URL=http://qdrant:6333` and a generated `SERVEURIA_QDRANT_KEY` in the deployment environment. The archive caps the downloaded HTML at 256 KiB, extracts text without executing JavaScript, and returns up to 20 matches per query. Back up the `osint-index` Docker volume to preserve the archive.
 
 ## Licences and keys
 

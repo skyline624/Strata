@@ -138,6 +138,11 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     mem_limit: 1g
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:11235/health', timeout=3).close()"]
+      interval: 15s
+      timeout: 5s
+      start_period: 10s
 
   qdrant:
     profiles: ["osint-docs"]

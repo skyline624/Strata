@@ -7,6 +7,13 @@ from lxml import html
 
 
 class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.path != "/health":
+            self.send_error(404)
+            return
+        self.send_response(200)
+        self.end_headers()
+
     def do_POST(self):
         if self.path != "/extract":
             self.send_error(404)
