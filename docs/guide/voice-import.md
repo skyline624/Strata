@@ -1,12 +1,12 @@
 # Importer des empreintes
 
-Les empreintes vocales de l'ancien registre (pyannote 4, vecteurs de 256 valeurs) ne sont pas utilisables : le moteur `voice` calcule
-des vecteurs ERes2Net de **512 valeurs**, dans un autre espace (`ModelId` `3dspeaker-eres2net-base-sv-zh-cn-16k`), et la reconnaissance
-ignore les empreintes d'un autre modèle. On les **recalcule** donc depuis l'audio : l'import envoie des extraits de parole, le moteur
-`voice` en tire une empreinte par extrait, et le cerveau la range dans le registre du compte cible.
+Le moteur `voice` calcule des empreintes pyannote Community-1 de 256 valeurs. Pour les personnes déjà inscrites et dont le
+consentement figure dans Studio, `deploy/engines/import-legacy-voiceprints.py` peut reprendre les empreintes compatibles
+de l'ancienne base SQLite. Indiquer l'identifiant du compte admin avec `--account`. La commande simule l'import par
+défaut. Après vérification et sauvegarde de Studio, utiliser `--apply`.
 
-Rien n'est copié depuis l'ancienne base sauf les noms et la correspondance (personne, enregistrement, locuteur). Les mp3 restent chez
-leur propriétaire : le cerveau ne garde que les empreintes (les extraits envoyés sont effacés à la fin de la requête).
+Pour les autres modèles d'empreintes ou pour un premier enrôlement, l'API ci-dessous recalcule les empreintes à partir d'extraits
+audio. Les extraits envoyés sont effacés à la fin de la requête.
 
 ## Consentement
 
@@ -111,5 +111,5 @@ identifiants (le nom absorbé n'a pas été gardé) : il n'y a pas d'alias à re
 
 ## Avant de supprimer l'ancien registre
 
-Lancer la validation et regarder `accuracy`, `sameMin` et `otherMax` : sur du français avec un modèle entraîné sur du chinois, vérifier
-que les mêmes voix restent au-dessus de 0,55 et les voix différentes sous 0,42 (voir [calibration](../audio-calibration.md)).
+Lancer la validation et regarder `accuracy`, `sameMin` et `otherMax` par type d'empreinte. La reconnaissance
+pyannote utilise les réglages de l'ancien système, avec un seuil de 0,75 et une marge de 0,08.

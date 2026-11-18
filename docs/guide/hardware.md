@@ -8,7 +8,7 @@ each module and the scheduler enforces. Where a number was measured it says so. 
 |---|---|---|---|---|
 | **LLM, Strata** (Qwen3.8-Flash-Next, IQ3_S) | exactly 2, compute capability 8.6+ (the shipped config splits the model over two cards; one card was never run) | about 23.2 GB (measured, normal profile) | **72 GB** (measured: 69 GB lost, the process maps 94 GB) | Default LLM engine. 83 GB of weights on disk (+ 3 GB packs). Start to ready 83-154 s with the files in the page cache |
 | **LLM, Maya** (GLM-5.3-Flash, Maya-S24 IQ2_XXS_S) | exactly 2 | about 22.9 GB (measured) | **64 GB** (measured: 61 GB lost) | Needs both cards. Start to ready 126-131 s |
-| **Audio, voice** (Parakeet, diarization, Qwen3-TTS) | 0 or 1 | The manifest reserves 12 GiB | 12 GiB | CustomVoice and Base load one at a time. About 9 GB of models |
+| **Audio, voice** (Parakeet NeMo, pyannote, Qwen3-TTS PyTorch) | 1, compute capability 8.0+ | The manifest reserves 18,000 MiB | 12 GiB | About 16 GB of model weights |
 
 Strata's "game" profile trades context for VRAM: about 17.8 GB per card idle (21.1 GB with an image) and a 65 536 token
 context. Maya's game profile uses about 18.3 GB per card.
@@ -16,8 +16,7 @@ context. Maya's game profile uses about 18.3 GB per card.
 ## Reading the table
 
 - **LLM and voice together.** The brain is the only arbiter of the cards (ADR 0001): it stops an idle engine to start
-  another and never preempts a running request. Strata and Maya take both cards. Voice asks for no card at minimum, so it
-  starts next to them and runs on the CPU. The two LLM engines exclude each other: starting one stops the other when it is idle.
+  another and never preempts a running request. Strata and Maya take both cards. Voice waits until the scheduler can assign a card.
 - **Idle engines are unloaded.** An engine with no running request for 15 minutes is stopped to free the cards (the next
   request starts it again and waits for it). Change the delay in Administration, Profiles (0 keeps engines loaded until
   their room is needed); an engine manifest can set its own with `requirements.idleTimeoutSeconds`. An administrator can
@@ -25,12 +24,10 @@ context. Maya's game profile uses about 18.3 GB per card.
 - **RAM is the limit on most machines.** The LLM engines map their weights and lock part of them in memory. The
   container is started with `ipc: host` and `memlock: unlimited` for that. If the host (or WSL) has less than the figure,
   the wizard warns and the engine will not start.
-- **Disk.** Models go to `models/`, engines to `engines/` (Strata artifact 0.5 GB, voice 0.25 GB, plus the Python
-  environment), the database and media to `data/`. Plan 100 GB for Strata with the voice models, 150 GB with Maya too.
+- **Disk.** Models go to `models/`, engines to `engines/`, and the database and media go to `data/`. The Studio image supplies the two voice virtual environments.
 - **Windows (WSL2).** WSL gets half of the machine's RAM unless `.wslconfig` says otherwise (`deploy/install-wsl.ps1
   -SetWslMemory`). GPUs are shared with Windows: leave a few GB to the desktop.
-- **Other architectures.** The LLM binaries of the release are `sm_86`. The voice engine uses ONNX Runtime CUDA and runs on
-  any card the CUDA 12.9 runtime supports.
+- **Other architectures.** The LLM binaries of the release are `sm_86`. Voice uses the CUDA 12.8 PyTorch runtime.
 
 ## Measured with this build
 
@@ -38,4 +35,3 @@ context. Maya's game profile uses about 18.3 GB per card.
 |---|---|
 | Strata, normal profile (ctx 262 144, 4 slots) | 58-98 tok/s generation, ready in 133-154 s |
 | Strata, game profile | 63-80 tok/s, ready in 83 s |
-| Voice, transcription (int8 Parakeet) | 0.07-0.1 x real time |

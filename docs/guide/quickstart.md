@@ -85,7 +85,7 @@ The Integrations page of the console shows the exact settings for OpenAI clients
 ## Engine artifacts (maintainers)
 
 ```sh
-deploy/engines/build-artifact-voice.sh out/artifacts     # dotnet publish -r linux-x64 (docker if no SDK)
+deploy/engines/build-artifact-voice.sh out/artifacts     # package the Python voice engine
 modules/llm/engines/strata/scripts/build.sh               # CUDA 13 build, 20 minutes
 deploy/engines/build-artifact-strata.sh out/artifacts     # engine folder + binaries
 ```

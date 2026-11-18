@@ -534,6 +534,7 @@
       "numSpeakers": "Nombre de locuteurs",
       "numSpeakersHint": "Facultatif. Laissez vide pour laisser le serveur estimer.",
       "diarize": "Distinguer les locuteurs",
+      "splitChannels": "Transcrire chaque canal séparément",
       "diarizeHelp": "Indique qui parle à chaque tour. À désactiver pour une seule voix.",
       "submit": "Transcrire",
       "failed": "Le fichier n’a pas pu être envoyé. Vérifiez-le et réessayez."
@@ -695,6 +696,7 @@
       "deleted": "Voix supprimée."
     },
     "speech": {
+      "voiceDescription": "Description de la voix",
       "title": "Synthèse vocale",
       "intro": "Saisissez un texte, choisissez une voix et écoutez le résultat.",
       "text": "Texte à prononcer",

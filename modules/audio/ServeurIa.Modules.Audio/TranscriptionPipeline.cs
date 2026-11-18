@@ -13,7 +13,7 @@ using ServeurIa.Modules.Audio.Pipeline;
 
 namespace ServeurIa.Modules.Audio;
 
-public sealed record TranscriptionRequest(string? Language, bool Diarize = true, uint? NumSpeakers = null);
+public sealed record TranscriptionRequest(string? Language, bool Diarize = true, uint? NumSpeakers = null, uint? MinSpeakers = null, uint? MaxSpeakers = null, bool SplitChannels = false);
 
 /// <summary>
 /// File to transcription: Transcribe and Diarize in one lease, word-to-speaker alignment, turns, person recognition.
@@ -174,7 +174,9 @@ public sealed class TranscriptionPipeline(
             request.Diarize,
             request.NumSpeakers,
             (fraction, stage) => progress.ReportAsync((long)(fraction * 100), 100, stage),
-            ct);
+            ct,
+            request.MinSpeakers,
+            request.MaxSpeakers, request.SplitChannels);
 
         await progress.ReportAsync(95, 100, "align");
         var (turns, speakers) = Build(analysis, _options);
@@ -216,7 +218,10 @@ public sealed class TranscriptionPipeline(
         }
 
         var segments = (analysis.Diarization?.Turns ?? []).Select(t => new SpeakerSegment(t.Speaker, t.Start, t.End)).ToList();
-        var turns = Alignment.GroupIntoTurns(words, segments, options.TurnGapSeconds);
+        var turns = analysis.Transcript.ChannelsAligned
+            ? analysis.Transcript.Segments.Select(s => new Turn(s.Speaker.Length > 0 ? s.Speaker : null, s.Start, s.End, s.Text,
+                s.Words.Select(w => new TimedWord(w.Text, w.Start, w.End, w.Confidence)).ToList())).ToList()
+            : Alignment.GroupIntoTurns(words, segments, options.TurnGapSeconds);
         var embeddings = (analysis.Diarization?.Speakers ?? []).ToDictionary(s => s.Speaker);
         var speakers = turns.Where(t => t.Speaker is not null).Select(t => t.Speaker!).Distinct().Order(StringComparer.Ordinal)
             .Select(label => embeddings.TryGetValue(label, out var e)

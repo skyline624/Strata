@@ -20,6 +20,7 @@ export function SpeechPage() {
   const speech = useSpeech()
   const [text, setText] = useState('')
   const [voice, setVoice] = useState('')
+  const [description, setDescription] = useState('')
   const [speed, setSpeed] = useState('1')
   const [audioUrl, setAudioUrl] = useState<string | null>(null)
 
@@ -40,6 +41,10 @@ export function SpeechPage() {
     e.preventDefault()
     if (!text.trim() || !chosen) return
     const req: SpeechRequest = { model: '', input: text.trim(), voice: chosen, response_format: 'wav' }
+    if (chosen === 'qwen3-voice-design') {
+      if (!description.trim()) return
+      req.instructions = description.trim()
+    }
     const speedValue = Number(speed)
     if (speedValue > 0) req.speed = speedValue
     if (chosen.startsWith(REF)) {
@@ -105,6 +110,10 @@ export function SpeechPage() {
               </optgroup>
             )}
           </SelectField>
+          {chosen === 'qwen3-voice-design' && (
+            <TextField label={t('audio.speech.voiceDescription')} value={description} required maxLength={2000}
+              onChange={(e) => setDescription(e.target.value)} />
+          )}
           <TextField
             label={t('audio.speech.speed')}
             type="number"

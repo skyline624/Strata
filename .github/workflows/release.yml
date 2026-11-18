@@ -40,9 +40,6 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: 10.x
       - run: deploy/engines/build-artifact-voice.sh out/artifacts
       - name: Create the release and attach the artifact
         env:

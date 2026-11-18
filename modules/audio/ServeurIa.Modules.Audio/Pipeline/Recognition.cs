@@ -9,6 +9,9 @@ public sealed class AudioOptions
     /// </summary>
     public double Threshold { get; set; } = 0.55;
 
+    /// <summary>Acceptance threshold used by the former pyannote Community-1 registry.</summary>
+    public double PyannoteThreshold { get; set; } = 0.75;
+
     /// <summary>The best person must beat the runner-up by at least this much.</summary>
     public double Margin { get; set; } = 0.08;
 
@@ -37,6 +40,8 @@ public sealed record SpeakerMatch(string Label, Guid PersonId, double Score);
 
 public static class Recognition
 {
+    private const string PyannoteModel = "pyannote/speaker-diarization-community-1|pyannote4-centroids-v1";
+
     /// <summary>Cosine similarity; 0 when the vectors cannot be compared (length, zero norm).</summary>
     public static double Cosine(ReadOnlySpan<float> a, ReadOnlySpan<float> b)
     {
@@ -82,7 +87,8 @@ public static class Recognition
 
             var best = scores[0];
             var runnerUp = scores.Count > 1 ? scores[1].Score : double.NegativeInfinity;
-            if (best.Score >= options.Threshold && best.Score - runnerUp >= options.Margin)
+            var threshold = speaker.ModelId == PyannoteModel ? options.PyannoteThreshold : options.Threshold;
+            if (best.Score >= threshold && best.Score - runnerUp >= options.Margin)
             {
                 candidates.Add(new SpeakerMatch(speaker.Label, best.Id, best.Score));
             }

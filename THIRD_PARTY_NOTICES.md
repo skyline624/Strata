@@ -37,11 +37,6 @@ These files describe the terms of the models the engine can run. They are not co
 - `LICENSE.minimax-m31`: MiniMax Community License, 2026 MiniMax.
 - `LICENSE.qwen-community-1.0`: Qwen Community License 1.0, 2026 Qwen.
 
-## Qwen3-TTS ONNX inference
-
-The voice engine adapts the [onnx-community Qwen3-TTS inference script](https://huggingface.co/onnx-community/Qwen3-TTS-12Hz-1.7B-Base/blob/16ec6f3335d919e0e007d825a6f47fdd2cd77594/inference.py).
-The code and its Apache-2.0 licence are under `modules/audio/engines/voice/ServeurIa.Engines.Voice/Tts/`.
-
 ## Fonts and libraries of the Music module (`modules/music/ServeurIa.Modules.Music`)
 
 | Component | Where | Licence | Copyright |

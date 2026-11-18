@@ -242,7 +242,13 @@ public sealed class VoiceImportService(
         }
 
         var prints = await Scoped<VoicePrint>(accountId, false).ToListAsync(ct);
-        var effective = new AudioOptions { Threshold = threshold ?? _options.Threshold, Margin = margin ?? _options.Margin, MinSpeechSeconds = 0 };
+        var effective = new AudioOptions
+        {
+            Threshold = threshold ?? _options.Threshold,
+            PyannoteThreshold = threshold ?? _options.PyannoteThreshold,
+            Margin = margin ?? _options.Margin,
+            MinSpeechSeconds = 0,
+        };
         var rows = LeaveOneOut([.. prints.Select(p => new LooPrint(p.PersonId, p.ModelId, p.Vector))], effective);
         return new ValidationReport(accountId, effective.Threshold, effective.Margin, rows);
     }

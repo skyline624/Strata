@@ -99,6 +99,7 @@ export interface AssignSpeakerRequest {
 }
 
 export interface SpeechRequest {
+  instructions?: string
   model: string
   input: string
   voice: string

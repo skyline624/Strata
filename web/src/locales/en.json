@@ -534,6 +534,7 @@
       "numSpeakers": "Number of speakers",
       "numSpeakersHint": "Optional. Leave empty to let the server guess.",
       "diarize": "Tell speakers apart",
+      "splitChannels": "Transcribe channels separately",
       "diarizeHelp": "Labels each turn with who is speaking. Turn it off for a single voice.",
       "submit": "Transcribe",
       "failed": "The file could not be sent. Check it and try again."
@@ -695,6 +696,7 @@
       "deleted": "Voice deleted."
     },
     "speech": {
+      "voiceDescription": "Voice description",
       "title": "Speech synthesis",
       "intro": "Type some text, pick a voice and listen to the result.",
       "text": "Text to speak",

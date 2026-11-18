@@ -10,10 +10,9 @@ Importing files you already have does not ask again: the terms still apply to yo
 |---|---|---|---|
 | strata | Qwen3.8-Flash-Next, IQ3_S (ISTA-DASLab GGUF) | Apache-2.0 | Qwen community terms may apply to derived weights: read the model card |
 | maya | GLM-5.3-Flash, Maya-S24 | MIT | Check the model card of the quantised release |
-| voice | Parakeet TDT 0.6b v3 int8 (ASR) | CC-BY-4.0 | Attribution required |
-| voice | 3D-Speaker ERes2Net (speaker embeddings) | Apache-2.0 | |
-| voice | pyannote segmentation 3.0 | MIT | |
-| voice | Qwen3-TTS 1.7B CustomVoice and Base (ONNX) | Apache-2.0 | Preset speech and reference-voice synthesis |
+| voice | Parakeet TDT 0.6b v3 (NeMo ASR) | CC-BY-4.0 | Attribution required |
+| voice | pyannote Speaker Diarization Community-1 | CC-BY-4.0 | Hugging Face access requires accepting the model card's terms |
+| voice | Qwen3-TTS 1.7B CustomVoice, Base and VoiceDesign (PyTorch) | Apache-2.0 | Preset speech and reference-voice synthesis |
 
 Other models the engines can run (Maya also ships licence files for DeepSeek V4.1, MiniMax M3.1 and Qwen: see
 `modules/llm/engines/maya/LICENSE.*`) are governed by the licences of those models, not by this repository.
@@ -21,9 +20,8 @@ Other models the engines can run (Maya also ships licence files for DeepSeek V4.
 ## Software
 
 Strata and Maya are MIT, derived from llama.cpp and ggml (MIT). Their notices and the libraries they carry are in
-[THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md). The voice engine uses ONNX Runtime (MIT) with the NVIDIA CUDA and
-cuDNN runtimes, which are under NVIDIA's licence: the image is built on `nvidia/cuda`, and the Strata/Maya artifacts carry
-the CUDA 13 runtime libraries (`libcublas`, `libcudart`) under NVIDIA's CUDA EULA. sherpa-onnx is Apache-2.0.
+[THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md). The voice engine uses PyTorch with the NVIDIA CUDA and cuDNN runtimes.
+Strata and Maya also carry CUDA 13 libraries under NVIDIA's CUDA EULA.
 
 ## Services (separate processes)
 

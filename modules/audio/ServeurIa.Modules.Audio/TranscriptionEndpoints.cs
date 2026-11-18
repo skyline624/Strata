@@ -97,6 +97,32 @@ public static class TranscriptionEndpoints
             throw new AudioException(400, "The 'file' part is missing or empty.");
         }
 
+        uint? ReadCount(string field)
+        {
+            if (!form.ContainsKey(field))
+            {
+                return null;
+            }
+            if (!uint.TryParse(form[field], out var count) || count == 0 || count > int.MaxValue)
+            {
+                throw new AudioException(400, $"'{field}' must be a positive integer.");
+            }
+            return count;
+        }
+
+        var channelMode = form["channelMode"].ToString();
+        if (channelMode is not ("" or "mix" or "split"))
+        {
+            throw new AudioException(400, "channelMode must be mix or split.");
+        }
+        var speakers = ReadCount("numSpeakers");
+        var minSpeakers = ReadCount("minSpeakers");
+        var maxSpeakers = ReadCount("maxSpeakers");
+        if ((speakers.HasValue && (minSpeakers.HasValue || maxSpeakers.HasValue)) || minSpeakers > maxSpeakers)
+        {
+            throw new AudioException(400, "Use either 'numSpeakers' or an ordered 'minSpeakers'/'maxSpeakers' range.");
+        }
+
         var accountId = current.AccountId!.Value;
         string path;
         await using (var content = file.OpenReadStream())
@@ -105,12 +131,11 @@ public static class TranscriptionEndpoints
         }
 
         var language = form["language"].ToString();
-        uint? speakers = uint.TryParse(form["numSpeakers"], out var n) && n > 0 ? n : null;
         var (id, taskId) = await pipeline.StartAsync(
             accountId,
             path,
             Path.GetFileName(file.FileName) is { Length: > 0 } name ? name : "recording",
-            new TranscriptionRequest(language.Length > 0 ? language : null, !string.Equals(form["diarize"], "false", StringComparison.OrdinalIgnoreCase), speakers),
+            new TranscriptionRequest(language.Length > 0 ? language : null, !string.Equals(form["diarize"], "false", StringComparison.OrdinalIgnoreCase), speakers, minSpeakers, maxSpeakers, channelMode == "split"),
             ct);
         return Results.Accepted($"/api/audio/transcriptions/{id}", new { transcriptionId = id, taskId });
     }

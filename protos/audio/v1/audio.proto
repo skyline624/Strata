@@ -35,6 +35,8 @@ message TranscribeRequest {
   // "" = auto-detect.
   string language = 2;
   bool word_timestamps = 3;
+  bool split_channels = 4;
+  DiarizeRequest channel_diarization = 5;
 }
 
 message TranscribeEvent {
@@ -50,12 +52,16 @@ message Transcript {
   double duration_seconds = 3;
   repeated Segment segments = 4;
   repeated Word words = 5;
+  bool channels_aligned = 6;
+  repeated SpeakerEmbedding channel_speakers = 7;
 }
 
 message Segment {
   string text = 1;
   double start = 2;
   double end = 3;
+  string speaker = 4;
+  repeated Word words = 5;
 }
 
 message Word {
@@ -69,6 +75,8 @@ message DiarizeRequest {
   AudioInput audio = 1;
   optional uint32 num_speakers = 2;
   optional float clustering_threshold = 3;
+  optional uint32 min_speakers = 4;
+  optional uint32 max_speakers = 5;
 }
 
 message DiarizeEvent {
@@ -115,6 +123,7 @@ message SynthesizeRequest {
   AudioInput reference_audio = 5;
   string reference_text = 6;
   uint32 sample_rate = 7;
+  string instructions = 8;
 }
 
 message AudioChunk {
