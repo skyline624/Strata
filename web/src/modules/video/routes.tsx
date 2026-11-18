@@ -1,3 +1,4 @@
+import { GuidedPage } from './GuidedPage'
 import { Navigate, type RouteObject } from 'react-router'
 import { CreatePage } from './CreatePage'
 import { LibraryPage } from './LibraryPage'
@@ -9,6 +10,7 @@ export const videoRoute: RouteObject = {
   path: 'video',
   element: <VideoPage />,
   children: [
+    { path: 'guided', element: <GuidedPage /> },
     { index: true, element: <Navigate to="create" replace /> },
     { path: 'create', element: <CreatePage /> },
     { path: 'library', element: <LibraryPage /> },

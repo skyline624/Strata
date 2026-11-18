@@ -941,6 +941,14 @@
       "library": {
         "title": "Bibliothèque",
         "lead": "Toutes les images produites ou importées. Cliquez sur une vignette pour voir ses réglages et la refaire."
+      },
+      "characters": {
+        "title": "Personnages",
+        "lead": "Préparez les images et les légendes du dataset LoRA."
+      },
+      "scene": {
+        "title": "Maquette 3D",
+        "lead": "Placez les objets, choisissez leur couleur et exportez la scène."
       }
     },
     "activity": {
@@ -1165,6 +1173,10 @@
       "montage": {
         "title": "Montage",
         "lead": "Assemblez vos plans, choisissez les transitions et la musique, puis lancez le rendu."
+      },
+      "guided": {
+        "title": "Réalisation",
+        "lead": "Découpez le scénario, réalisez les plans et assemblez les prises choisies."
       }
     },
     "activity": {

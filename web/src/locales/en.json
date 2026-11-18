@@ -941,6 +941,14 @@
       "library": {
         "title": "Library",
         "lead": "Every image made or imported. Click a thumbnail to see its settings and make it again."
+      },
+      "characters": {
+        "title": "Characters",
+        "lead": "Prepare the images and captions for the LoRA dataset."
+      },
+      "scene": {
+        "title": "3D scene",
+        "lead": "Place objects, choose their colors and export the scene."
       }
     },
     "activity": {
@@ -1165,6 +1173,10 @@
       "montage": {
         "title": "Montage",
         "lead": "Assemble your shots, choose transitions and music, then start the render."
+      },
+      "guided": {
+        "title": "Direction",
+        "lead": "Break down the script, direct shots and assemble selected takes."
       }
     },
     "activity": {
