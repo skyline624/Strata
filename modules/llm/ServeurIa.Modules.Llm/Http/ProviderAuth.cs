@@ -5,7 +5,8 @@ namespace ServeurIa.Modules.Llm.Http;
 
 /// <summary>
 /// A refused <c>/v1/*</c> call gets the error envelope of the provider (Anthropic on <c>/v1/messages</c>, OpenAI elsewhere)
-/// instead of an empty 401/403, so the official SDKs raise their usual errors. Every other route keeps the default behaviour.
+/// instead of an empty 401/403, so the official SDKs raise their usual errors; the LibreTranslate routes answer <c>{"error":"..."}</c>.
+/// Every other route keeps the default behaviour.
 /// </summary>
 public sealed class ProviderAuthResultHandler : IAuthorizationMiddlewareResultHandler
 {
@@ -13,12 +14,13 @@ public sealed class ProviderAuthResultHandler : IAuthorizationMiddlewareResultHa
 
     public Task HandleAsync(RequestDelegate next, HttpContext context, AuthorizationPolicy policy, PolicyAuthorizationResult authorizeResult)
     {
-        if (authorizeResult.Succeeded || !context.Request.Path.StartsWithSegments("/v1"))
+        var libre = LibreTranslate.LibreTranslateEndpoints.IsLibrePath(context.Request.Path);
+        if (authorizeResult.Succeeded || !(libre || context.Request.Path.StartsWithSegments("/v1")))
         {
             return _default.HandleAsync(next, context, policy, authorizeResult);
         }
 
-        var provider = context.Request.Path.StartsWithSegments("/v1/messages") ? Provider.Anthropic : Provider.OpenAi;
+        var provider = libre ? Provider.LibreTranslate : context.Request.Path.StartsWithSegments("/v1/messages") ? Provider.Anthropic : Provider.OpenAi;
         var error = authorizeResult.Challenged
             ? new LlmApiException(StatusCodes.Status401Unauthorized, "Missing or invalid API key.", "invalid_api_key")
             : new LlmApiException(StatusCodes.Status403Forbidden, "This API key is not allowed to use this endpoint.", "insufficient_scope");

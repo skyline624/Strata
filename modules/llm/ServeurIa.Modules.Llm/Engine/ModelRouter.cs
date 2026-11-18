@@ -30,6 +30,7 @@ public sealed class ModelRouter(
 {
     public const string Module = "llm";
     public const string AliasesKey = "llm.aliases";
+    public const string TranslationModelKey = "llm.translationModel";
 
     private static readonly TimeSpan ListDeadline = TimeSpan.FromSeconds(3);
 
@@ -99,6 +100,26 @@ public sealed class ModelRouter(
         return engines.FirstOrDefault(e => e.Models.Count == 0) is { } open
             ? new ModelRoute(model, open.Id, null, true)
             : throw LlmApiException.ModelNotFound(model);
+    }
+
+    /// <summary>
+    /// The model that translates (LibreTranslate routes): the <c>llm.translationModel</c> setting, else the model an LLM engine runs now
+    /// (no switch for a translation), else the first model of Strata. Null leaves the choice to <see cref="ResolveAsync"/>.
+    /// </summary>
+    public async Task<string?> TranslationModelAsync(CancellationToken ct)
+    {
+        if (await settings.GetAsync<string>(TranslationModelKey, ct) is { Length: > 0 } configured)
+        {
+            return configured;
+        }
+
+        var running = await ReportedAsync(await AllowedEnginesAsync(ct), ct);
+        if (running.Count > 0)
+        {
+            return running[0].Id;
+        }
+
+        return (await ListAsync(ct)).FirstOrDefault(m => m.EngineId == "strata")?.Id;
     }
 
     private async Task<IReadOnlyList<EngineManifest>> AllowedEnginesAsync(CancellationToken ct)
