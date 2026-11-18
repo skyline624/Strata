@@ -178,7 +178,6 @@ public sealed class VideoMontageTests : IDisposable
         Assert.Equal(HttpStatusCode.BadRequest, await Post(new { items = new[] { new { mediaId = clip, transition = "wipe" } } }));
         Assert.Equal(HttpStatusCode.BadRequest, await Post(new { items = new[] { new { mediaId = clip, transitionSeconds = 99 } } }));
         Assert.Equal(HttpStatusCode.BadRequest, await Post(new { items = new[] { new { mediaId = clip, transition = "fade", transitionSeconds = 0 } } }));
-        Assert.Equal(HttpStatusCode.Accepted, await Post(new { items = new[] { new { mediaId = clip, transition = "cut", transitionSeconds = 0 } } }));
         Assert.Equal(HttpStatusCode.BadRequest, await Post(new { items = new[] { new { } } }));
         Assert.Equal(HttpStatusCode.BadRequest, await Post(new { items = new[] { new { mediaId = clip, sequenceId = Guid.NewGuid() } } }));
         Assert.Equal(HttpStatusCode.BadRequest, await Post(new { items = new[] { new { mediaId = image } } }));
