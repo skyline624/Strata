@@ -9,7 +9,3 @@ services:
     volumes:
       - ${SERVEURIA_HOME:?}/module-runtimes/sockets:/run/studio-modules:ro
       - ${SERVEURIA_HOME:?}/module-runtimes/browser-egress:/run/studio-egress
-  searxng:
-    profiles: !override [legacy-search]
-  playwright:
-    profiles: !override [legacy-search]

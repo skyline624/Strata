@@ -17,6 +17,7 @@ ENGINES = {
     "playwright": ("serveur-ia-native-playwright", "/", "/usr/bin/python3", "3000 /usr/bin/playwright-core run-server --host 127.0.0.1 --port 3000"),
     "crawl4ai": (CRAWL, "/tmp", "/usr/local/bin/python3", "11235 /usr/local/bin/python3 /studio-extract.py"),
     "qdrant": ("serveur-ia-native-qdrant", "/qdrant", "/usr/bin/python3", "6333 /qdrant/qdrant"),
+    "spiderfoot": ("serveur-ia-native-spiderfoot", "/home/spiderfoot", "/usr/local/bin/python3", "/tmp/spiderfoot.sock /opt/venv/bin/python /studio-spiderfoot.py"),
 }
 def call(*args):
     return subprocess.check_output(args, text=True).strip()
@@ -27,6 +28,8 @@ def install_image(engine, root):
         subprocess.run(["docker", "build", "-t", image, "-f", str(DEPLOY/"modules/Dockerfile.qdrant"), str(DEPLOY/"modules")], check=True)
     elif engine == "playwright":
         subprocess.run(["docker", "build", "-t", image, str(DEPLOY/"playwright")], check=True)
+    elif engine == "spiderfoot":
+        subprocess.run(["docker", "build", "-t", image, str(DEPLOY/"osint")], check=True)
     elif subprocess.run(["docker","image","inspect",image],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode:
         subprocess.run(["docker","pull",image],check=True)
     digest = call("docker","image","inspect","--format","{{.Id}}",image).split(":")[1]
@@ -77,6 +80,11 @@ def install(engine, home, env):
     if engine=="crawl4ai":
         shutil.copyfile(DEPLOY/"osint/extract.py",conf/"extract.py")
         binds.append(f"BindReadOnlyPaths={conf}/extract.py:/studio-extract.py")
+    if engine=="spiderfoot":
+        shutil.copyfile(DEPLOY/"modules/spiderfoot.py",conf/"entry.py")
+        binds.append(f"BindReadOnlyPaths={conf}/entry.py:/studio-spiderfoot.py /etc/resolv.conf:/etc/resolv.conf")
+        binds.extend(["IPAddressDeny=localhost link-local 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 100.64.0.0/10 fc00::/7", "IPAddressAllow=127.0.0.53/32"])
+        settings.extend(["SPIDERFOOT_DATA=/state","SPIDERFOOT_LOGS=/state/log","SPIDERFOOT_CACHE=/state/cache"])
     if engine=="qdrant":
         if not env.get("SERVEURIA_QDRANT_KEY"):raise ValueError("SERVEURIA_QDRANT_KEY is required")
         key=("QDRANT__SERVICE__API_KEY",env["SERVEURIA_QDRANT_KEY"])
@@ -111,11 +119,11 @@ WorkingDirectory={cwd}
 StandardInput=socket
 StandardOutput=journal
 StandardError=journal
-PrivateNetwork={'no' if engine=='searxng' else 'yes'}
+PrivateNetwork={'no' if engine in ('searxng','spiderfoot') else 'yes'}
 PrivateDevices=yes
 PrivateTmp=yes
 ProtectSystem=strict
-ProtectHome=yes
+ProtectHome={'no' if engine=='spiderfoot' else 'yes'}
 MountAPIVFS=yes
 NoNewPrivileges=yes
 CapabilityBoundingSet=

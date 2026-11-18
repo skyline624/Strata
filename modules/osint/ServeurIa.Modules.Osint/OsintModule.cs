@@ -48,6 +48,8 @@ public sealed class OsintModule : IBrainModule
             Infrastructure.Hosting.ModuleWorker.Register(services, "crawl4ai", 11235);
             Infrastructure.Hosting.ModuleWorker.Register(services, "qdrant", 16333);
         }
+        if (configuration.GetValue<bool>("Osint:NativeSpiderFoot"))
+            Infrastructure.Hosting.ModuleWorker.Register(services, "spiderfoot", 15001);
         services.AddSingleton<IModelContributor, OsintModelContributor>();
         services.AddHttpClient(SpiderFootClient.HttpClientName, (sp, client) =>
         {

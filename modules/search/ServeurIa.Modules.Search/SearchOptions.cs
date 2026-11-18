@@ -6,6 +6,7 @@ namespace ServeurIa.Modules.Search;
 /// </summary>
 public sealed class SearchOptions
 {
+    public bool NativeWorkers { get; set; }
     /// <summary>Base URL of the SearXNG companion (<c>http://searxng:8080</c>). Empty: no web search.</summary>
     public string? SearxngUrl { get; set; }
 

@@ -8,13 +8,14 @@
 #   --lan           listen on every interface instead of 127.0.0.1 (read docs/guide/security.md first)
 #   --hosts NAMES   extra names/addresses for the self-signed certificate, comma separated
 #   --import DIR    folder with models you already have, mounted read only on /import
-#   --search        also start the Search module companions (SearXNG and a headless browser, compose profile "search")
+#   --search        install the native Search runtimes (SearXNG and Chromium)
+#   --osint         install the native OSINT runtimes and document index
 #   --build         build the image from this checkout instead of pulling it
 #   --check-only    only verify the prerequisites
 set -euo pipefail
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-tag=latest home=$here/var bind=127.0.0.1 hosts="" import="" search=0 build=0 check_only=0
+tag=latest home=$here/var bind=127.0.0.1 hosts="" import="" search=0 osint=0 build=0 check_only=0
 while [ $# -gt 0 ]; do
   case $1 in
     --tag) tag=$2; shift 2 ;;
@@ -23,6 +24,7 @@ while [ $# -gt 0 ]; do
     --hosts) hosts=$2; shift 2 ;;
     --import) import=$2; shift 2 ;;
     --search) search=1; shift ;;
+    --osint) osint=1; shift ;;
     --build) build=1; shift ;;
     --check-only) check_only=1; shift ;;
     -h|--help) sed -n '2,13p' "${BASH_SOURCE[0]}"; exit 0 ;;
@@ -86,6 +88,22 @@ if [ -f "$here/.env" ]; then searx_secret=$(sed -n 's/^SEARXNG_SECRET=//p' "$her
 if [ "$search" = 1 ] && [ -z "$searx_secret" ]; then
   searx_secret=$(openssl rand -hex 32 2>/dev/null || head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')
 fi
+compose=compose.yaml
+workers=()
+if [ "$search" = 1 ]; then compose+=:modules/compose.search.yaml; workers+=(searxng playwright); fi
+if [ "$osint" = 1 ]; then
+  compose+=:modules/compose.documents.yaml:modules/compose.osint.yaml
+  workers+=(crawl4ai qdrant spiderfoot)
+  index_key=$(sed -n 's/^SERVEURIA_QDRANT_KEY=//p' "$here/.env" 2>/dev/null | head -n 1 || true)
+  if [ -z "$index_key" ]; then index_key=$(openssl rand -hex 32); fi
+  for volume in serveur-ia_osint-index serveur-ia_spiderfoot-data; do
+    if docker volume inspect "$volume" >/dev/null 2>&1 && [ ! -f "$home/module-runtimes/.migrated" ]; then
+      echo "Existing production volume $volume. Migrate it before activating the native runtimes (docs/modules/native-workers.md)." >&2
+      exit 1
+    fi
+  done
+fi
+umask 077
 {
   echo "SERVEURIA_TAG=$tag"
   echo "SERVEURIA_HOME=$home"
@@ -93,19 +111,16 @@ fi
   echo "SERVEURIA_IMPORT_DIR=$import"
   [ -z "$hosts" ] || echo "SERVEURIA_TLSHOSTS=$hosts"
   [ -z "$searx_secret" ] || echo "SEARXNG_SECRET=$searx_secret"
-  if [ "$search" = 1 ]; then
-    echo "COMPOSE_PROFILES=search"
-    echo "SERVEURIA_SEARCH__SEARXNGURL=http://searxng:8080"
-    echo "SERVEURIA_SEARCH__BROWSERURL=ws://playwright:3000/"
-    echo "SERVEURIA_SEARCH__BROWSERPROXYURL=http://serveur-ia:3128"
-  fi
+  echo "COMPOSE_FILE=$compose"
+  if [ "$osint" = 1 ]; then echo "SERVEURIA_QDRANT_KEY=$index_key"; fi
 } > "$here/.env"
 
 chmod 600 "$here/.env"
 
 cd "$here"
-# COMPOSE_PROFILES=search in .env makes build, pull and up include the Search companions. The browser image has no
-# registry copy: up builds it from deploy/playwright/Dockerfile.
+if [ "${#workers[@]}" -gt 0 ]; then
+  sudo python3 "$here/modules/install.py" --home "$home" --env-file "$here/.env" "${workers[@]}"
+fi
 if [ "$build" = 1 ]; then docker compose build; else docker compose pull; fi
 docker compose up -d
 
@@ -116,7 +131,7 @@ for _ in $(seq 1 60); do
     echo "serveur-ia is up. Open https://localhost:8443 (self-signed certificate: your browser will warn once)"
     [ "$bind" = 127.0.0.1 ] || echo "and https://<this machine>:8443 from the network."
     echo "The wizard creates the administrator and installs the engines."
-    [ "$search" = 0 ] || echo "Search module enabled (profile search: SearXNG and a headless browser). Give a key the 'search' scope to use it."
+    [ "$search" = 0 ] || echo "Search module enabled with native workers."
     exit 0
   fi
   sleep 2

@@ -6,7 +6,3 @@ services:
       SERVEURIA_Osint__IndexUrl: http://127.0.0.1:16333
     volumes:
       - ${SERVEURIA_HOME:?}/module-runtimes/sockets:/run/studio-modules:ro
-  crawl4ai:
-    profiles: !override [legacy-documents]
-  qdrant:
-    profiles: !override [legacy-documents]

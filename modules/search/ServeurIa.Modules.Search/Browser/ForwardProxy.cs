@@ -257,9 +257,8 @@ public sealed class BrowserProxyService(IOptions<SearchOptions> options, SafeFet
     {
         if (options.Value.HasBrowser)
         {
-            // All interfaces: the port is not published, so only the containers on the browser network can reach it.
             _proxy = new ForwardProxy(fetcher, logger);
-            _proxy.Start(IPAddress.Any, options.Value.BrowserProxyPort);
+            _proxy.Start(options.Value.NativeWorkers ? IPAddress.Loopback : IPAddress.Any, options.Value.BrowserProxyPort);
             logger.LogInformation("Browser proxy listening on port {Port}", _proxy.Port);
         }
 
