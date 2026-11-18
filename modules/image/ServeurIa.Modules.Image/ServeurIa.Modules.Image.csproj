@@ -11,6 +11,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Content Include="../creative/*.py;../../3d/trellis/*.py;../../3d/models/trellis2.toml" Link="creative/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../creative/*.py;../../music/listening/sequences/domaine/erreurs.py;../../3d/trellis/*.py;../../3d/models/trellis2.toml" Link="creative/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

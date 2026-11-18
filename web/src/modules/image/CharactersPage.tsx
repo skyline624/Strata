@@ -1,4 +1,5 @@
 import { CreativeResult } from './CreativeResult'
+import { useTask, useTaskLive } from '../../api/queries'
 import { api } from '../../api/client'
 import { useState } from 'react'
 import { strToU8, zipSync } from 'fflate'
@@ -8,11 +9,27 @@ import { mediaUrl, thumbnailUrl } from '../media/api'
 import { useDraft } from '../media/draft'
 import s from '../media/Studio.module.css'
 
-interface Candidate { id: string; caption: string; selected: boolean; bytes: number }
-const initial = { identity: '', taskId: '', steps: 16, candidates: [] as Candidate[] }
+interface Candidate { group?: number; id: string; caption: string; selected: boolean; bytes: number }
+const initial = { identity: '', taskId: '', preparation: '', sources: [] as { id: string; name: string }[], reference: '', steps: 16, candidates: [] as Candidate[] }
+function CandidateBoard({ id, adopt }: { id: string; adopt: (items: Candidate[]) => void }) {
+  const task = useTask(id)
+  useTaskLive(id, task.data?.state === 'Queued' || task.data?.state === 'Running')
+  const items = task.data?.resultJson ? (JSON.parse(task.data.resultJson) as { candidates: Candidate[] }).candidates : null
+  return <><p role="status">{task.data?.stage} · {task.data?.state}</p>
+    {task.data?.error && <p role="alert">{task.data.error}</p>}
+    {items && !items.length && <p>Aucun visage détecté dans ces sources.</p>}
+    {items && [...new Set(items.map(c => c.group))].map(group => {
+      const members = items.filter(c => c.group === group)
+      return <fieldset key={group}><legend>Identité {group}</legend>
+        {members.slice(0, 8).map(c => <img key={c.id} src={thumbnailUrl(c.id)} width="72" alt="Visage candidat" />)}
+        <Button onClick={() => adopt(members)}>Ajouter cette identité ({members.length} images)</Button></fieldset>
+    })}</>
+}
+
 export function CharactersPage() {
   const [dataset, set] = useDraft('sia.image.characters', initial)
   const [open, pick] = useState(false)
+  const [sourcePicker, chooseSource] = useState<'image' | 'video' | 'reference' | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const selected = dataset.candidates.filter(c => c.selected)
@@ -44,6 +61,25 @@ export function CharactersPage() {
     } catch (e) { setError(String(e)) } finally { setBusy(false) }
   }
   return <section className={s.stack}><label className={s.field}>Identité du personnage<input className={s.input} value={dataset.identity} onChange={e => set({ ...dataset, identity: e.target.value })} /></label>
+    <div className={s.row}><Button onClick={() => chooseSource('image')}>Ajouter une source image</Button>
+      <Button onClick={() => chooseSource('video')}>Ajouter une source vidéo</Button>
+      <Button onClick={() => chooseSource('reference')}>{dataset.reference ? 'Changer le visage de référence' : 'Choisir un visage de référence'}</Button>
+      {dataset.reference && <Button onClick={() => set(d => ({ ...d, reference: '' }))}>Retirer la référence</Button>}</div>
+    <MediaPicker open={!!sourcePicker} kind={sourcePicker === 'video' ? 'video' : 'image'} title="Source du personnage"
+      onClose={() => chooseSource(null)} onPick={m => { set(d => sourcePicker === 'reference' ? { ...d, reference: m.id } :
+        d.sources.some(v => v.id === m.id) ? d : { ...d, sources: [...d.sources, { id: m.id, name: m.originalName || m.id }] }); chooseSource(null) }} />
+    {dataset.sources.map(v => <div key={v.id}>{v.name} <Button onClick={() => set(d => ({ ...d, sources: d.sources.filter(x => x.id !== v.id) }))}>Retirer</Button></div>)}
+    <Button disabled={!dataset.sources.length || busy} onClick={() => void (async () => {
+      setBusy(true); setError('')
+      try {
+        const result = await api<{ taskId: string }>('/api/image/characters/prepare', { method: 'POST', body: {
+          sources: dataset.sources.map(v => v.id), references: dataset.reference ? [dataset.reference] : [],
+        } })
+        set(d => ({ ...d, preparation: result.taskId }))
+      } catch (e) { setError(String(e)) } finally { setBusy(false) }
+    })()}>Préparer la planche de candidats</Button>
+    {dataset.preparation && <CandidateBoard id={dataset.preparation} adopt={members => set(d => ({ ...d,
+      candidates: [...d.candidates, ...members.filter(c => !d.candidates.some(v => v.id === c.id))] }))} />}
     <Button onClick={() => pick(true)}>Ajouter une image candidate</Button>
     <MediaPicker open={open} onClose={() => pick(false)} title="Image candidate" kind="image" onPick={m => {
       set(d => d.candidates.some(c => c.id === m.id) ? d : { ...d, candidates: [...d.candidates, { id: m.id, caption: '', selected: true, bytes: m.bytes }] })

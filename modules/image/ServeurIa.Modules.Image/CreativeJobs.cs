@@ -19,6 +19,7 @@ using ServeurIa.Infrastructure.Persistence;
 namespace ServeurIa.Modules.Image;
 
 internal sealed record Candidate(Guid Id, string Caption);
+internal sealed record PrepareBody(Guid[] Sources, Guid[]? References);
 internal sealed record TrainBody(string Identity, Candidate[] Candidates, int Steps = 16);
 internal sealed record MeshBody(Guid ImageId, Guid? MeshId);
 
@@ -33,6 +34,8 @@ internal sealed class CreativeJobs(IMediaStore media, ITaskService tasks, ISched
             jobs.Mesh(current.AccountId!.Value, body, ct));
         image.MapPost("/scenes/{id:guid}/render", (Guid id, ICurrentAccount current, CreativeJobs jobs, CancellationToken ct) =>
             jobs.Render(current.AccountId!.Value, id, ct));
+        image.MapPost("/characters/prepare", (PrepareBody body, ICurrentAccount current, CreativeJobs jobs, CancellationToken ct) =>
+            jobs.Prepare(current.AccountId!.Value, body, ct));
         image.MapPost("/characters/train", (TrainBody body, ICurrentAccount current, CreativeJobs jobs, CancellationToken ct) =>
             jobs.Train(current.AccountId!.Value, body, ct));
     }
@@ -83,6 +86,50 @@ internal sealed class CreativeJobs(IMediaStore media, ITaskService tasks, ISched
                 return JsonSerializer.Serialize(new { renderId = image.Id, sceneId = id });
             }
             finally { File.Delete(target); }
+        });
+        return Results.Accepted($"/api/tasks/{task.Id}", new { taskId = task.Id });
+    }
+
+    private async Task<IResult> Prepare(Guid owner, PrepareBody body, CancellationToken ct)
+    {
+        if (body.Sources is not { Length: > 0 and <= 12 } || body.References?.Length > 8)
+            throw new ImageException(400, "Choisissez entre 1 et 12 sources et au plus 8 références.");
+        var sources = new List<object>();
+        foreach (var id in body.Sources.Distinct())
+        {
+            var source = await media.FindAsync(owner, id, ct);
+            if (source?.Kind is not (MediaKind.Image or MediaKind.Video)) throw new ImageException(404, "Source introuvable.");
+            sources.Add(new { id = id.ToString("N"), type = source.Kind == MediaKind.Image ? "image" : "video", chemin = media.PathOf(source) });
+        }
+        var refs = new List<string>();
+        foreach (var id in body.References ?? []) refs.Add(media.PathOf(await Input(owner, id, MediaKind.Image, ct)));
+        var task = await tasks.CreateAsync(owner, ImageModels.Module, "character-candidates", TaskPriority.Batch, ct);
+        tasks.Run(task.Id, async (progress, token) =>
+        {
+            var work = media.NewScratchPath(".candidates");
+            Directory.CreateDirectory(work);
+            try
+            {
+                await progress.ReportAsync(0, 1, "Détection des visages");
+                var request = new { sources, references = refs, modeles_visages = "/import/studio-modules/visages",
+                    options = new { candidats_max = 100, octets_max = 256 * 1024 * 1024 }, selection_max = 32 };
+                await File.WriteAllTextAsync(Path.Combine(work, "request.json"), JsonSerializer.Serialize(request), token);
+                var start = new ProcessStartInfo("/opt/trellis2/runtime/environnements/trellis2/bin/python") { UseShellExecute = false };
+                start.ArgumentList.Add(Path.Combine(Scripts, "prepare.py"));
+                start.ArgumentList.Add(work);
+                await Execute(start, token);
+                using var data = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(work, "candidats.json"), token));
+                var candidates = new List<object>();
+                foreach (var entry in data.RootElement.GetProperty("candidats").EnumerateArray())
+                {
+                    var file = entry.GetProperty("apercu").GetString()!;
+                    var item = await media.ImportFileAsync(owner, file, Path.GetFileName(file), token);
+                    candidates.Add(new { id = item.Id, bytes = item.Bytes, caption = "", selected = entry.GetProperty("selectionne").GetBoolean(),
+                        group = entry.GetProperty("groupe").GetInt32(), source = entry.GetProperty("source_id").GetString() });
+                }
+                return JsonSerializer.Serialize(new { candidates });
+            }
+            finally { Directory.Delete(work, recursive: true); }
         });
         return Results.Accepted($"/api/tasks/{task.Id}", new { taskId = task.Id });
     }
