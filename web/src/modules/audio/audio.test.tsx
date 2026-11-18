@@ -310,17 +310,18 @@ test('generating speech posts to /v1/audio/speech and offers the result', async 
 
   const voice = await screen.findByLabelText(t('audio.speech.voice'))
   await screen.findByRole('option', { name: 'Narrator (en)' })
+  expect(screen.queryByRole('option', { name: 'qwen3-clone (auto)' })).not.toBeInTheDocument()
   await user.type(screen.getByLabelText(t('audio.speech.text')), 'Bonjour le monde')
   await user.click(screen.getByRole('button', { name: t('audio.speech.generate') }))
 
   expect(await screen.findByLabelText(t('audio.speech.result'))).toHaveAttribute('src', 'blob:speech')
   expect(audioMock().speechCalls[0]).toEqual({
-    model: 'kokoro-82m',
+    model: 'qwen3-tts-1.7b-customvoice',
     input: 'Bonjour le monde',
-    voice: 'ff_siwis',
+    voice: 'serena',
     response_format: 'wav',
     speed: 1,
-    language: 'fr',
+    language: 'auto',
   })
   expect(screen.getByRole('link', { name: t('audio.speech.download') })).toHaveAttribute('href', 'blob:speech')
 
@@ -330,7 +331,7 @@ test('generating speech posts to /v1/audio/speech and offers the result', async 
   await waitFor(() => {
     expect(audioMock().speechCalls).toHaveLength(2)
   })
-  expect(audioMock().speechCalls[1]).toMatchObject({ voice: 'ref:v-1', model: 'f5-tts', language: 'en' })
+  expect(audioMock().speechCalls[1]).toMatchObject({ voice: 'ref:v-1', model: 'qwen3-tts-1.7b-base', language: 'en' })
 })
 
 test('/audio lands on the transcriptions tab', async () => {

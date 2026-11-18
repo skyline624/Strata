@@ -20,7 +20,7 @@ class Qwen(Pipeline):
         if provider not in ort.get_available_providers():
             raise RuntimeError(f"ONNX Runtime does not provide {provider}")
         self._cfg = json.loads((config_dir / "config.json").read_text(encoding="utf-8"))
-        self._tok = AutoTokenizer.from_pretrained(config_dir, local_files_only=True, trust_remote_code=False)
+        self._tok = AutoTokenizer.from_pretrained(config_dir, local_files_only=True, trust_remote_code=False, use_fast=False)
         options = ort.SessionOptions()
         options.intra_op_num_threads = threads
         options.log_severity_level = 3
