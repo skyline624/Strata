@@ -1,0 +1,260 @@
+# Poids du module écoute (analyse d'un morceau), lus par le pilote sequences.moteurs.ecoute_etape.
+# Chaque fichier est épinglé (révision Hugging Face, ou adresse pour une source « url ») avec son empreinte SHA-256 et sa
+# taille.
+# Licences : Mel-RoFormer de Kim (KimberleyJSN/melbandroformer), HT-Demucs (copie conforme du fichier officiel de Meta,
+# 955717e8-8726e21a.th), HT-Demucs à six sources (fichier officiel de Meta, 5c90dfd2-34c22ccb.th, publié à
+# dl.fbaipublicfiles.com : batterie, basse, autres, voix, guitare, piano) et All-In-One (taejunkim/allinone) : MIT. Les paroles sont transcrites par Parakeet v3, hors du
+# studio (service audio du serveur, par la gestion).
+# Le modèle d'accords de madmom (CC BY-NC-SA 4.0) et celui de torchcrepe (MIT) viennent avec leurs paquets.
+# Les modèles d'Essentia (Discogs-EffNet et ses têtes : genres, ambiances, instruments, voix, dansabilité) sont publiés
+# sur essentia.upf.edu (source « url ») sous licence CC BY-NC-ND 4.0 : usage non commercial, sans modification.
+# CLAP musique de LAION (lukewys/laion_clap) : CC0 ; RoBERTa (FacebookAI/roberta-base, configuration et vocabulaire seuls,
+# ses poids sont dans le point de contrôle CLAP) : MIT.
+schema = 1
+
+[fichiers.roformer_voix]
+repertoire = "ecoute/separation"
+nom = "mel_band_roformer_kim.ckpt"
+depot = "KimberleyJSN/melbandroformer"
+revision = "ac9b0614ab3cd7f77219e18ba494dfd93956c348"
+chemin = "MelBandRoformer.ckpt"
+empreinte = "87201f4d31afb5bc79993230fc49446918425574db48c01c405e44f365c7559e"
+octets = 913106900
+
+[fichiers.htdemucs]
+repertoire = "ecoute/separation"
+nom = "htdemucs.th"
+depot = "puar-playground/htdemucs"
+revision = "05fc58114ac363c13e1de16f51171feb63f5cf87"
+chemin = "htdemucs.th"
+empreinte = "8726e21a993978c7ba086d3872e7608d7d5bfca646ca4aca459ffda844faa8b4"
+octets = 84141911
+
+[fichiers.htdemucs_6s]
+repertoire = "ecoute/separation"
+nom = "htdemucs_6s.th"
+source = "url"
+adresse = "https://dl.fbaipublicfiles.com/demucs/hybrid_transformer/5c90dfd2-34c22ccb.th"
+empreinte = "34c22ccb381c6f9fdbf324f04e1e2fe21aaaf293f5ded163a162697ff9a02ddd"
+octets = 54996327
+
+[fichiers.allin1_pli0]
+repertoire = "ecoute/allin1"
+nom = "harmonix-fold0-0vra4ys2.pth"
+depot = "taejunkim/allinone"
+revision = "379e5fd010b3fdd0ee8381ff8cbcfa51d70b5c19"
+chemin = "harmonix-fold0-0vra4ys2.pth"
+empreinte = "0db596dfb0995f41d62f6267d76a9d54c046f1649bd35e1dbeca0c5f9a7b8acd"
+octets = 1400571
+
+[fichiers.allin1_pli1]
+repertoire = "ecoute/allin1"
+nom = "harmonix-fold1-3ozjhtsj.pth"
+depot = "taejunkim/allinone"
+revision = "379e5fd010b3fdd0ee8381ff8cbcfa51d70b5c19"
+chemin = "harmonix-fold1-3ozjhtsj.pth"
+empreinte = "607b4864eaabccd4f6951410d5ea6676666ad1cfa6ce2e18bc99f3824b77c3b7"
+octets = 1400571
+
+[fichiers.allin1_pli2]
+repertoire = "ecoute/allin1"
+nom = "harmonix-fold2-gmgo0nsy.pth"
+depot = "taejunkim/allinone"
+revision = "379e5fd010b3fdd0ee8381ff8cbcfa51d70b5c19"
+chemin = "harmonix-fold2-gmgo0nsy.pth"
+empreinte = "67c28ec7ca612d365e5fcb152f6530eb53e34c4303940afb30fd17a295c958a4"
+octets = 1400571
+
+[fichiers.allin1_pli3]
+repertoire = "ecoute/allin1"
+nom = "harmonix-fold3-i92b7m8p.pth"
+depot = "taejunkim/allinone"
+revision = "379e5fd010b3fdd0ee8381ff8cbcfa51d70b5c19"
+chemin = "harmonix-fold3-i92b7m8p.pth"
+empreinte = "446d05672b2669cdb7d9b8bbbc228a4f3592484335a7995cca89a744e3950ddc"
+octets = 1400571
+
+[fichiers.allin1_pli4]
+repertoire = "ecoute/allin1"
+nom = "harmonix-fold4-1bql5qo0.pth"
+depot = "taejunkim/allinone"
+revision = "379e5fd010b3fdd0ee8381ff8cbcfa51d70b5c19"
+chemin = "harmonix-fold4-1bql5qo0.pth"
+empreinte = "96327222ab9b33c005388b788ba602f529aa03cc4dde1c859c011f1004490493"
+octets = 1400571
+
+[fichiers.allin1_pli5]
+repertoire = "ecoute/allin1"
+nom = "harmonix-fold5-x4z5zeef.pth"
+depot = "taejunkim/allinone"
+revision = "379e5fd010b3fdd0ee8381ff8cbcfa51d70b5c19"
+chemin = "harmonix-fold5-x4z5zeef.pth"
+empreinte = "c87f162a1090290bcbb863688746784919cf912c56744fb3d81a1a7dba3b114e"
+octets = 1400571
+
+[fichiers.allin1_pli6]
+repertoire = "ecoute/allin1"
+nom = "harmonix-fold6-x7t226rq.pth"
+depot = "taejunkim/allinone"
+revision = "379e5fd010b3fdd0ee8381ff8cbcfa51d70b5c19"
+chemin = "harmonix-fold6-x7t226rq.pth"
+empreinte = "13e7e639bf30fcd3fa049ad863088773a4e57b06d7c68581385b3ef625c60688"
+octets = 1400571
+
+[fichiers.allin1_pli7]
+repertoire = "ecoute/allin1"
+nom = "harmonix-fold7-qwwskhg6.pth"
+depot = "taejunkim/allinone"
+revision = "379e5fd010b3fdd0ee8381ff8cbcfa51d70b5c19"
+chemin = "harmonix-fold7-qwwskhg6.pth"
+empreinte = "b888b7fba95efa3d5a37ca013fe7efe2741621ea9ca335e6b2723e4fd0fade57"
+octets = 1400571
+
+[fichiers.essentia_effnet]
+repertoire = "ecoute/essentia"
+nom = "discogs-effnet-bs64-1.pb"
+source = "url"
+adresse = "https://essentia.upf.edu/models/feature-extractors/discogs-effnet/discogs-effnet-bs64-1.pb"
+empreinte = "3ed9af50d5367c0b9c795b294b00e7599e4943244f4cbd376869f3bfc87721b1"
+octets = 18366619
+
+[fichiers.essentia_genre]
+repertoire = "ecoute/essentia"
+nom = "genre_discogs400-discogs-effnet-1.pb"
+source = "url"
+adresse = "https://essentia.upf.edu/models/classification-heads/genre_discogs400/genre_discogs400-discogs-effnet-1.pb"
+empreinte = "3885ba078a35249af94b8e5e4247689afac40deca4401a4bc888daf5a579c01c"
+octets = 2057977
+
+[fichiers.essentia_genre_classes]
+repertoire = "ecoute/essentia"
+nom = "genre_discogs400-discogs-effnet-1.json"
+source = "url"
+adresse = "https://essentia.upf.edu/models/classification-heads/genre_discogs400/genre_discogs400-discogs-effnet-1.json"
+empreinte = "2d367319d9b782ffa10f69abf0e805b3ac4e10899025e5bdbaceda3919b243e0"
+octets = 14951
+
+[fichiers.essentia_ambiance]
+repertoire = "ecoute/essentia"
+nom = "mtg_jamendo_moodtheme-discogs-effnet-1.pb"
+source = "url"
+adresse = "https://essentia.upf.edu/models/classification-heads/mtg_jamendo_moodtheme/mtg_jamendo_moodtheme-discogs-effnet-1.pb"
+empreinte = "03f2b047020aee4ab39f8880da7bdae2a36d06a1508d656c6d424ad4d6de07a9"
+octets = 2739668
+
+[fichiers.essentia_ambiance_classes]
+repertoire = "ecoute/essentia"
+nom = "mtg_jamendo_moodtheme-discogs-effnet-1.json"
+source = "url"
+adresse = "https://essentia.upf.edu/models/classification-heads/mtg_jamendo_moodtheme/mtg_jamendo_moodtheme-discogs-effnet-1.json"
+empreinte = "d62cd90263e4d613fa7fcce7a831e339450394794af63685f96e065c1a896ab0"
+octets = 3646
+
+[fichiers.essentia_instrument]
+repertoire = "ecoute/essentia"
+nom = "mtg_jamendo_instrument-discogs-effnet-1.pb"
+source = "url"
+adresse = "https://essentia.upf.edu/models/classification-heads/mtg_jamendo_instrument/mtg_jamendo_instrument-discogs-effnet-1.pb"
+empreinte = "2e8c3003c722e098da371b6a1f7ad0ce62fac0dcfc09c7c7997d430941196c2a"
+octets = 2706836
+
+[fichiers.essentia_instrument_classes]
+repertoire = "ecoute/essentia"
+nom = "mtg_jamendo_instrument-discogs-effnet-1.json"
+source = "url"
+adresse = "https://essentia.upf.edu/models/classification-heads/mtg_jamendo_instrument/mtg_jamendo_instrument-discogs-effnet-1.json"
+empreinte = "7d02204c6451b5615e2968ec6364bbae3b915c886e608f05f00d3a38dc5177c4"
+octets = 3382
+
+[fichiers.essentia_genre_voix]
+repertoire = "ecoute/essentia"
+nom = "gender-discogs-effnet-1.pb"
+source = "url"
+adresse = "https://essentia.upf.edu/models/classification-heads/gender/gender-discogs-effnet-1.pb"
+empreinte = "23f42f1f75b02907f7605509fe96b8419bf81663629e59000d003e55d851f154"
+octets = 514458
+
+[fichiers.essentia_genre_voix_classes]
+repertoire = "ecoute/essentia"
+nom = "gender-discogs-effnet-1.json"
+source = "url"
+adresse = "https://essentia.upf.edu/models/classification-heads/gender/gender-discogs-effnet-1.json"
+empreinte = "fbb8a621c6f2d40d702f229e949952983d3c59fffe4b66f3cc7dded7a340c8be"
+octets = 1965
+
+[fichiers.essentia_voix_instrumental]
+repertoire = "ecoute/essentia"
+nom = "voice_instrumental-discogs-effnet-1.pb"
+source = "url"
+adresse = "https://essentia.upf.edu/models/classification-heads/voice_instrumental/voice_instrumental-discogs-effnet-1.pb"
+empreinte = "c8033548e17c292874265db62e82a051247768d10375a35a769e7bf695f16acf"
+octets = 514458
+
+[fichiers.essentia_voix_instrumental_classes]
+repertoire = "ecoute/essentia"
+nom = "voice_instrumental-discogs-effnet-1.json"
+source = "url"
+adresse = "https://essentia.upf.edu/models/classification-heads/voice_instrumental/voice_instrumental-discogs-effnet-1.json"
+empreinte = "43ac2c3b055dfaed20f6232e0f10636c287f1c5a6e5bd02c5585860031964c8f"
+octets = 2013
+
+[fichiers.essentia_dansabilite]
+repertoire = "ecoute/essentia"
+nom = "danceability-discogs-effnet-1.pb"
+source = "url"
+adresse = "https://essentia.upf.edu/models/classification-heads/danceability/danceability-discogs-effnet-1.pb"
+empreinte = "e1251f02cdc846445e2bc1fb3fe9963e32728c5c000e009188ae47c8963cb4c4"
+octets = 514458
+
+[fichiers.essentia_dansabilite_classes]
+repertoire = "ecoute/essentia"
+nom = "danceability-discogs-effnet-1.json"
+source = "url"
+adresse = "https://essentia.upf.edu/models/classification-heads/danceability/danceability-discogs-effnet-1.json"
+empreinte = "589e61dc05f0d7935be4b5fa7ab4341e5dc7cfecc6898f83503558564790cd75"
+octets = 1989
+
+[fichiers.clap_musique]
+repertoire = "ecoute/clap"
+nom = "music_audioset_epoch_15_esc_90.14.pt"
+depot = "lukewys/laion_clap"
+revision = "b3708341862f581175dba5c356a4ebf74a9b6651"
+chemin = "music_audioset_epoch_15_esc_90.14.pt"
+empreinte = "fae3e9c087f2909c28a09dc31c8dfcdacbc42ba44c70e972b58c1bd1caf6dedd"
+octets = 2352471003
+
+[fichiers.roberta_config]
+repertoire = "ecoute/clap/roberta-base"
+nom = "config.json"
+depot = "FacebookAI/roberta-base"
+revision = "e2da8e2f811d1448a5b465c236feacd80ffbac7b"
+chemin = "config.json"
+empreinte = "ef0185e2aae6e06c5f105a285006952c340e20c7dbf43c86ec82601b13fc45e9"
+octets = 481
+
+[fichiers.roberta_vocab]
+repertoire = "ecoute/clap/roberta-base"
+nom = "vocab.json"
+depot = "FacebookAI/roberta-base"
+revision = "e2da8e2f811d1448a5b465c236feacd80ffbac7b"
+chemin = "vocab.json"
+empreinte = "9e7f63c2d15d666b52e21d250d2e513b87c9b713cfa6987a82ed89e5e6e50655"
+octets = 898823
+
+[fichiers.roberta_merges]
+repertoire = "ecoute/clap/roberta-base"
+nom = "merges.txt"
+depot = "FacebookAI/roberta-base"
+revision = "e2da8e2f811d1448a5b465c236feacd80ffbac7b"
+chemin = "merges.txt"
+empreinte = "1ce1664773c50f3e0cc8842619a93edc4624525b728b188a9e0be33b7726adc5"
+octets = 456318
+
+[fichiers.roberta_tokenizer]
+repertoire = "ecoute/clap/roberta-base"
+nom = "tokenizer.json"
+depot = "FacebookAI/roberta-base"
+revision = "e2da8e2f811d1448a5b465c236feacd80ffbac7b"
+chemin = "tokenizer.json"
+empreinte = "847bbeab6174d66a88898f729d52fa8d355fafe1bea101cf960dd404581df70e"
+octets = 1355863

@@ -1,6 +1,28 @@
 # Inventaire fonctionnel de la bascule
 
-Correspondance par lot des opérations déclarées dans les sources locales. Chaque parcours reste à valider sur la production autonome.
+Les tableaux recensent les opérations déclarées dans les sources de Studio Séquences et de Gestion. Ils indiquent le lot cible. Le détail ci-dessous distingue les opérations exécutées sur le serveur des portages à terminer.
+
+## Recette du 18 novembre 2026
+
+| Fonction | Point d’entrée du nouveau Studio | Résultat observé |
+|---|---|---|
+| Bibliothèque | Bibliothèques Image et Vidéo, `/media/groups`, API `/api/media/groups` | Deux images importées sous un compte utilisateur, ordre du groupe conservé et accès refusé depuis un autre compte. Le test de sélection multiple dans la console passe. |
+| Brouillons | `/api/{module}/drafts/{key}` | Le brouillon et ses références sont retrouvés après une nouvelle connexion. Une écriture concurrente avec une ancienne révision reçoit HTTP 409. |
+| Traduction et dialogue | `/llm/translation`, Chat → Améliorer un prompt, `/api/llm/conversations` | Une tâche Maya a produit une traduction en anglais. Le dialogue conserve ses instructions et ses références. |
+| Profil Jeu | Administration → Profils, `/api/profiles/jeu/activate` | Strata a effectué une génération en profil Jeu. Consommations observées de 18 595 et 18 737 Mio. Le profil normal a été réactivé. Le maintien simultané de tous les modèles audio et du LLM de l’ancien Gestion reste à qualifier. |
+| Audio | Transcriptions et Synthèse | Test GPU de deux voix françaises superposées sur des canaux séparés. Le fichier de recette historique `deux_voix.wav` a donné deux locuteurs avec un plafond de sept. VoiceDesign et le clonage d’une référence synthétique ont produit du WAV à 24 kHz. L’identification nominative en conditions réelles reste à rejouer. |
+| Génération | Modules Image, Vidéo, Musique | Qwen Image, H3, LTX et YuE2 ont terminé une génération après le retrait des anciens montages. |
+| OSINT | `/api/osint/documents` | Une page publique de test a été extraite par Crawl4AI, retrouvée dans Qdrant puis retirée. |
+
+## Portages ouverts
+
+| Lot | Travail nécessaire avant démantèlement |
+|---|---|
+| Écoute et Suno | Raccorder séparation, analyse, paroles, proposition, validation, comparaison et correction des prises aux tâches Musique et aux playlists. |
+| Personnages et entraînement LoRA | Porter le parcours sources → candidats → identité → légendes → dataset → entraînement → publication, puis vérifier l’annulation et la restitution du GPU. |
+| 3D et maquettes | Raccorder TRELLIS et le rendu de scène aux tâches du Studio, afficher les maillages et restaurer la scène après rechargement. |
+| Réalisation guidée | Porter le scénario, le découpage, les prises par plan, la sélection et la reprise jusqu’à l’export dans la timeline existante. |
+| Exploitation | Reconstruire tous les artefacts sur un environnement isolé, répéter les parcours de chaque famille après redémarrage de la machine, vérifier la concurrence et les échecs GPU. Établir et présenter le manifeste final avant de supprimer les éléments historiques. |
 
 ## Écrans
 

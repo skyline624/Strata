@@ -1,31 +1,23 @@
-# Cut-over: serveur-ia replaces the old system (2026-11-16)
+# Production cutover
 
-This page is the run book of the switch on the home server (Ubuntu 24.04, 2x RTX 3090, LAN address `192.168.1.33`).
-It records what runs now, what each client must change, how to go back, and how to update.
+## Current deployment on 2026-11-18
 
-## What runs now
-
-| | |
+| Item | Verified deployment |
 |---|---|
-| Folder | `/mnt/donnees/serveur-ia-prod` |
-| Code | `repo/`: clone of `main`. Image `ghcr.io/skyline624/serveur-ia:prod-2026-11-18b` (761ec3b85: Search console and companions, OSINT preview, Playwright driver permissions and missing publication dates). Previous images are kept for rollback. |
-| Compose | `repo/deploy/compose.yaml` plus `compose.prod.yaml` (next to `repo/`); `repo/deploy/.env` selects both through `COMPOSE_FILE` |
-| Address | `https://192.168.1.33` (port 443, also `https://127.0.0.1`), self-signed certificate (names `192.168.1.33`, `serveur-ia`) |
-| Data | `data/` (database, media, TLS, links to the Strata and Maya packs), `models/` (links), `engines/` (voice, strata, maya, video-h3, video-ltx, image-qwen, music-yue2), `backups/<timestamp>/` (database copies taken before an update) |
-| Weights | read only: `/mnt/donnees/strata`, `/mnt/donnees/maya/models/Maya-S24`, `voice-models/` (copy of the voice models), `/mnt/donnees/studio/modeles` (old studio weights, LoRA and the YuE2 models under `musique/`, mounted at `/studio`). Imported without copy |
-| Engine artifacts | `artifacts/` (`voice-0.1.0`, `strata-0.1.58`, `maya-1.1.56`, `video-h3-0.1.0`, `video-ltx-0.1.0`, `image-qwen-0.1.0`, `music-yue2-0.1.0`, each with its `.sha256`) |
-| Accounts, keys | `IDENTIFIANTS.txt` (mode 600, owner `pc`): the `admin` console account and one key per client |
-| Profile, modules | profile `normal`; LLM, Audio, Video, Image, Music and Search enabled. Compose profile `search` starts SearXNG and Playwright; OSINT remains a simulated console preview. |
-| Restart | `restart: unless-stopped`; the container comes back with the machine |
+| Console | `https://192.168.1.33` |
+| Source | `/mnt/donnees/serveur-ia-prod/repo`, commit `8aa7a0b`, branch `codex/prod-8aa7a0b` |
+| Image | `ghcr.io/skyline624/serveur-ia:prod-8aa7a0b`, built on the host from a Git archive |
+| Audio | Python engine `voice/0.5.0`, two separate Python environments built from the PyTorch base |
+| Mounts | All six bind mounts of the brain come from `/mnt/donnees/serveur-ia-prod`: `data`, `engines`, `models`, `import`, `voice-models`, `artifacts` |
+| Imported assets | `import/studio-autonome/verified.json` lists 58 files verified by size and SHA-256. Weights on this filesystem share their inodes with their source. The active registry points to the new import tree. |
+| Compose | `repo/deploy/compose.yaml` and `compose.prod.yaml`. The private `repo/deploy/.env` selects both files and the production tag. |
+| Account data | 12 persons and 35 voiceprints after deployment |
+| Previous working version | `prod-f144a86` uses the relocated weights. The pre-update database and Compose configuration are under `backups/projects-20261118T193648Z`. Restoring that database would discard subsequent production writes. |
+| Verification records | `builds/f144a86/` and `builds/8aa7a0b/` under the production root |
 
-`compose.prod.yaml` adds to the stock compose file: the loopback listener `127.0.0.1:443`, the read-only weight mounts, the
-artifacts mount, the studio weights mount (`/mnt/donnees/studio/modeles:/studio:ro`), `Logging__LogLevel__Microsoft.EntityFrameworkCore.Database.Command=Warning` (the stock log level prints
-every SQL command) a bounded Docker log (50 MB x 5) and `stop_grace_period: 120s`: with Maya loaded, a 10 s stop made Docker kill the container
-(exit 137, a zombie `maya` process, the cards held until it went away). Stop it with a loaded engine only through
-`docker compose stop`, and give it the time.
+The previous services and their historical storage remain on the host. Decommissioning requires the remaining functional recipes, a clean rebuild and machine reboot, and approval of the final deletion manifest. The sections below record earlier deployments and client configuration. Use the table above for the currently deployed image and model locations.
 
-The certificate to trust on clients is `/mnt/donnees/serveur-ia-prod/data/tls/cert.pem`. The old Caddy root certificate
-(under `/mnt/donnees/gestion/donnees/caddy`) is of no use any more.
+The console certificate is available at `/mnt/donnees/serveur-ia-prod/data/tls/cert.pem`.
 
 ## Behaviour to know
 

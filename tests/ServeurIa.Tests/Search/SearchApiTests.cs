@@ -482,6 +482,9 @@ public class SearchApiTests
         using var client = await brain.KeyClientAsync("search");
 
         var started = await brain.StartResearchAsync(client, new { question = "anything" });
+        // The research row is written first. The event stream closes once the task has also finished.
+        using var events = await client.GetAsync($"/api/tasks/{started.GetProperty("taskId").GetGuid()}/events");
+        events.EnsureSuccessStatusCode();
         var failed = await SearchBrain.WaitResearchAsync(client, started.GetProperty("id").GetGuid(), "Failed");
 
         Assert.Contains("Web search failed", failed.GetProperty("error").GetString(), StringComparison.Ordinal);
