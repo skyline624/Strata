@@ -318,7 +318,7 @@ test('generating speech posts to /v1/audio/speech and offers the result', async 
   expect(audioMock().speechCalls[0]).toEqual({
     model: 'qwen3-tts-1.7b-customvoice',
     input: 'Bonjour le monde',
-    voice: 'serena',
+    voice: 'vivian',
     response_format: 'wav',
     speed: 1,
     language: 'auto',

@@ -83,7 +83,7 @@ export function audioMock(): AudioMockState {
       pendingSummaries: [],
       voices: [],
       builtin: [
-        { id: 'serena', language: 'auto', model: 'qwen3-tts-1.7b-customvoice', cloning: false },
+        { id: 'vivian', language: 'auto', model: 'qwen3-tts-1.7b-customvoice', cloning: false },
         { id: 'ryan', language: 'auto', model: 'qwen3-tts-1.7b-customvoice', cloning: false },
         { id: 'qwen3-clone', language: 'auto', model: 'qwen3-tts-1.7b-base', cloning: true },
       ],

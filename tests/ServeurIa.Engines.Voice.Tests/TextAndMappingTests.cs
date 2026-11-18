@@ -52,8 +52,8 @@ public class TextAndMappingTests
     [Fact]
     public void QwenResolvesFrenchAndLegacyVoiceIds()
     {
-        Assert.Equal("serena", Synthesizer.ResolveVoice(""));
-        Assert.Equal("serena", Synthesizer.ResolveVoice("ff_siwis"));
+        Assert.Equal("vivian", Synthesizer.ResolveVoice(""));
+        Assert.Equal("vivian", Synthesizer.ResolveVoice("ff_siwis"));
         Assert.Equal("vivian", Synthesizer.ResolveVoice("VIVIAN"));
         Assert.Equal("french", Synthesizer.ResolveLanguage("fr-FR", ""));
         Assert.Equal("french", Synthesizer.ResolveLanguage("", "FF_SIWIS"));

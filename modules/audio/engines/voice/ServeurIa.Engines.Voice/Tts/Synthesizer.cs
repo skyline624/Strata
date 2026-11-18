@@ -21,7 +21,8 @@ public sealed class Synthesizer(IOptions<VoiceOptions> options, OnnxRuntimeSelec
     public const string PresetModel = "qwen3-tts-1.7b-customvoice";
     public const string CloneModel = "qwen3-tts-1.7b-base";
     private const int MaxReferenceSeconds = 20;
-    private static readonly string[] Presets = ["serena", "ryan", "aiden", "vivian", "eric", "dylan", "uncle_fu", "ono_anna", "sohee"];
+    private const string DefaultVoice = "vivian";
+    private static readonly string[] Presets = [DefaultVoice, "ryan", "aiden", "serena", "eric", "dylan", "uncle_fu", "ono_anna", "sohee"];
     private static readonly Dictionary<string, string> Languages = new(StringComparer.OrdinalIgnoreCase)
     {
         ["en"] = "english", ["fr"] = "french", ["de"] = "german", ["it"] = "italian",
@@ -118,7 +119,7 @@ public sealed class Synthesizer(IOptions<VoiceOptions> options, OnnxRuntimeSelec
     {
         var preset = Presets.FirstOrDefault(id => id.Equals(voice, StringComparison.OrdinalIgnoreCase));
         return preset ?? (voice.Length == 0 || LegacyLanguage(voice.ToLowerInvariant()) is not null
-            ? "serena"
+            ? DefaultVoice
             : throw new ArgumentException($"unknown Qwen3-TTS voice '{voice}'"));
     }
 
