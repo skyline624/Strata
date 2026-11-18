@@ -25,7 +25,7 @@ models:
     revision: 2113f27d685916e4963627c86699e3fb1e61470a
     license: { id: mit, url: "https://github.com/openai/whisper/blob/main/LICENSE" }
     files:
-      - { path: turbo-encoder.int8.onnx, bytes: 674716477, sha256: 1944cc0d1c50724b2437887519bae67e9bae48dcee794efbf604db3861c5e50e }
+      - { path: turbo-encoder.int8.onnx, bytes: 674716477, sha256: 1944cc0d1c50724b2437887519bae67e9bae48dcee794efbf604db8461c5e50e }
       - { path: turbo-decoder.int8.onnx, bytes: 361152887, sha256: 0f5e075e6d6a4ea709e62b3664ded0b65ed0ce0359b1d83c1eafa3834e73648a }
       - { path: turbo-tokens.txt, bytes: 816730, sha256: b34b360dbb493e781e479794586d661700670d65564001f23024971d1f2fa126 }
   - id: parakeet-tdt-0.6b-v3-int8
