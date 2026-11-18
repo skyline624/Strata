@@ -24,6 +24,9 @@ class Qwen(Pipeline):
         options = ort.SessionOptions()
         options.intra_op_num_threads = threads
         options.log_severity_level = 3
+        if provider == "CPUExecutionProvider":
+            # LayerNorm fusion on these FP16 graphs can invalidate the CPU precision casts.
+            options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_BASIC
         for name in ("text_embed", "codec_embed", "code_predictor", "residual_embed", "tok_decoder",
                      "tok_encoder", "speaker_encoder", "talker_cache"):
             graph = model_dir / f"{name}.onnx"
@@ -31,17 +34,29 @@ class Qwen(Pipeline):
             if session is not None and session.get_providers()[0] != provider:
                 raise RuntimeError(f"{graph.name} could not initialize {provider}")
             setattr(self, name, session)
-        self._past_names = [item.name for item in self.talker_cache.get_inputs()][3:]
+        inputs = self.talker_cache.get_inputs()
+        self._past_names = [item.name for item in inputs][3:]
+        self._input_dtypes = {item.name: np.float16 if item.type == "tensor(float16)" else None for item in inputs}
         self._outputs = [item.name for item in self.talker_cache.get_outputs()]
+        hidden_type = self.code_predictor.get_inputs()[0].type
+        self._predictor_dtype = np.float16 if hidden_type == "tensor(float16)" else np.float32
+
+    def predict_residual(self, talker_hidden, codec_ids):
+        return self.code_predictor.run(None, {
+            "talker_hidden": np.asarray(talker_hidden, dtype=self._predictor_dtype),
+            "codec_ids": np.asarray(codec_ids, dtype=np.int64),
+        })[0]
 
     def talker_cache_step(self, inputs_embeds, position_ids, attention_mask, past):
+        feed = {"inputs_embeds": inputs_embeds, "position_ids": position_ids, "attention_mask": attention_mask}
+        feed.update(zip(self._past_names, past, strict=True))
+        feed = {name: np.ascontiguousarray(value, dtype=self._input_dtypes[name]) if isinstance(value, np.ndarray)
+                else value for name, value in feed.items()}
         if self.provider == "CPUExecutionProvider":
-            return super().talker_cache_step(inputs_embeds, position_ids, attention_mask, past)
+            logits, hidden, *cache = self.talker_cache.run(None, feed)
+            return logits, hidden, cache
         binding = self.talker_cache.io_binding()
-        for name, value in (("inputs_embeds", inputs_embeds), ("position_ids", position_ids),
-                            ("attention_mask", attention_mask)):
-            binding.bind_cpu_input(name, np.ascontiguousarray(value))
-        for name, value in zip(self._past_names, past, strict=True):
+        for name, value in feed.items():
             if isinstance(value, np.ndarray):
                 binding.bind_cpu_input(name, value)
             else:

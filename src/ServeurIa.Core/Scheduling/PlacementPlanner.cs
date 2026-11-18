@@ -151,7 +151,8 @@ public static class PlacementPlanner
             .Where(c => c.FreeMib >= need.VramMib)
             .OrderByDescending(c => c.FreeMib)
             .ThenBy(c => c.Index)
-            .Take(need.GpuMin)
+            // A zero minimum permits CPU fallback. Use an available card without evicting for it.
+            .Take(need.GpuMin == 0 ? need.Engine.Requirements.Gpus.Max : need.GpuMin)
             .Select(c => c.Index)
             .ToList();
         return chosen.Count < need.GpuMin ? null : chosen;
