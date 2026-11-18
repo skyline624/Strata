@@ -16,12 +16,21 @@ Les tableaux recensent les opérations déclarées dans les sources de Studio S�
 
 ## Portages ouverts
 
+La version `ca20f22d6` expose les quatre parcours dans la console. Recette réalisée dans Chrome avec un compte utilisateur temporaire sur le serveur à deux RTX 3090.
+
+| Parcours | Vérification |
+|---|---|
+| `/music/listen` | Import d’une prise WAV, écoute, sélection du morceau de destination et relecture de l’identifiant de la prise retenue dans la playlist. |
+| `/image/characters` | Sélection d’une image de la bibliothèque, saisie de l’identité et de la légende, téléchargement du ZIP et vérification de l’image et de la ligne de `metadata.csv`, y compris les guillemets. |
+| `/image/scene` | Placement d’un cube, export GLB, enregistrement du rendu PNG en bibliothèque et récupération de sa position après rechargement. |
+| `/video/guided` | Découpage du scénario en trois plans, suspension des nouveaux lancements et reprise des plans sauvegardés après rechargement. Quatre prises générées avec LTX 2.5, remplacement de la prise du deuxième plan, vérification de l’ordre des trois séquences retenues et lecture HTTP de l’export 720p. |
+
 | Lot | Travail nécessaire avant démantèlement |
 |---|---|
-| Écoute et Suno | Raccorder séparation, analyse, paroles, proposition, validation, comparaison et correction des prises aux tâches Musique et aux playlists. |
-| Personnages et entraînement LoRA | Porter le parcours sources → candidats → identité → légendes → dataset → entraînement → publication, puis vérifier l’annulation et la restitution du GPU. |
-| 3D et maquettes | Raccorder TRELLIS et le rendu de scène aux tâches du Studio, afficher les maillages et restaurer la scène après rechargement. |
-| Réalisation guidée | Porter le scénario, le découpage, les prises par plan, la sélection et la reprise jusqu’à l’export dans la timeline existante. |
+| Écoute et Suno | Raccorder la séparation, l’analyse et la transcription. Générer, valider et corriger la proposition à partir des mesures. La comparaison et la rédaction disponibles sont manuelles. |
+| Personnages et entraînement LoRA | Raccorder la préparation automatique des candidats, l’entraînement et la publication du checkpoint. Vérifier l’annulation et la restitution du GPU. |
+| 3D et maquettes | Raccorder la génération et le texturage TRELLIS, la réouverture des maillages et le rendu serveur. La maquette actuelle assemble des primitives et effectue le rendu dans le navigateur. |
+| Réalisation guidée | Vérifier la reprise après redémarrage de la machine. Orchestrer les lancements successifs. |
 | Exploitation | Reconstruire tous les artefacts sur un environnement isolé, répéter les parcours de chaque famille après redémarrage de la machine, vérifier la concurrence et les échecs GPU. Établir et présenter le manifeste final avant de supprimer les éléments historiques. |
 
 ## Écrans
