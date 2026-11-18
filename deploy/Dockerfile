@@ -74,6 +74,7 @@ COPY --from=brain /out/app /opt/serveur-ia/app
 # The NuGet driver ships owner-only execution; the brain runs as sia.
 RUN chmod 755 /opt/serveur-ia/app/.playwright/node/linux-x64/node
 COPY --from=web /src/web/dist /opt/serveur-ia/app/wwwroot
+COPY deploy/modules/client.py deploy/modules/worker.py /opt/serveur-ia/app/module-workers/
 COPY --from=sdk /wheels /opt/serveur-ia/app/sdk
 
 RUN /opt/venv-main/bin/pip install --no-cache-dir /opt/serveur-ia/app/sdk/*.whl

@@ -28,6 +28,11 @@ public sealed class SearchModule : IBrainModule
     public void AddServices(IServiceCollection services, IConfiguration configuration)
     {
         services.Configure<SearchOptions>(configuration.GetSection("Search"));
+        if (configuration.GetValue<bool>("Search:NativeWorkers"))
+        {
+            Infrastructure.Hosting.ModuleWorker.Register(services, "searxng", 18080);
+            Infrastructure.Hosting.ModuleWorker.Register(services, "playwright", 13000, configuration.GetValue("Search:BrowserProxyPort", 3128));
+        }
         services.AddSafeFetcher();
         services.AddSingleton<IModelContributor, SearchModelContributor>();
         services.AddHttpClient(SearxngProvider.HttpClientName, client => client.Timeout = TimeSpan.FromSeconds(20));

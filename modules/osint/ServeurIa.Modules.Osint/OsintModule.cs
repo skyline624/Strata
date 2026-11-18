@@ -43,6 +43,11 @@ public sealed class OsintModule : IBrainModule
     public void AddServices(IServiceCollection services, IConfiguration configuration)
     {
         services.Configure<OsintOptions>(configuration.GetSection("Osint"));
+        if (configuration.GetValue<bool>("Osint:NativeDocuments"))
+        {
+            Infrastructure.Hosting.ModuleWorker.Register(services, "crawl4ai", 11235);
+            Infrastructure.Hosting.ModuleWorker.Register(services, "qdrant", 16333);
+        }
         services.AddSingleton<IModelContributor, OsintModelContributor>();
         services.AddHttpClient(SpiderFootClient.HttpClientName, (sp, client) =>
         {
