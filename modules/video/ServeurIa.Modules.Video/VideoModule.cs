@@ -31,6 +31,8 @@ public sealed class VideoModule : IBrainModule
         services.AddSingleton<SequenceService>();
         services.AddSingleton<MontageService>();
         services.AddHostedService<InterruptedJobs>();
+        services.AddSingleton<GuidedDirector>();
+        services.AddHostedService(sp => sp.GetRequiredService<GuidedDirector>());
     }
 
     public void MapEndpoints(IEndpointRouteBuilder endpoints)
@@ -40,6 +42,7 @@ public sealed class VideoModule : IBrainModule
             .RequireAuthorization(Scopes.Policy(Scopes.Video))
             .WithVideoErrors();
         video.MapSequenceEndpoints();
+        GuidedDirector.Map(video);
 
         video.MapGet("/models", (VideoModels models, CancellationToken ct) => models.ListAsync(ct));
         video.MapPost("/prompt/ref2va", (Ref2VaRequest request) => Ref2Va.Compose(request));

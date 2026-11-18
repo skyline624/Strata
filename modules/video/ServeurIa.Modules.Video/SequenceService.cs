@@ -34,7 +34,7 @@ public sealed class SequenceService(
     private static readonly string[] Roles = ["", "structure", "character", "style"];
 
     /// <summary>Records the request and starts it. Mode, model and media are checked here, so a bad request is refused before any task exists.</summary>
-    public async Task<Sequence> StartAsync(Guid accountId, SequenceBody body, CancellationToken ct)
+    public async Task<Sequence> StartAsync(Guid accountId, SequenceBody body, CancellationToken ct, Guid? reservedId = null)
     {
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<BrainDbContext>();
@@ -146,6 +146,7 @@ public sealed class SequenceService(
         var task = await tasks.CreateAsync(accountId, VideoModels.Module, "sequence", TaskPriority.Batch, ct);
         var sequence = new Sequence
         {
+            Id = reservedId ?? Guid.NewGuid(),
             AccountId = accountId,
             EngineId = route.EngineId,
             ModelId = route.ModelId,
