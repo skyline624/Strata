@@ -1,4 +1,13 @@
 {
+  "translation": {
+    "title": "Traduction libre",
+    "source": "Langue source",
+    "auto": "Détection automatique",
+    "target": "Langue cible",
+    "text": "Texte à traduire",
+    "submit": "Traduire",
+    "task": "Tâche de traduction"
+  },
   "app": {
     "name": "Serveur IA"
   },
@@ -774,6 +783,7 @@
       "searchPlaceholder": "Rechercher un prompt, un fichier…",
       "filter": "Filtrer par type",
       "import": "Importer",
+      "importFailures": "Échec de l’import pour {{names}}.",
       "importFile": "Importer un fichier",
       "detail": "Détail du média",
       "closePanel": "Fermer le panneau",

@@ -14,6 +14,7 @@ import { TasksPage } from '../core/tasks/TasksPage'
 import { audioRoute } from '../modules/audio/routes'
 import { imageRoute } from '../modules/image/routes'
 import { LlmPage } from '../modules/llm/LlmPage'
+import { TranslationPage } from '../modules/llm/TranslationPage'
 import { musicRoute } from '../modules/music/routes'
 import { OsintPage } from '../modules/osint/OsintPage'
 import { searchRoute } from '../modules/search/routes'
@@ -36,6 +37,7 @@ export const routes: RouteObject[] = [
           { path: 'integrations', element: <IntegrationsPage /> },
           { path: 'tasks/:id', element: <TaskDetailPage /> },
           { path: 'llm', element: <LlmPage /> },
+          { path: 'llm/translation', element: <TranslationPage /> },
           audioRoute,
           videoRoute,
           imageRoute,

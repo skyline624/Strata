@@ -1,4 +1,13 @@
 {
+  "translation": {
+    "title": "Translation",
+    "source": "Source language",
+    "auto": "Detect automatically",
+    "target": "Target language",
+    "text": "Text to translate",
+    "submit": "Translate",
+    "task": "Translation task"
+  },
   "app": {
     "name": "Serveur IA"
   },
@@ -774,6 +783,7 @@
       "searchPlaceholder": "Search a prompt, a file…",
       "filter": "Filter by type",
       "import": "Import",
+      "importFailures": "Import failed for {{names}}.",
       "importFile": "Import a file",
       "detail": "Media details",
       "closePanel": "Close the panel",

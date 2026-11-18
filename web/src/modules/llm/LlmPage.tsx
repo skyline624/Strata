@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useSearchParams } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { PageHeader } from '../../ui/PageHeader'
 import { ChatPane } from './ChatPane'
 import { ConversationList } from './ConversationList'
@@ -20,7 +20,7 @@ export function LlmPage() {
 
   return (
     <>
-      <PageHeader title={t('llm.title')} description={t('llm.subtitle')} />
+      <PageHeader title={t('llm.title')} description={t('llm.subtitle')} actions={<Link to="/llm/translation">{t('translation.title')}</Link>} />
       <div className={s.layout}>
         <ConversationList
           activeId={activeId}

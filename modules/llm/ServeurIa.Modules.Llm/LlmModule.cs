@@ -47,5 +47,6 @@ public sealed class LlmModule : IBrainModule
         ModelEndpoints.Map(v1);
 
         ConversationEndpoints.Map(endpoints.MapGroup("/api/llm/conversations").WithTags("LLM").RequireAuthorization(policy));
+        TranslationEndpoints.Map(endpoints.MapGroup("/api/llm/translations").WithTags("LLM").RequireAuthorization(policy));
     }
 }
