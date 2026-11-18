@@ -64,7 +64,7 @@ def install_image(engine, root):
 
 def install(engine, home, env):
     root = home/"module-runtimes"
-    artifact = install_image(engine, root)
+    artifact = install_image(engine, root).resolve(strict=True)
     user = "sia-" + engine
     try:
         uid = pwd.getpwnam(user).pw_uid
@@ -106,7 +106,7 @@ def install(engine, home, env):
     if engine=="qdrant":
         if not env.get("SERVEURIA_QDRANT_KEY"):raise ValueError("SERVEURIA_QDRANT_KEY is required")
         key=("QDRANT__SERVICE__API_KEY",env["SERVEURIA_QDRANT_KEY"])
-        settings.extend(["QDRANT__STORAGE__STORAGE_PATH=/state/storage","QDRANT__STORAGE__SNAPSHOTS_PATH=/state/snapshots","QDRANT__SERVICE__HOST=127.0.0.1","QDRANT__TELEMETRY_DISABLED=true"])
+        settings.extend(["QDRANT__STORAGE__STORAGE_PATH=/state/storage","QDRANT__STORAGE__SNAPSHOTS_PATH=/state/snapshots","QDRANT__AUDIT__DIR=/state/storage/audit","QDRANT__SERVICE__HOST=127.0.0.1","QDRANT__TELEMETRY_DISABLED=true"])
     if key:
         if not re.fullmatch(r"[A-Za-z0-9_+=/.-]+",key[1]):raise ValueError("Unsupported environment-file key encoding")
         secret = conf/"worker.env"
