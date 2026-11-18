@@ -206,6 +206,26 @@ namespace ServeurIa.Infrastructure.Persistence.Migrations
                     b.ToTable("Models", (string)null);
                 });
 
+            modelBuilder.Entity("ServeurIa.Core.Domain.ProjectDraft", b =>
+                {
+                    b.Property<Guid>("AccountId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Key")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Content")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("Revision")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("AccountId", "Key");
+
+                    b.ToTable("ProjectDrafts", (string)null);
+                });
+
             modelBuilder.Entity("ServeurIa.Core.Domain.Setting", b =>
                 {
                     b.Property<string>("Key")
@@ -367,6 +387,48 @@ namespace ServeurIa.Infrastructure.Persistence.Migrations
                         .IsUnique();
 
                     b.ToTable("MediaAssets", (string)null);
+                });
+
+            modelBuilder.Entity("ServeurIa.Core.Media.MediaGroup", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("AccountId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AccountId");
+
+                    b.ToTable("MediaGroups", (string)null);
+                });
+
+            modelBuilder.Entity("ServeurIa.Core.Media.MediaGroupItem", b =>
+                {
+                    b.Property<Guid>("GroupId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("MediaId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("GroupId", "MediaId");
+
+                    b.HasIndex("MediaId");
+
+                    b.ToTable("MediaGroupItems", (string)null);
                 });
 
             modelBuilder.Entity("ServeurIa.Modules.Audio.Domain.Person", b =>
@@ -1303,6 +1365,15 @@ namespace ServeurIa.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("ServeurIa.Core.Domain.ProjectDraft", b =>
+                {
+                    b.HasOne("ServeurIa.Core.Domain.Account", null)
+                        .WithMany()
+                        .HasForeignKey("AccountId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("ServeurIa.Core.Domain.TaskRecord", b =>
                 {
                     b.HasOne("ServeurIa.Core.Domain.Account", null)
@@ -1326,6 +1397,30 @@ namespace ServeurIa.Infrastructure.Persistence.Migrations
                     b.HasOne("ServeurIa.Core.Domain.Account", null)
                         .WithMany()
                         .HasForeignKey("AccountId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("ServeurIa.Core.Media.MediaGroup", b =>
+                {
+                    b.HasOne("ServeurIa.Core.Domain.Account", null)
+                        .WithMany()
+                        .HasForeignKey("AccountId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("ServeurIa.Core.Media.MediaGroupItem", b =>
+                {
+                    b.HasOne("ServeurIa.Core.Media.MediaGroup", null)
+                        .WithMany("Items")
+                        .HasForeignKey("GroupId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("ServeurIa.Core.Media.MediaAsset", null)
+                        .WithMany()
+                        .HasForeignKey("MediaId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
@@ -1524,6 +1619,11 @@ namespace ServeurIa.Infrastructure.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("ParentSequenceId")
                         .OnDelete(DeleteBehavior.SetNull);
+                });
+
+            modelBuilder.Entity("ServeurIa.Core.Media.MediaGroup", b =>
+                {
+                    b.Navigation("Items");
                 });
 #pragma warning restore 612, 618
         }

@@ -83,10 +83,12 @@ def stage(root):
                         shutil.copyfileobj(src, tmp)
                 os.replace(tmp.name, target)
         actual = checksum(target)
+        source_digest = actual if source.samefile(target) else checksum(source)
         if digest is None:
-            digest = actual if source.samefile(target) else checksum(source)
+            digest = source_digest
             size = source.stat().st_size
-        if actual.lower() != digest.lower() or target.stat().st_size != size:
+        if (source_digest != actual or actual.lower() != digest.lower() or
+                source.stat().st_size != size or target.stat().st_size != size):
             raise ValueError(f"Integrity check failed: {target}")
         manifest[original] = {"path": "/import/" + target.relative_to(root / "import").as_posix(), "sha256": actual, "bytes": size}
         print(f"{len(manifest)} verified", flush=True)

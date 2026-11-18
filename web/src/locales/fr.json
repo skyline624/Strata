@@ -1,4 +1,21 @@
 {
+  "mediaGroups": {
+    "title": "Groupes de médias",
+    "group": "Groupe",
+    "new": "Nouveau groupe",
+    "name": "Nom du groupe",
+    "previous": "Précédent",
+    "next": "Suivant",
+    "selected": "Médias sélectionnés · {{count}}",
+    "save": "Enregistrer le groupe",
+    "remove": "Supprimer le groupe",
+    "confirm": "Supprimer ce groupe de la bibliothèque ? Les médias seront conservés."
+  },
+  "draft": {
+    "conflict": "Ce brouillon a changé dans une autre session. Votre copie est conservée sur cet appareil.",
+    "useServer": "Charger la version du serveur",
+    "offline": "Impossible de synchroniser le brouillon."
+  },
   "translation": {
     "title": "Traduction libre",
     "source": "Langue source",

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode, type Ref } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { Button } from '../../ui/Button'
 import { Icon } from '../../ui/Icon'
 import { Notice } from '../../ui/Notice'
@@ -72,6 +73,7 @@ export function LibraryToolbar({ query, onQuery, filters, filter, onFilter, onIm
         ))}
       </div>
       <span className={s.spacer} />
+      <Link to="/media/groups">{t('mediaGroups.title')}</Link>
       <Button
         icon="upload"
         loading={importing || batch}

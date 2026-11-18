@@ -16,6 +16,7 @@ import { imageRoute } from '../modules/image/routes'
 import { LlmPage } from '../modules/llm/LlmPage'
 import { TranslationPage } from '../modules/llm/TranslationPage'
 import { musicRoute } from '../modules/music/routes'
+import { GroupsPage } from '../modules/media/GroupsPage'
 import { OsintPage } from '../modules/osint/OsintPage'
 import { searchRoute } from '../modules/search/routes'
 import { videoRoute } from '../modules/video/routes'
@@ -41,6 +42,7 @@ export const routes: RouteObject[] = [
           audioRoute,
           videoRoute,
           imageRoute,
+          { path: 'media/groups', element: <GroupsPage /> },
           musicRoute,
           searchRoute,
           { path: 'osint', element: <RequireAdmin />, children: [{ index: true, element: <OsintPage /> }] },

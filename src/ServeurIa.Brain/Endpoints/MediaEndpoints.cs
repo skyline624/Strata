@@ -47,6 +47,7 @@ public static class MediaEndpoints
     public static RouteGroupBuilder MapMediaEndpoints(this RouteGroupBuilder api)
     {
         var group = api.MapGroup("/media").WithTags("Media").RequireMediaAccess();
+        MediaGroupEndpoints.Map(group);
         group.AddEndpointFilter(async (context, next) =>
         {
             try

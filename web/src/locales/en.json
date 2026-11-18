@@ -1,4 +1,21 @@
 {
+  "mediaGroups": {
+    "title": "Media groups",
+    "group": "Group",
+    "new": "New group",
+    "name": "Group name",
+    "previous": "Previous",
+    "next": "Next",
+    "selected": "Selected media · {{count}}",
+    "save": "Save group",
+    "remove": "Delete group",
+    "confirm": "Delete this library group? Its media will be kept."
+  },
+  "draft": {
+    "conflict": "This draft changed in another session. Your copy is retained on this device.",
+    "useServer": "Load server version",
+    "offline": "Could not sync the draft."
+  },
   "translation": {
     "title": "Translation",
     "source": "Source language",
