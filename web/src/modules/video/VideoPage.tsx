@@ -47,6 +47,7 @@ export function VideoPage() {
       activity={activity}
       tabs={[
         { key: 'create', icon: 'sparkle' },
+        { key: 'guided', icon: 'folder' },
         { key: 'library', icon: 'folder', count: library.items.length },
         { key: 'montage', icon: 'scissors' },
       ]}

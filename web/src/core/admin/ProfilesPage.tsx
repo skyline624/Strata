@@ -90,6 +90,7 @@ export function ProfilesPage() {
   const { t } = useTranslation()
   const profiles = useProfiles()
   const activate = useActivateProfile()
+  const game = useCreateProfile()
   const del = useDeleteProfile()
   const toast = useToast()
   const [creating, setCreating] = useState(false)
@@ -102,6 +103,11 @@ export function ProfilesPage() {
     <>
       <div className={s.toolbar}>
         <p className={s.muted}>{t('profiles.intro')}</p>
+        {profiles.data && !profiles.data.some(p => p.name === 'jeu') && (
+          <Button loading={game.isPending} onClick={() => game.mutate({
+            name: 'jeu', engineArgsProfile: 'game', allowedEngines: { any: ['maya', 'strata', 'voice'] },
+          }, { onError: fail })}>{t('profiles.addGame')}</Button>
+        )}
         <Button
           variant="primary"
           icon="plus"

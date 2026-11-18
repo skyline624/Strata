@@ -91,13 +91,10 @@ export function LibraryPage() {
     toast.show(t('video.library.deleted'))
     document.getElementById('library-q')?.focus()
   }
-  const importFile = (file: File) => {
-    upload.mutate(file, {
-      onSuccess: () => {
-        setFilter('all')
-        toast.show(t('video.library.imported', { name: file.name }))
-      },
-    })
+  const importFile = async (file: File) => {
+    await upload.mutateAsync(file)
+    setFilter('all')
+    toast.show(t('video.library.imported', { name: file.name }))
   }
 
   // Arrow keys walk the grid (a listener, not a prop: the grid itself is not an interactive element).

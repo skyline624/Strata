@@ -1,0 +1,31 @@
+# SpiderFoot 4.0.0 asks for versions of 2021 (lxml<5, PyYAML<6...) that do not build on Python 3.12; these are the closest ones that do.
+# Keep the exact versions: rebuild, run the smoke test of docs/modules/osint.md, then change them.
+adblockparser>=0.7,<1
+dnspython>=2.1.0,<3
+ExifRead>=2.3.2,<4
+CherryPy>=18.6.1,<19
+cherrypy-cors>=1.6,<2
+Mako>=1.1.5,<2
+beautifulsoup4>=4.10.0,<5
+lxml>=4.9.4,<6
+# SpiderFoot 4 calls IPAddress.is_private(), removed in netaddr 1.x.
+netaddr==0.10.1
+pysocks>=1.7.1,<2
+requests>=2.26.0,<3
+ipwhois>=1.1.0,<1.2.0
+ipaddr>=2.2.0,<3
+phonenumbers>=8.12.34,<9
+pygexf>=0.2.2,<0.3
+PyPDF2>=1.26.0,<2
+python-whois>=0.7.3,<0.9
+secure>=0.3.0,<0.4.0
+pyOpenSSL>=21.0.0,<25
+python-docx>=0.8.11,<2
+python-pptx>=0.6.21,<2
+networkx>=2.6.3,<3
+cryptography>=3.4.8,<44
+publicsuffixlist>=0.7.9,<2
+openpyxl>=3.0.9,<4
+pyyaml>=6,<7
+future>=1.0
+setuptools<81

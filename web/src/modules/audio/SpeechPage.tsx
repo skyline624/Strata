@@ -20,12 +20,14 @@ export function SpeechPage() {
   const speech = useSpeech()
   const [text, setText] = useState('')
   const [voice, setVoice] = useState('')
+  const [description, setDescription] = useState('')
   const [speed, setSpeed] = useState('1')
   const [audioUrl, setAudioUrl] = useState<string | null>(null)
 
   const builtins = builtin.data ?? []
+  const presets = builtins.filter((item) => !item.cloning)
   const references = refs.data ?? []
-  const chosen = voice || builtins[0]?.id || ''
+  const chosen = voice || presets[0]?.id || (references[0] ? `${REF}${references[0].id}` : '')
 
   // Free the previous result when a new one replaces it or the page goes away.
   useEffect(
@@ -39,6 +41,10 @@ export function SpeechPage() {
     e.preventDefault()
     if (!text.trim() || !chosen) return
     const req: SpeechRequest = { model: '', input: text.trim(), voice: chosen, response_format: 'wav' }
+    if (chosen === 'qwen3-voice-design') {
+      if (!description.trim()) return
+      req.instructions = description.trim()
+    }
     const speedValue = Number(speed)
     if (speedValue > 0) req.speed = speedValue
     if (chosen.startsWith(REF)) {
@@ -88,7 +94,7 @@ export function SpeechPage() {
             }}
           >
             <optgroup label={t('audio.speech.builtinVoices')}>
-              {builtins.map((b) => (
+              {presets.map((b) => (
                 <option key={b.id} value={b.id}>
                   {b.id} ({b.language})
                 </option>
@@ -104,6 +110,10 @@ export function SpeechPage() {
               </optgroup>
             )}
           </SelectField>
+          {chosen === 'qwen3-voice-design' && (
+            <TextField label={t('audio.speech.voiceDescription')} value={description} required maxLength={2000}
+              onChange={(e) => setDescription(e.target.value)} />
+          )}
           <TextField
             label={t('audio.speech.speed')}
             type="number"

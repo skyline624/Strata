@@ -10,6 +10,7 @@
     <ProjectReference Include="../../modules/image/ServeurIa.Modules.Image/ServeurIa.Modules.Image.csproj" />
     <ProjectReference Include="../../modules/music/ServeurIa.Modules.Music/ServeurIa.Modules.Music.csproj" />
     <ProjectReference Include="../../modules/search/ServeurIa.Modules.Search/ServeurIa.Modules.Search.csproj" />
+    <ProjectReference Include="../../modules/osint/ServeurIa.Modules.Osint/ServeurIa.Modules.Osint.csproj" />
   </ItemGroup>
 
   <ItemGroup>

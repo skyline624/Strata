@@ -9,6 +9,33 @@ namespace ServeurIa.Tests.Llm;
 
 public class ConversationAndClientTests
 {
+    [Fact]
+    public async Task GuidedConversationsRestoreThePromptInstructionsOnReopen()
+    {
+        using var factory = new BrainFactory();
+        using var admin = await factory.AdminAsync();
+        var created = await CreateAsync(admin, new { guidePrompt = true, title = "Atelier" });
+        var id = created.GetProperty("id").GetGuid();
+        var detail = await admin.GetFromJsonAsync<JsonElement>($"/api/llm/conversations/{id}");
+        Assert.Equal("system", detail.GetProperty("messages")[0].GetProperty("role").GetString());
+        Assert.Equal(HttpStatusCode.Created, (await admin.PostAsJsonAsync($"/api/llm/conversations/{id}/messages",
+            new { role = "user", content = "Un paysage.", images = Array.Empty<string>() })).StatusCode);
+    }
+
+    [Fact]
+    public async Task TranslationRequiresASupportedTargetAndNonEmptyText()
+    {
+        using var factory = new BrainFactory();
+        using var admin = await factory.AdminAsync();
+        var languages = await admin.GetFromJsonAsync<string[]>("/api/llm/translations/languages");
+        Assert.Contains("fr", languages!);
+        foreach (var body in new[] { new { text = "Bonjour", target = "invented" }, new { text = " ", target = "fr" } })
+        {
+            using var response = await admin.PostAsJsonAsync("/api/llm/translations", body);
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        }
+    }
+
     private static async Task<JsonElement> CreateAsync(HttpClient client, object body)
     {
         var response = await client.PostAsJsonAsync("/api/llm/conversations", body);

@@ -435,7 +435,7 @@ describe('Musique > Créer', () => {
     signInAsAdmin()
     renderApp('/music/create')
     expect(await screen.findByRole('link', { name: new RegExp(t('music.spaces.create.title')) })).toHaveAttribute('aria-current', 'page')
-    expect(screen.getAllByText(t('music.soonBadge'))).toHaveLength(1)
+    expect(screen.getByRole('link', { name: t('music.spaces.listen.title') })).toHaveAttribute('href', '/music/listen')
     expect(screen.getByText((c) => c.startsWith('2 sections · '))).toBeInTheDocument()
   })
 })

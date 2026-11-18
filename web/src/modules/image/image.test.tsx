@@ -285,8 +285,12 @@ test('importing an image adds it to the library', async () => {
   renderApp('/image/library')
 
   expect(await screen.findByText(t('image.library.emptyTitle'))).toBeInTheDocument()
-  await user.upload(screen.getByLabelText(t('studio.library.importFile')), new File([new Uint8Array([1, 2])], 'moodboard.png', { type: 'image/png' }))
+  await user.upload(screen.getByLabelText(t('studio.library.importFile')), [
+    new File([new Uint8Array([1, 2])], 'moodboard.png', { type: 'image/png' }),
+    new File([new Uint8Array([3, 4])], 'texture.png', { type: 'image/png' }),
+  ])
   expect(await screen.findByRole('button', { name: 'moodboard.png' })).toBeInTheDocument()
+  expect(await screen.findByRole('button', { name: 'texture.png' })).toBeInTheDocument()
 })
 
 test('a card opens the panel (in the URL), Escape closes it', async () => {

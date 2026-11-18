@@ -41,6 +41,8 @@ export function ImagePage() {
       activity={activity}
       tabs={[
         { key: 'create', icon: 'sparkle' },
+        { key: 'characters', icon: 'folder' },
+        { key: 'scene', icon: 'folder' },
         { key: 'library', icon: 'folder', count: library.items.length },
       ]}
     />

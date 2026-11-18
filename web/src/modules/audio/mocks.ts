@@ -83,9 +83,9 @@ export function audioMock(): AudioMockState {
       pendingSummaries: [],
       voices: [],
       builtin: [
-        { id: 'ff_siwis', language: 'fr', model: 'kokoro-82m', cloning: false },
-        { id: 'af_heart', language: 'en', model: 'kokoro-82m', cloning: false },
-        { id: 'clone-en', language: 'en', model: 'f5-tts', cloning: true },
+        { id: 'vivian', language: 'auto', model: 'qwen3-tts-1.7b-customvoice', cloning: false },
+        { id: 'ryan', language: 'auto', model: 'qwen3-tts-1.7b-customvoice', cloning: false },
+        { id: 'qwen3-clone', language: 'auto', model: 'qwen3-tts-1.7b-base', cloning: true },
       ],
       speechCalls: [],
       counter: 0,

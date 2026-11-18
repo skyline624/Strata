@@ -55,6 +55,7 @@ export interface UploadRequest {
   file: Blob
   fileName: string
   language: string
+  splitChannels?: boolean
   diarize: boolean
   numSpeakers: string
 }
@@ -65,6 +66,7 @@ export const useUploadTranscription = () =>
       const form = new FormData()
       form.append('file', r.file, r.fileName)
       if (r.language) form.append('language', r.language)
+      if (r.splitChannels) form.append('channelMode', 'split')
       form.append('diarize', String(r.diarize))
       if (r.diarize && r.numSpeakers) form.append('numSpeakers', r.numSpeakers)
       return apiForm<{ transcriptionId: string; taskId: string }>(`${BASE}/transcriptions`, form)

@@ -5,6 +5,7 @@ import { EmptyState } from '../../ui/EmptyState'
 import { SelectField } from '../../ui/Fields'
 import { Notice } from '../../ui/Notice'
 import { MessageItem } from './MessageItem'
+import { MediaPicker } from '../media/MediaPicker'
 import {
   useConversation,
   useCreateConversation,
@@ -76,6 +77,7 @@ export function ChatPane({ conversationId, onCreated }: ChatPaneProps) {
   })
   const [draft, setDraft] = useState('')
   const [images, setImages] = useState<string[]>([])
+  const [picker, setPicker] = useState(false)
   const [live, setLive] = useState<LiveAnswer | null>(null)
   const [error, setError] = useState<string | null>(null)
   const abort = useRef<AbortController | null>(null)
@@ -249,7 +251,7 @@ export function ChatPane({ conversationId, onCreated }: ChatPaneProps) {
             {t('llm.emptyHelp')}
           </EmptyState>
         ) : (
-          messages.map((m) => (
+          messages.map((m) => m.role === 'system' ? null : (
             <MessageItem key={m.id} author={m.role} content={m.content} reasoning={m.reasoning} images={m.images} />
           ))
         )}
@@ -292,6 +294,21 @@ export function ChatPane({ conversationId, onCreated }: ChatPaneProps) {
         <label className={s.srOnly} htmlFor="llm-draft">
           {t('llm.message')}
         </label>
+        {messages.some(m => m.role === 'system') && <>
+          {messages.length === 1 && <p>{t('promptGuide.start')}</p>}
+          <Button type="button" disabled={busy || images.length >= MAX_IMAGES} onClick={() => setPicker(true)}>{t('promptGuide.reference')}</Button>
+          <MediaPicker open={picker} onClose={() => setPicker(false)} kind="image" title={t('promptGuide.reference')} onPick={item => {
+            setPicker(false)
+            if (item.bytes > MAX_IMAGE_BYTES) { setError(t('llm.badImage', { name: item.originalName })); return }
+            void fetch(item.url).then(async res => {
+              if (!res.ok) throw new Error(String(res.status))
+              const blob = await res.blob()
+              if (!blob.type.startsWith('image/') || blob.size > MAX_IMAGE_BYTES) throw new Error('image')
+              const url = await readAsDataUrl(new File([blob], item.originalName ?? 'reference', { type: blob.type }))
+              setImages(current => current.length < MAX_IMAGES ? [...current, url] : current)
+            }).catch(() => setError(t('llm.badImage', { name: item.originalName })))
+          }} />
+        </>}
         <textarea
           id="llm-draft"
           className={s.draft}

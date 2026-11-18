@@ -88,6 +88,12 @@ public class BrainDbContext : DbContext
         });
 
         modelBuilder.Entity<Setting>().HasKey(s => s.Key);
+        modelBuilder.Entity<ProjectDraft>(e =>
+        {
+            e.ToTable("ProjectDrafts");
+            e.HasKey(d => new { d.AccountId, d.Key });
+            e.HasOne<Account>().WithMany().HasForeignKey(d => d.AccountId).OnDelete(DeleteBehavior.Cascade);
+        });
 
         modelBuilder.Entity<TaskRecord>(e =>
         {
@@ -129,6 +135,19 @@ public class BrainDbContext : DbContext
             e.HasOne<Account>().WithMany().HasForeignKey(l => l.AccountId).OnDelete(DeleteBehavior.Cascade);
             e.Property(l => l.Name).UseCollation("NOCASE");
             e.HasIndex(l => new { l.AccountId, l.Name }).IsUnique();
+        });
+        modelBuilder.Entity<MediaGroup>(e =>
+        {
+            e.ToTable("MediaGroups");
+            e.HasOne<Account>().WithMany().HasForeignKey(g => g.AccountId).OnDelete(DeleteBehavior.Cascade);
+            e.Property(g => g.Revision).IsConcurrencyToken();
+            e.HasMany(g => g.Items).WithOne().HasForeignKey(i => i.GroupId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<MediaGroupItem>(e =>
+        {
+            e.ToTable("MediaGroupItems");
+            e.HasKey(i => new { i.GroupId, i.MediaId });
+            e.HasOne<MediaAsset>().WithMany().HasForeignKey(i => i.MediaId).OnDelete(DeleteBehavior.Cascade);
         });
 
         foreach (var contributor in _contributors)

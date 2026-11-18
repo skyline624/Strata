@@ -58,7 +58,7 @@ public sealed class VideoMontageTests : IDisposable
             await admin.PostAsJsonAsync("/api/video/montages", new
             {
                 name = "demo",
-                items = new object[] { new { mediaId = a }, new { mediaId = b, transition = "fade", transitionSeconds = 0.5 } },
+                items = new object[] { new { mediaId = a, transition = "cut", transitionSeconds = 0 }, new { mediaId = b, transition = "fade", transitionSeconds = 0.5 } },
                 musicMediaId = music,
                 profile = "720p",
             }),
@@ -177,6 +177,7 @@ public sealed class VideoMontageTests : IDisposable
         Assert.Equal(HttpStatusCode.BadRequest, await Post(new { items = new[] { new { mediaId = clip } }, profile = "4k" }));
         Assert.Equal(HttpStatusCode.BadRequest, await Post(new { items = new[] { new { mediaId = clip, transition = "wipe" } } }));
         Assert.Equal(HttpStatusCode.BadRequest, await Post(new { items = new[] { new { mediaId = clip, transitionSeconds = 99 } } }));
+        Assert.Equal(HttpStatusCode.BadRequest, await Post(new { items = new[] { new { mediaId = clip, transition = "fade", transitionSeconds = 0 } } }));
         Assert.Equal(HttpStatusCode.BadRequest, await Post(new { items = new[] { new { } } }));
         Assert.Equal(HttpStatusCode.BadRequest, await Post(new { items = new[] { new { mediaId = clip, sequenceId = Guid.NewGuid() } } }));
         Assert.Equal(HttpStatusCode.BadRequest, await Post(new { items = new[] { new { mediaId = image } } }));

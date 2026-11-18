@@ -10,15 +10,9 @@ Importing files you already have does not ask again: the terms still apply to yo
 |---|---|---|---|
 | strata | Qwen3.8-Flash-Next, IQ3_S (ISTA-DASLab GGUF) | Apache-2.0 | Qwen community terms may apply to derived weights: read the model card |
 | maya | GLM-5.3-Flash, Maya-S24 | MIT | Check the model card of the quantised release |
-| voice | Parakeet TDT 0.6b v3 int8 (ASR) | CC-BY-4.0 | Attribution required |
-| voice | 3D-Speaker ERes2Net (speaker embeddings) | Apache-2.0 | |
-| voice | pyannote segmentation 3.0 | MIT | |
-| voice | Kokoro multi-lang v1.0 (TTS) | Apache-2.0 | |
-| voice | **F5-TTS English export** (voice cloning) | **CC-BY-NC-4.0** | **Non-commercial use only.** Cloning a voice with it for a commercial product or service is not allowed |
-
-F5-TTS is the only model in the default set that forbids commercial use. It is loaded only when a speech request carries a
-reference audio. If your use is commercial, do not download `f5-tts-en` (the engine then refuses cloning requests and
-Kokoro voices keep working), or replace it with an export whose licence fits.
+| voice | Parakeet TDT 0.6b v3 (NeMo ASR) | CC-BY-4.0 | Attribution required |
+| voice | pyannote Speaker Diarization Community-1 | CC-BY-4.0 | Hugging Face access requires accepting the model card's terms |
+| voice | Qwen3-TTS 1.7B CustomVoice, Base and VoiceDesign (PyTorch) | Apache-2.0 | Preset speech and reference-voice synthesis |
 
 Other models the engines can run (Maya also ships licence files for DeepSeek V4.1, MiniMax M3.1 and Qwen: see
 `modules/llm/engines/maya/LICENSE.*`) are governed by the licences of those models, not by this repository.
@@ -26,9 +20,8 @@ Other models the engines can run (Maya also ships licence files for DeepSeek V4.
 ## Software
 
 Strata and Maya are MIT, derived from llama.cpp and ggml (MIT). Their notices and the libraries they carry are in
-[THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md). The voice engine uses ONNX Runtime (MIT) with the NVIDIA CUDA and
-cuDNN runtimes, which are under NVIDIA's licence: the image is built on `nvidia/cuda`, and the Strata/Maya artifacts carry
-the CUDA 13 runtime libraries (`libcublas`, `libcudart`) under NVIDIA's CUDA EULA. sherpa-onnx is Apache-2.0.
+[THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md). The voice engine uses PyTorch with the NVIDIA CUDA and cuDNN runtimes.
+Strata and Maya also carry CUDA 13 libraries under NVIDIA's CUDA EULA.
 
 ## Services (separate processes)
 
@@ -44,6 +37,12 @@ to this repository or to the serveur-ia image.
 The .NET client the brain uses to drive the browser (Microsoft.Playwright, MIT) and the other libraries of the module are
 listed in [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md). Using SearXNG and the engines it queries is subject to
 the terms of those search engines and of the pages you read.
+
+## OSINT companion
+
+The OSINT module drives SpiderFoot 4.0.0 (MIT, copyright 2022 Steve Micallef), built from its pinned source into a separate image
+(`deploy/osint`); it is not part of the serveur-ia image. SpiderFoot's modules call third-party services under their own terms and
+quotas, and 82 of them need your own API key: see [OSINT](osint.md).
 
 ## Your responsibility
 

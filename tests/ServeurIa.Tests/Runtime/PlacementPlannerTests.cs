@@ -69,6 +69,19 @@ public class PlacementPlannerTests
         new("custom", "normal", rules.ToDictionary(r => r.Gpu, r => (IReadOnlyList<string>)r.Engines));
 
     [Fact]
+    public void AnOptionalGpuIsUsedWhenFreeAndNeverRequiresEviction()
+    {
+        var voice = Engine("voice", "audio", gpuMin: 0, gpuMax: 1, vramMib: 12000);
+        var free = Assert.IsType<StartPlan>(PlacementPlanner.Plan(State(Host([Gpu(0)]), catalog: [voice]), Request()));
+        Assert.Equal([0], free.GpuIndexes);
+
+        var occupied = Instance(Maya, [0, 1]);
+        var fallback = Assert.IsType<StartPlan>(PlacementPlanner.Plan(State(Host(), [occupied], catalog: [voice, Maya]), Request()));
+        Assert.Empty(fallback.GpuIndexes);
+        Assert.Empty(fallback.Evict);
+    }
+
+    [Fact]
     public void ReusesAReadyInstanceOfTheEngine()
     {
         var ready = Instance(Whisper, [1]);

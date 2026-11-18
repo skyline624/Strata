@@ -1,4 +1,35 @@
 {
+  "promptGuide": {
+    "start": "Describe the result you want or paste your draft. You can attach a reference image.",
+    "title": "Improve a prompt",
+    "reference": "Attach a library reference"
+  },
+  "mediaGroups": {
+    "title": "Media groups",
+    "group": "Group",
+    "new": "New group",
+    "name": "Group name",
+    "previous": "Previous",
+    "next": "Next",
+    "selected": "Selected media · {{count}}",
+    "save": "Save group",
+    "remove": "Delete group",
+    "confirm": "Delete this library group? Its media will be kept."
+  },
+  "draft": {
+    "conflict": "This draft changed in another session. Your copy is retained on this device.",
+    "useServer": "Load server version",
+    "offline": "Could not sync the draft."
+  },
+  "translation": {
+    "title": "Translation",
+    "source": "Source language",
+    "auto": "Detect automatically",
+    "target": "Target language",
+    "text": "Text to translate",
+    "submit": "Translate",
+    "task": "Translation task"
+  },
   "app": {
     "name": "Serveur IA"
   },
@@ -67,8 +98,7 @@
     "music": "Music",
     "search": "Search",
     "system": "System",
-    "admin": "Administration",
-    "osintPreview": "OSINT · Preview"
+    "admin": "Administration"
   },
   "auth": {
     "loginTitle": "Sign in",
@@ -124,7 +154,11 @@
     "issue_gpus": "The host has fewer cards than required.",
     "issue_vram": "No card has enough video memory.",
     "issue_cc": "The cards are too old for this engine.",
-    "issue_ram": "The host memory is not enough."
+    "issue_ram": "The host memory is not enough.",
+    "osint": {
+      "name": "OSINT",
+      "description": "Check public DNS and certificate records for a domain."
+    }
   },
   "placeholder": {
     "title": "The {{name}} page is coming soon",
@@ -412,6 +446,7 @@
     "secretDone": "I have copied the key"
   },
   "profiles": {
+    "addGame": "Add gaming profile",
     "title": "Profiles",
     "intro": "A profile sets which engines may use which cards: normal use, gaming…",
     "new": "New profile",
@@ -531,6 +566,7 @@
       "numSpeakers": "Number of speakers",
       "numSpeakersHint": "Optional. Leave empty to let the server guess.",
       "diarize": "Tell speakers apart",
+      "splitChannels": "Transcribe channels separately",
       "diarizeHelp": "Labels each turn with who is speaking. Turn it off for a single voice.",
       "submit": "Transcribe",
       "failed": "The file could not be sent. Check it and try again."
@@ -692,6 +728,7 @@
       "deleted": "Voice deleted."
     },
     "speech": {
+      "voiceDescription": "Voice description",
       "title": "Speech synthesis",
       "intro": "Type some text, pick a voice and listen to the result.",
       "text": "Text to speak",
@@ -769,6 +806,7 @@
       "searchPlaceholder": "Search a prompt, a file…",
       "filter": "Filter by type",
       "import": "Import",
+      "importFailures": "Import failed for {{names}}.",
       "importFile": "Import a file",
       "detail": "Media details",
       "closePanel": "Close the panel",
@@ -903,6 +941,14 @@
       "library": {
         "title": "Library",
         "lead": "Every image made or imported. Click a thumbnail to see its settings and make it again."
+      },
+      "characters": {
+        "title": "Characters",
+        "lead": "Prepare the images and captions for the LoRA dataset."
+      },
+      "scene": {
+        "title": "3D scene",
+        "lead": "Place objects, choose their colors and export the scene."
       }
     },
     "activity": {
@@ -1127,6 +1173,10 @@
       "montage": {
         "title": "Montage",
         "lead": "Assemble your shots, choose transitions and music, then start the render."
+      },
+      "guided": {
+        "title": "Direction",
+        "lead": "Break down the script, direct shots and assemble selected takes."
       }
     },
     "activity": {
@@ -2919,5 +2969,57 @@
         "unsupported": "This content type cannot be read."
       }
     }
+  },
+  "osint": {
+    "description": "Check public DNS and certificate records for a domain.",
+    "results": "Results",
+    "new": "New scan",
+    "list": "Scans",
+    "audit": "Audit log",
+    "settings": "Settings",
+    "domain": "Public domain",
+    "purpose": "Purpose of the scan",
+    "purposeHint": "Enter the reason for the scan (10 to 500 characters).",
+    "start": "Start passive scan",
+    "enabled": "Enable OSINT scans",
+    "disabled": "Scans are disabled.",
+    "retentionDays": "Retention in days",
+    "scansPerDay": "Scans per day",
+    "maxConcurrentScans": "Concurrent scans",
+    "maxScanMinutes": "Maximum duration in minutes",
+    "saved": "Settings saved.",
+    "empty": "No scans for this account.",
+    "emptyResults": "No findings match this filter.",
+    "emptyAudit": "The audit log is empty.",
+    "filter": "Finding type",
+    "all": "All types",
+    "export": "Export as {{format}}",
+    "stop": "Stop",
+    "stopTitle": "Stop scanning {{target}}?",
+    "stopHelp": "Findings collected so far may remain available.",
+    "deleteTitle": "Delete the scan of {{target}}?",
+    "deleteHelp": "The scan and its findings will be deleted. The audit log is kept.",
+    "previous": "Previous",
+    "next": "Next",
+    "findings_one": "{{count}} finding",
+    "findings_other": "{{count}} findings",
+    "state": {
+      "Starting": "Starting",
+      "Running": "Running",
+      "Stopping": "Stopping",
+      "Finished": "Finished",
+      "Failed": "Failed",
+      "Aborted": "Aborted"
+    },
+    "documents": "Archived pages",
+    "docsHelp": "Add a public page and find it later by keyword.",
+    "url": "Page URL",
+    "add": "Add page",
+    "query": "Keywords",
+    "search": "Search",
+    "emptyDocs": "No pages found.",
+    "deleteDoc": "Delete this archived page?",
+    "deleteDocHelp": "The text will be removed from your index.",
+    "readDoc": "Read archived text"
   }
 }

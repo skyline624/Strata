@@ -65,6 +65,14 @@ NuGet packages, versions in `Directory.Packages.props`.
 | SmartReader | 0.11.1 | Apache-2.0 | Strumenta | Port of Mozilla Readability (Apache-2.0, Mozilla) |
 | PdfPig | 0.1.16 | Apache-2.0 | UglyToad and contributors | PDF text extraction |
 | Microsoft.Playwright | 1.64.1 | MIT (client) / Apache-2.0 (driver) | Client LICENSE file: 2020 Darío Kondratiuk, published by Microsoft; driver: Microsoft Corporation | Drives the browser container |
+## OSINT companion (`deploy/osint`)
+
+| Component | Where | Licence | Copyright |
+|---|---|---|---|
+| SpiderFoot 4.0.0 | not in this repository: `deploy/osint/Dockerfile` downloads the tag `v4.0` of github.com/smicallef/spiderfoot, checks its SHA-256 and builds it into a separate image (compose profile `osint`) | MIT | 2022 Steve Micallef |
+| Its Python dependencies | installed at build from `deploy/osint/requirements.txt` | each its own (MIT, BSD, Apache-2.0, LGPL for lxml's libraries) | their authors |
+
+The image keeps the SpiderFoot `LICENSE` file at `/home/spiderfoot/LICENSE`. The third-party services that SpiderFoot's modules query have their own terms; their API keys are the user's.
 
 ## Products of this repository
 

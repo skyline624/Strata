@@ -21,7 +21,8 @@ public sealed record SpeechBody(
     string? Voice,
     [property: JsonPropertyName("response_format")] string? ResponseFormat,
     float? Speed,
-    string? Language);
+    string? Language,
+    string? Instructions = null);
 
 /// <summary>OpenAI-compatible audio routes. Failures use the OpenAI error envelope.</summary>
 public static class OpenAiEndpoints
@@ -106,6 +107,12 @@ public static class OpenAiEndpoints
         }
 
         var request = await speech.BuildRequestAsync(body.Input, body.Voice, body.Language, body.Speed, ct);
+        var design = body.Voice == "qwen3-voice-design";
+        if (design != !string.IsNullOrWhiteSpace(body.Instructions) || body.Instructions?.Length > 2000)
+        {
+            throw new AudioException(400, "VoiceDesign requires a voice description of 1 to 2000 characters.");
+        }
+        request.Instructions = body.Instructions?.Trim() ?? "";
         if (format == "pcm")
         {
             http.Response.ContentType = "audio/pcm";

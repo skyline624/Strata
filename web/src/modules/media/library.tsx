@@ -1,5 +1,6 @@
-import { useEffect, useRef, type PointerEvent, type ReactNode, type Ref } from 'react'
+import { useEffect, useRef, useState, type PointerEvent, type ReactNode, type Ref } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { Button } from '../../ui/Button'
 import { Icon } from '../../ui/Icon'
 import { Notice } from '../../ui/Notice'
@@ -12,7 +13,7 @@ interface ToolbarProps {
   filters: { key: string; label: string }[]
   filter: string
   onFilter: (key: string) => void
-  onImport: (file: File) => void
+  onImport: (file: File) => Promise<void>
   importing: boolean
   accept: string
 }
@@ -21,6 +22,25 @@ interface ToolbarProps {
 export function LibraryToolbar({ query, onQuery, filters, filter, onFilter, onImport, importing, accept }: ToolbarProps) {
   const { t } = useTranslation()
   const input = useRef<HTMLInputElement>(null)
+  const [batch, setBatch] = useState(false)
+  const [failures, setFailures] = useState<string[]>([])
+  async function importFiles(files: File[]) {
+    setBatch(true)
+    setFailures([])
+    const failed: string[] = []
+    try {
+      for (const file of files) {
+        try {
+          await onImport(file)
+        } catch {
+          failed.push(file.name)
+        }
+      }
+    } finally {
+      setFailures(failed)
+      setBatch(false)
+    }
+  }
   return (
     <div className={s.toolbar}>
       <div className={s.search}>
@@ -53,9 +73,10 @@ export function LibraryToolbar({ query, onQuery, filters, filter, onFilter, onIm
         ))}
       </div>
       <span className={s.spacer} />
+      <Link to="/media/groups">{t('mediaGroups.title')}</Link>
       <Button
         icon="upload"
-        loading={importing}
+        loading={importing || batch}
         onClick={() => {
           input.current?.click()
         }}
@@ -67,14 +88,17 @@ export function LibraryToolbar({ query, onQuery, filters, filter, onFilter, onIm
         type="file"
         className="sr-only"
         tabIndex={-1}
+        multiple
+        disabled={batch}
         accept={accept}
         aria-label={t('studio.library.importFile')}
         onChange={(e) => {
-          const file = e.target.files?.[0]
+          const files = Array.from(e.target.files ?? [])
           e.target.value = ''
-          if (file) onImport(file)
+          if (files.length) void importFiles(files)
         }}
       />
+      {failures.length > 0 && <Notice tone="danger" alert>{t('studio.library.importFailures', { names: failures.join(', ') })}</Notice>}
     </div>
   )
 }

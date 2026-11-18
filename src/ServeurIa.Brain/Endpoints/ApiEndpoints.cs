@@ -40,6 +40,7 @@ public static class ApiEndpoints
         api.MapModelEndpoints();
         api.MapTaskEndpoints();
         api.MapMediaEndpoints();
+        api.MapDraftEndpoints();
         api.MapLoraEndpoints();
         return app;
     }

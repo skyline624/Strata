@@ -3,6 +3,8 @@
 # the brain installs them into /engines from release artifacts (deploy/engines/build-artifact-*.sh).
 # Build from the repository root:  docker build -f deploy/Dockerfile -t serveur-ia .
 
+ARG AUDIO_RUNTIME_IMAGE=audio-runtime
+
 # ---- console
 FROM node:24-bookworm-slim AS web
 WORKDIR /src/web
@@ -31,8 +33,23 @@ FROM python:3.12-slim-bookworm AS sdk
 COPY engines/python-sdk /src/python-sdk
 RUN pip wheel --no-deps -w /wheels /src/python-sdk
 
-# ---- runtime: CUDA 12 + cuDNN 9 for the voice engine, ASP.NET Core for the brain and C# engines
-FROM nvidia/cuda:12.9.1-cudnn-runtime-ubuntu24.04
+# ---- Python audio runtime: keep NeMo and Qwen's Transformers dependencies isolated
+FROM pytorch/pytorch:2.11.0-cuda12.8-cudnn9-runtime AS audio-runtime
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends git libsndfile1 python3.12-venv sox \
+ && rm -rf /var/lib/apt/lists/* \
+ && python -m venv --system-site-packages /opt/venv-main \
+ && python -m venv --system-site-packages /opt/venv-qwen
+COPY modules/audio/engines/voice/pin_torch.py modules/audio/engines/voice/requirements-qwen.txt /tmp/
+RUN python /tmp/pin_torch.py /tmp/audio-constraints.txt \
+ && /opt/venv-main/bin/pip install --no-cache-dir -c /tmp/audio-constraints.txt \
+      'nemo_toolkit[asr]==3.0.0' 'pyannote.audio>=4.0,<5.0' 'silero-vad>=6.1,<7.0' 'aiohttp>=3.10,<4' \
+ && /opt/venv-qwen/bin/pip install --no-cache-dir -r /tmp/requirements-qwen.txt \
+ && /opt/venv-main/bin/python -c 'import torch; assert torch.version.cuda'
+
+# ---- runtime: Python audio, ASP.NET Core and C# engines
+FROM ${AUDIO_RUNTIME_IMAGE}
+USER root
 ARG ASPNET_VERSION=10.0.15
 ENV DEBIAN_FRONTEND=noninteractive \
     DOTNET_ROOT=/usr/share/dotnet \
@@ -59,6 +76,8 @@ RUN chmod 755 /opt/serveur-ia/app/.playwright/node/linux-x64/node
 COPY --from=web /src/web/dist /opt/serveur-ia/app/wwwroot
 COPY --from=sdk /wheels /opt/serveur-ia/app/sdk
 
+RUN /opt/venv-main/bin/pip install --no-cache-dir /opt/serveur-ia/app/sdk/*.whl
+
 ENV SERVEURIA_DATADIR=/data \
     SERVEURIA_MODELSDIR=/models \
     SERVEURIA_ENGINESDIR=/engines \
@@ -73,3 +92,4 @@ EXPOSE 8080 8443
 HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
   CMD curl -fsS http://127.0.0.1:8080/health || exit 1
 ENTRYPOINT ["dotnet", "ServeurIa.Brain.dll"]
+CMD []

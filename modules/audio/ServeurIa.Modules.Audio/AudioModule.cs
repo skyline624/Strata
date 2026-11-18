@@ -28,6 +28,7 @@ public sealed class AudioModule : IBrainModule
         services.AddSingleton<AudioEngineClient>();
         services.AddSingleton<TranscriptionPipeline>();
         services.AddScoped<PersonRegistry>();
+        services.AddScoped<VoiceImportService>();
         services.AddScoped<SummaryService>();
         services.AddScoped<SpeechService>();
         services.AddHostedService<InterruptedTranscriptions>();
@@ -41,6 +42,7 @@ public sealed class AudioModule : IBrainModule
             .WithAudioErrors();
         audio.MapTranscriptionEndpoints();
         audio.MapPersonEndpoints();
+        audio.MapVoiceImportEndpoints();
         audio.MapVoiceEndpoints();
         endpoints.MapOpenAiAudioEndpoints();
     }

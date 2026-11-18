@@ -81,9 +81,9 @@ public sealed class MontageService(IServiceScopeFactory scopes, ITaskService tas
             }
 
             var seconds = item.TransitionSeconds ?? DefaultFadeSeconds;
-            if (!double.IsFinite(seconds) || seconds is < 0.05 or > 10)
+            if (!(transition == "cut" && seconds == 0) && (!double.IsFinite(seconds) || seconds is < 0.05 or > 10))
             {
-                throw new VideoException(400, "'transitionSeconds' must be between 0.05 and 10.");
+                throw new VideoException(400, "'transitionSeconds' must be between 0.05 and 10, or zero for a cut.");
             }
 
             items.Add(new MontageItem(clip.Id, item.SequenceId, transition, seconds));

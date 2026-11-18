@@ -72,11 +72,9 @@ export function MusicHeader({ title, lead, back, actions }: Props) {
           <Icon name="sparkle" />
           {t('music.spaces.create.title')}
         </NavLink>
-        <span className={`${s.tab} ${m.tabOff}`} aria-disabled="true" title={t('music.soonHelp')}>
-          <Icon name="headphones" />
-          {t('music.spaces.listen.title')}
-          <span className={m.soonBadge}>{t('music.soonBadge')}</span>
-        </span>
+        <NavLink to="/music/listen" className={s.tab}>
+          <Icon name="headphones" />{t('music.spaces.listen.title')}
+        </NavLink>
         {running && what && (
           <NavLink to={to} className={s.activity}>
             <span className={s.spinner} aria-hidden="true" />

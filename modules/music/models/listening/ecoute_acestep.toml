@@ -1,0 +1,168 @@
+# Poids d'ACE-Step Captioner (ACE-Step/acestep-captioner, licence MIT) : Qwen2.5-Omni-7B affiné pour décrire la musique,
+# lu par l'étape « description » du pilote sequences.moteurs.ecoute_etape (thinker seul, en BF16 ; le talker et
+# token2wav du point de contrôle ne sont pas chargés). Facultatif : seulement pour analyser_musique avec
+# description="acestep".
+schema = 1
+
+[fichiers.acestep_added_tokens]
+repertoire = "ecoute/acestep-captioner"
+nom = "added_tokens.json"
+depot = "ACE-Step/acestep-captioner"
+revision = "7109e9af1c6cfe3371730310b3a5cb773145b11e"
+chemin = "added_tokens.json"
+empreinte = "e81a2cc3bd867a1217019eed202d1d8a07e1063ece716f22060dda14f6cc07d8"
+octets = 579
+
+[fichiers.acestep_chat_template]
+repertoire = "ecoute/acestep-captioner"
+nom = "chat_template.jinja"
+depot = "ACE-Step/acestep-captioner"
+revision = "7109e9af1c6cfe3371730310b3a5cb773145b11e"
+chemin = "chat_template.jinja"
+empreinte = "d027e14db2e64eb2c23597240d42ea747b4fd5efd6e6a7604a990949c610f79c"
+octets = 1281
+
+[fichiers.acestep_config]
+repertoire = "ecoute/acestep-captioner"
+nom = "config.json"
+depot = "ACE-Step/acestep-captioner"
+revision = "7109e9af1c6cfe3371730310b3a5cb773145b11e"
+chemin = "config.json"
+empreinte = "40e0c9214624f14b9f4d5e2df48be9257d3f820d942c06759f994062f36e1bbb"
+octets = 16706
+
+[fichiers.acestep_generation_config]
+repertoire = "ecoute/acestep-captioner"
+nom = "generation_config.json"
+depot = "ACE-Step/acestep-captioner"
+revision = "7109e9af1c6cfe3371730310b3a5cb773145b11e"
+chemin = "generation_config.json"
+empreinte = "b79ba10f900327759dca8e922778569512e9945b7e83b6d33747fe291d24f74f"
+octets = 117
+
+[fichiers.acestep_merges]
+repertoire = "ecoute/acestep-captioner"
+nom = "merges.txt"
+depot = "ACE-Step/acestep-captioner"
+revision = "7109e9af1c6cfe3371730310b3a5cb773145b11e"
+chemin = "merges.txt"
+empreinte = "8831e4f1a044471340f7c0a83d7bd71306a5b867e95fd870f74d0c5308a904d5"
+octets = 1671853
+
+[fichiers.acestep_index]
+repertoire = "ecoute/acestep-captioner"
+nom = "model.safetensors.index.json"
+depot = "ACE-Step/acestep-captioner"
+revision = "7109e9af1c6cfe3371730310b3a5cb773145b11e"
+chemin = "model.safetensors.index.json"
+empreinte = "ff36d6066f1390c669e0bb09ab861050314a84a9c6284cf5c23eea125dc04b34"
+octets = 233198
+
+[fichiers.acestep_preprocessor_config]
+repertoire = "ecoute/acestep-captioner"
+nom = "preprocessor_config.json"
+depot = "ACE-Step/acestep-captioner"
+revision = "7109e9af1c6cfe3371730310b3a5cb773145b11e"
+chemin = "preprocessor_config.json"
+empreinte = "b47055ce61463ce143e9aab741d55c0aa520801a0a5d63be73c5b17cecb6bc69"
+octets = 667
+
+[fichiers.acestep_special_tokens_map]
+repertoire = "ecoute/acestep-captioner"
+nom = "special_tokens_map.json"
+depot = "ACE-Step/acestep-captioner"
+revision = "7109e9af1c6cfe3371730310b3a5cb773145b11e"
+chemin = "special_tokens_map.json"
+empreinte = "db7fd39f5dc9ee37998c3ed04e3a3386989182a550064d2a2a9af16822cf22f4"
+octets = 833
+
+# Voix du talker : jamais utilisées ici, mais transformers les lit à tout chargement de Qwen2.5-Omni.
+[fichiers.acestep_spk_dict]
+repertoire = "ecoute/acestep-captioner"
+nom = "spk_dict.pt"
+depot = "ACE-Step/acestep-captioner"
+revision = "7109e9af1c6cfe3371730310b3a5cb773145b11e"
+chemin = "spk_dict.pt"
+empreinte = "6a05609b28f5d42b7b748f0f07592545c8f1f6885b9ae8fff64baf56e86b2a18"
+octets = 259544
+
+[fichiers.acestep_tokenizer]
+repertoire = "ecoute/acestep-captioner"
+nom = "tokenizer.json"
+depot = "ACE-Step/acestep-captioner"
+revision = "7109e9af1c6cfe3371730310b3a5cb773145b11e"
+chemin = "tokenizer.json"
+empreinte = "8441917e39ae0244e06d704b95b3124795cec478e297f9afac39ba670d7e9d99"
+octets = 11421870
+
+[fichiers.acestep_tokenizer_config]
+repertoire = "ecoute/acestep-captioner"
+nom = "tokenizer_config.json"
+depot = "ACE-Step/acestep-captioner"
+revision = "7109e9af1c6cfe3371730310b3a5cb773145b11e"
+chemin = "tokenizer_config.json"
+empreinte = "23ec41e1562bab95487376c350e16e72a1b5e1e14a33f88e3c212b17a57f72c1"
+octets = 5160
+
+[fichiers.acestep_video_preprocessor_config]
+repertoire = "ecoute/acestep-captioner"
+nom = "video_preprocessor_config.json"
+depot = "ACE-Step/acestep-captioner"
+revision = "7109e9af1c6cfe3371730310b3a5cb773145b11e"
+chemin = "video_preprocessor_config.json"
+empreinte = "4fa4eae1140e9f70e41321989c9b5b5b66d2b96233f9816af71fe722e3d3af42"
+octets = 1274
+
+[fichiers.acestep_vocab]
+repertoire = "ecoute/acestep-captioner"
+nom = "vocab.json"
+depot = "ACE-Step/acestep-captioner"
+revision = "7109e9af1c6cfe3371730310b3a5cb773145b11e"
+chemin = "vocab.json"
+empreinte = "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910"
+octets = 2776833
+
+[fichiers.acestep_poids_1]
+repertoire = "ecoute/acestep-captioner"
+nom = "model-00001-of-00005.safetensors"
+depot = "ACE-Step/acestep-captioner"
+revision = "7109e9af1c6cfe3371730310b3a5cb773145b11e"
+chemin = "model-00001-of-00005.safetensors"
+empreinte = "a8f2e6519b786ab2923ff15aa6affef5a35a7e35e7227e92829bdb832fc38e0e"
+octets = 4985055536
+
+[fichiers.acestep_poids_2]
+repertoire = "ecoute/acestep-captioner"
+nom = "model-00002-of-00005.safetensors"
+depot = "ACE-Step/acestep-captioner"
+revision = "7109e9af1c6cfe3371730310b3a5cb773145b11e"
+chemin = "model-00002-of-00005.safetensors"
+empreinte = "f81d393053fcba5d3628ecd88dbee049ec3100e915169d1d4d0d079faba44536"
+octets = 4991496832
+
+[fichiers.acestep_poids_3]
+repertoire = "ecoute/acestep-captioner"
+nom = "model-00003-of-00005.safetensors"
+depot = "ACE-Step/acestep-captioner"
+revision = "7109e9af1c6cfe3371730310b3a5cb773145b11e"
+chemin = "model-00003-of-00005.safetensors"
+empreinte = "512296d0b7d73bddf32e1a3924ae18ca365c146d68ac8fd6640f9da2542130de"
+octets = 4991496936
+
+[fichiers.acestep_poids_4]
+repertoire = "ecoute/acestep-captioner"
+nom = "model-00004-of-00005.safetensors"
+depot = "ACE-Step/acestep-captioner"
+revision = "7109e9af1c6cfe3371730310b3a5cb773145b11e"
+chemin = "model-00004-of-00005.safetensors"
+empreinte = "2acab89dcc8df7f1683984b9282ffe9efe17decd427e2cb451fe4c65075c39b7"
+octets = 4969489856
+
+[fichiers.acestep_poids_5]
+repertoire = "ecoute/acestep-captioner"
+nom = "model-00005-of-00005.safetensors"
+depot = "ACE-Step/acestep-captioner"
+revision = "7109e9af1c6cfe3371730310b3a5cb773145b11e"
+chemin = "model-00005-of-00005.safetensors"
+empreinte = "19ac6c0769f8f6a9ffe25540f79d16b8fcb26ac40902c6e5a0ecade50554d635"
+octets = 2425322192

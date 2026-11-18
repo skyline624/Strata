@@ -1,4 +1,35 @@
 {
+  "promptGuide": {
+    "start": "Indiquez le résultat souhaité ou collez votre brouillon. Vous pouvez joindre une image de référence.",
+    "title": "Améliorer un prompt",
+    "reference": "Joindre une référence de la bibliothèque"
+  },
+  "mediaGroups": {
+    "title": "Groupes de médias",
+    "group": "Groupe",
+    "new": "Nouveau groupe",
+    "name": "Nom du groupe",
+    "previous": "Précédent",
+    "next": "Suivant",
+    "selected": "Médias sélectionnés · {{count}}",
+    "save": "Enregistrer le groupe",
+    "remove": "Supprimer le groupe",
+    "confirm": "Supprimer ce groupe de la bibliothèque ? Les médias seront conservés."
+  },
+  "draft": {
+    "conflict": "Ce brouillon a changé dans une autre session. Votre copie est conservée sur cet appareil.",
+    "useServer": "Charger la version du serveur",
+    "offline": "Impossible de synchroniser le brouillon."
+  },
+  "translation": {
+    "title": "Traduction libre",
+    "source": "Langue source",
+    "auto": "Détection automatique",
+    "target": "Langue cible",
+    "text": "Texte à traduire",
+    "submit": "Traduire",
+    "task": "Tâche de traduction"
+  },
   "app": {
     "name": "Serveur IA"
   },
@@ -67,8 +98,7 @@
     "music": "Musique",
     "search": "Recherche",
     "system": "Système",
-    "admin": "Administration",
-    "osintPreview": "OSINT · Maquette"
+    "admin": "Administration"
   },
   "auth": {
     "loginTitle": "Connexion",
@@ -124,7 +154,11 @@
     "issue_gpus": "L’hôte a moins de cartes que demandé.",
     "issue_vram": "Aucune carte n’a assez de mémoire vidéo.",
     "issue_cc": "Les cartes sont trop anciennes pour ce moteur.",
-    "issue_ram": "La mémoire de l’hôte est insuffisante."
+    "issue_ram": "La mémoire de l’hôte est insuffisante.",
+    "osint": {
+      "name": "OSINT",
+      "description": "Consultez les données DNS et les certificats publics d’un domaine."
+    }
   },
   "placeholder": {
     "title": "La page {{name}} arrive bientôt",
@@ -412,6 +446,7 @@
     "secretDone": "J’ai copié la clé"
   },
   "profiles": {
+    "addGame": "Ajouter le profil Jeu",
     "title": "Profils",
     "intro": "Un profil fixe quels moteurs ont droit à quelles cartes : usage normal, jeu…",
     "new": "Nouveau profil",
@@ -531,6 +566,7 @@
       "numSpeakers": "Nombre de locuteurs",
       "numSpeakersHint": "Facultatif. Laissez vide pour laisser le serveur estimer.",
       "diarize": "Distinguer les locuteurs",
+      "splitChannels": "Transcrire chaque canal séparément",
       "diarizeHelp": "Indique qui parle à chaque tour. À désactiver pour une seule voix.",
       "submit": "Transcrire",
       "failed": "Le fichier n’a pas pu être envoyé. Vérifiez-le et réessayez."
@@ -692,6 +728,7 @@
       "deleted": "Voix supprimée."
     },
     "speech": {
+      "voiceDescription": "Description de la voix",
       "title": "Synthèse vocale",
       "intro": "Saisissez un texte, choisissez une voix et écoutez le résultat.",
       "text": "Texte à prononcer",
@@ -769,6 +806,7 @@
       "searchPlaceholder": "Rechercher un prompt, un fichier…",
       "filter": "Filtrer par type",
       "import": "Importer",
+      "importFailures": "Échec de l’import pour {{names}}.",
       "importFile": "Importer un fichier",
       "detail": "Détail du média",
       "closePanel": "Fermer le panneau",
@@ -903,6 +941,14 @@
       "library": {
         "title": "Bibliothèque",
         "lead": "Toutes les images produites ou importées. Cliquez sur une vignette pour voir ses réglages et la refaire."
+      },
+      "characters": {
+        "title": "Personnages",
+        "lead": "Préparez les images et les légendes du dataset LoRA."
+      },
+      "scene": {
+        "title": "Maquette 3D",
+        "lead": "Placez les objets, choisissez leur couleur et exportez la scène."
       }
     },
     "activity": {
@@ -1127,6 +1173,10 @@
       "montage": {
         "title": "Montage",
         "lead": "Assemblez vos plans, choisissez les transitions et la musique, puis lancez le rendu."
+      },
+      "guided": {
+        "title": "Réalisation",
+        "lead": "Découpez le scénario, réalisez les plans et assemblez les prises choisies."
       }
     },
     "activity": {
@@ -2919,5 +2969,57 @@
         "unsupported": "Ce type de contenu ne peut pas être lu."
       }
     }
+  },
+  "osint": {
+    "description": "Consultez les données DNS et les certificats publics d’un domaine.",
+    "results": "Résultats",
+    "new": "Nouveau scan",
+    "list": "Scans",
+    "audit": "Journal d’audit",
+    "settings": "Réglages",
+    "domain": "Domaine public",
+    "purpose": "Finalité du scan",
+    "purposeHint": "Indiquez le motif de la recherche (10 à 500 caractères).",
+    "start": "Lancer le scan passif",
+    "enabled": "Activer les scans OSINT",
+    "disabled": "Les scans sont désactivés.",
+    "retentionDays": "Conservation en jours",
+    "scansPerDay": "Scans par jour",
+    "maxConcurrentScans": "Scans simultanés",
+    "maxScanMinutes": "Durée maximale en minutes",
+    "saved": "Réglages enregistrés.",
+    "empty": "Aucun scan pour ce compte.",
+    "emptyResults": "Aucun résultat pour ce filtre.",
+    "emptyAudit": "Le journal est vide.",
+    "filter": "Type de résultat",
+    "all": "Tous les types",
+    "export": "Exporter en {{format}}",
+    "stop": "Arrêter",
+    "stopTitle": "Arrêter le scan de {{target}} ?",
+    "stopHelp": "Les résultats déjà recueillis peuvent rester disponibles.",
+    "deleteTitle": "Supprimer le scan de {{target}} ?",
+    "deleteHelp": "Le scan et ses résultats seront supprimés. Le journal d’audit est conservé.",
+    "previous": "Précédent",
+    "next": "Suivant",
+    "findings_one": "{{count}} résultat",
+    "findings_other": "{{count}} résultats",
+    "state": {
+      "Starting": "Démarrage",
+      "Running": "En cours",
+      "Stopping": "Arrêt en cours",
+      "Finished": "Terminé",
+      "Failed": "En échec",
+      "Aborted": "Arrêté"
+    },
+    "documents": "Pages archivées",
+    "docsHelp": "Importez une page publique et retrouvez-la par mots-clés.",
+    "url": "Adresse de la page",
+    "add": "Ajouter la page",
+    "query": "Mots-clés",
+    "search": "Chercher",
+    "emptyDocs": "Aucune page trouvée.",
+    "deleteDoc": "Supprimer cette page archivée ?",
+    "deleteDocHelp": "Le texte sera retiré de votre index.",
+    "readDoc": "Lire le texte archivé"
   }
 }

@@ -12,6 +12,7 @@ using ServeurIa.Modules.Image;
 using ServeurIa.Modules.Llm;
 using ServeurIa.Modules.Music;
 using ServeurIa.Modules.Search;
+using ServeurIa.Modules.Osint;
 using ServeurIa.Modules.Video;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -27,7 +28,7 @@ builder.Services
     .AddBrainApi()
     .AddBrainMcp();
 
-IBrainModule[] modules = [new LlmModule(), new AudioModule(), new VideoModule(), new ImageModule(), new MusicModule(), new SearchModule()];
+IBrainModule[] modules = [new LlmModule(), new AudioModule(), new VideoModule(), new ImageModule(), new MusicModule(), new SearchModule(), new OsintModule()];
 foreach (var module in modules)
 {
     module.AddServices(builder.Services, builder.Configuration);
@@ -51,6 +52,7 @@ foreach (var module in app.Services.GetServices<IBrainModule>())
 
 if (console is not null)
 {
+    app.MapMethods("/mockups/osint.html", [HttpMethods.Get, HttpMethods.Head], () => Results.Redirect("/osint"));
     app.MapConsoleFallback(console);
 }
 

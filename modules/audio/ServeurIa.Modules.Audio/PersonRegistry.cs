@@ -41,6 +41,10 @@ public sealed partial class PersonRegistry(BrainDbContext db, IOptions<AudioOpti
     public static string[] CleanAliases(IEnumerable<string>? aliases, string name) =>
         [.. (aliases ?? []).Select(CleanName).Where(a => !string.Equals(a, name, StringComparison.OrdinalIgnoreCase)).Distinct(StringComparer.OrdinalIgnoreCase)];
 
+    /// <summary>A stored vector has a model id, at most 4096 values, all finite, and is not all zeros.</summary>
+    public static bool IsUsable(float[] vector, string modelId) =>
+        modelId.Length != 0 && vector.Length is > 0 and <= 4096 && vector.All(float.IsFinite) && vector.Any(f => f != 0);
+
     public async Task<Person> GetAsync(Guid id, CancellationToken ct) =>
         await db.Set<Person>().FirstOrDefaultAsync(p => p.Id == id, ct) ?? throw new AudioException(404, "Person not found.");
 
@@ -98,7 +102,7 @@ public sealed partial class PersonRegistry(BrainDbContext db, IOptions<AudioOpti
             throw new AudioException(400, string.Create(CultureInfo.InvariantCulture, $"This voice has only {speechSeconds:0.#} s of speech; at least {_options.MinSpeechSeconds:0.#} s are needed."));
         }
 
-        if (modelId.Length == 0 || vector.Length == 0 || vector.Length > 4096 || vector.Any(f => !float.IsFinite(f)) || vector.All(f => f == 0))
+        if (!IsUsable(vector, modelId))
         {
             throw new AudioException(400, "The voice print is not usable.");
         }

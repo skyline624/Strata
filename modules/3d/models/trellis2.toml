@@ -1,0 +1,287 @@
+# Poids du module trois_d : TRELLIS.2 (image → modèle 3D texturé, ou maillage existant texturé d'après une image),
+# exécuté dans son propre environnement.
+# Chaque fichier est épinglé sur une révision Hugging Face, avec son empreinte et sa taille. Seul l'encodeur de
+# forme de TRELLIS.2 est installé, pour texturer un maillage existant (`texturing_pipeline.json`) ; l'encodeur de
+# texture, inutile à la génération comme au texturage, ne l'est pas.
+schema = 1
+
+# --- TRELLIS.2-4B (MIT) : configuration du pipeline, modèles de flux et décodeurs ---
+[fichiers.trellis2_pipeline_json]
+repertoire = "trois_d/trellis2-4b"
+nom = "pipeline.json"
+depot = "microsoft/TRELLIS.2-4B"
+revision = "af44b45f2e35a493886929c6d786e563ec68364d"
+chemin = "pipeline.json"
+empreinte = "f5ec14c7f71b3d7f2cb0221c5f568a6871dc5e90"
+octets = 4186
+
+[fichiers.trellis2_texturing_pipeline_json]
+repertoire = "trois_d/trellis2-4b"
+nom = "texturing_pipeline.json"
+depot = "microsoft/TRELLIS.2-4B"
+revision = "af44b45f2e35a493886929c6d786e563ec68364d"
+chemin = "texturing_pipeline.json"
+empreinte = "f01be47debdfbb3183e8259e5c31e17d975abdd7"
+octets = 2965
+
+[fichiers.trellis2_ss_flow_img_dit_1_3b_64_bf16_json]
+repertoire = "trois_d/trellis2-4b/ckpts"
+nom = "ss_flow_img_dit_1_3B_64_bf16.json"
+depot = "microsoft/TRELLIS.2-4B"
+revision = "af44b45f2e35a493886929c6d786e563ec68364d"
+chemin = "ckpts/ss_flow_img_dit_1_3B_64_bf16.json"
+empreinte = "f71c87cda44a9a940fa3a2d250a0944d606d2245"
+octets = 467
+
+[fichiers.trellis2_ss_flow_img_dit_1_3b_64_bf16_safetensors]
+repertoire = "trois_d/trellis2-4b/ckpts"
+nom = "ss_flow_img_dit_1_3B_64_bf16.safetensors"
+depot = "microsoft/TRELLIS.2-4B"
+revision = "af44b45f2e35a493886929c6d786e563ec68364d"
+chemin = "ckpts/ss_flow_img_dit_1_3B_64_bf16.safetensors"
+empreinte = "ca01377c485bec418076d38ee80166d32dc776d744f2553b835cba1e97a7abf6"
+octets = 2584426920
+
+[fichiers.trellis2_slat_flow_img2shape_dit_1_3b_512_bf16_json]
+repertoire = "trois_d/trellis2-4b/ckpts"
+nom = "slat_flow_img2shape_dit_1_3B_512_bf16.json"
+depot = "microsoft/TRELLIS.2-4B"
+revision = "af44b45f2e35a493886929c6d786e563ec68364d"
+chemin = "ckpts/slat_flow_img2shape_dit_1_3B_512_bf16.json"
+empreinte = "6e39aacbf7bd43d16d3dad35c95d43c0b17d6a4f"
+octets = 458
+
+[fichiers.trellis2_slat_flow_img2shape_dit_1_3b_512_bf16_safetensors]
+repertoire = "trois_d/trellis2-4b/ckpts"
+nom = "slat_flow_img2shape_dit_1_3B_512_bf16.safetensors"
+depot = "microsoft/TRELLIS.2-4B"
+revision = "af44b45f2e35a493886929c6d786e563ec68364d"
+chemin = "ckpts/slat_flow_img2shape_dit_1_3B_512_bf16.safetensors"
+empreinte = "ec5e0917ef9b7e25ad51dffc7d19687a42019871f94239f2fa7f86264c55b70f"
+octets = 2584574424
+
+[fichiers.trellis2_slat_flow_img2shape_dit_1_3b_1024_bf16_json]
+repertoire = "trois_d/trellis2-4b/ckpts"
+nom = "slat_flow_img2shape_dit_1_3B_1024_bf16.json"
+depot = "microsoft/TRELLIS.2-4B"
+revision = "af44b45f2e35a493886929c6d786e563ec68364d"
+chemin = "ckpts/slat_flow_img2shape_dit_1_3B_1024_bf16.json"
+empreinte = "cfd8d761e89aad595e97ec0cfe4b8469c9053583"
+octets = 458
+
+[fichiers.trellis2_slat_flow_img2shape_dit_1_3b_1024_bf16_safetensors]
+repertoire = "trois_d/trellis2-4b/ckpts"
+nom = "slat_flow_img2shape_dit_1_3B_1024_bf16.safetensors"
+depot = "microsoft/TRELLIS.2-4B"
+revision = "af44b45f2e35a493886929c6d786e563ec68364d"
+chemin = "ckpts/slat_flow_img2shape_dit_1_3B_1024_bf16.safetensors"
+empreinte = "07cd0596f634c5adc1890023d16023afc5eed02fb84b22bb23aff5bf0030fbbd"
+octets = 2584574424
+
+[fichiers.trellis2_shape_dec_next_dc_f16c32_fp16_json]
+repertoire = "trois_d/trellis2-4b/ckpts"
+nom = "shape_dec_next_dc_f16c32_fp16.json"
+depot = "microsoft/TRELLIS.2-4B"
+revision = "af44b45f2e35a493886929c6d786e563ec68364d"
+chemin = "ckpts/shape_dec_next_dc_f16c32_fp16.json"
+empreinte = "e46164e905de0e68328f5f4b1f128b8dac608d97"
+octets = 678
+
+[fichiers.trellis2_shape_dec_next_dc_f16c32_fp16_safetensors]
+repertoire = "trois_d/trellis2-4b/ckpts"
+nom = "shape_dec_next_dc_f16c32_fp16.safetensors"
+depot = "microsoft/TRELLIS.2-4B"
+revision = "af44b45f2e35a493886929c6d786e563ec68364d"
+chemin = "ckpts/shape_dec_next_dc_f16c32_fp16.safetensors"
+empreinte = "e3b718d3e43e4f8780e9a24ac6fff231811a67e3b058e336e10fe654c911d581"
+octets = 948490494
+
+[fichiers.trellis2_slat_flow_imgshape2tex_dit_1_3b_512_bf16_json]
+repertoire = "trois_d/trellis2-4b/ckpts"
+nom = "slat_flow_imgshape2tex_dit_1_3B_512_bf16.json"
+depot = "microsoft/TRELLIS.2-4B"
+revision = "af44b45f2e35a493886929c6d786e563ec68364d"
+chemin = "ckpts/slat_flow_imgshape2tex_dit_1_3B_512_bf16.json"
+empreinte = "b260bbc6cce80ccd7b61e32a40474225522b2043"
+octets = 458
+
+[fichiers.trellis2_slat_flow_imgshape2tex_dit_1_3b_512_bf16_safetensors]
+repertoire = "trois_d/trellis2-4b/ckpts"
+nom = "slat_flow_imgshape2tex_dit_1_3B_512_bf16.safetensors"
+depot = "microsoft/TRELLIS.2-4B"
+revision = "af44b45f2e35a493886929c6d786e563ec68364d"
+chemin = "ckpts/slat_flow_imgshape2tex_dit_1_3B_512_bf16.safetensors"
+empreinte = "8371aa1c5d13be79dcd5ddfd2cf3835e902e204dc34427169a1c702828e1a94d"
+octets = 2584672728
+
+[fichiers.trellis2_slat_flow_imgshape2tex_dit_1_3b_1024_bf16_json]
+repertoire = "trois_d/trellis2-4b/ckpts"
+nom = "slat_flow_imgshape2tex_dit_1_3B_1024_bf16.json"
+depot = "microsoft/TRELLIS.2-4B"
+revision = "af44b45f2e35a493886929c6d786e563ec68364d"
+chemin = "ckpts/slat_flow_imgshape2tex_dit_1_3B_1024_bf16.json"
+empreinte = "d949ce887c62645f6a927ee66bba2a0df56e383e"
+octets = 458
+
+[fichiers.trellis2_slat_flow_imgshape2tex_dit_1_3b_1024_bf16_safetensors]
+repertoire = "trois_d/trellis2-4b/ckpts"
+nom = "slat_flow_imgshape2tex_dit_1_3B_1024_bf16.safetensors"
+depot = "microsoft/TRELLIS.2-4B"
+revision = "af44b45f2e35a493886929c6d786e563ec68364d"
+chemin = "ckpts/slat_flow_imgshape2tex_dit_1_3B_1024_bf16.safetensors"
+empreinte = "580401269059a339b8318ab9ced459a13ba63391721c83a6c383198c29e77686"
+octets = 2584672728
+
+[fichiers.trellis2_tex_dec_next_dc_f16c32_fp16_json]
+repertoire = "trois_d/trellis2-4b/ckpts"
+nom = "tex_dec_next_dc_f16c32_fp16.json"
+depot = "microsoft/TRELLIS.2-4B"
+revision = "af44b45f2e35a493886929c6d786e563ec68364d"
+chemin = "ckpts/tex_dec_next_dc_f16c32_fp16.json"
+empreinte = "e17107bef522e2aded7b3bc22ef421b57e16e779"
+octets = 705
+
+[fichiers.trellis2_tex_dec_next_dc_f16c32_fp16_safetensors]
+repertoire = "trois_d/trellis2-4b/ckpts"
+nom = "tex_dec_next_dc_f16c32_fp16.safetensors"
+depot = "microsoft/TRELLIS.2-4B"
+revision = "af44b45f2e35a493886929c6d786e563ec68364d"
+chemin = "ckpts/tex_dec_next_dc_f16c32_fp16.safetensors"
+empreinte = "97ea69addea2ecd9312910f5f548234665eef51c088386180b7cd5b258645e3c"
+octets = 948458812
+
+[fichiers.trellis2_shape_enc_next_dc_f16c32_fp16_json]
+repertoire = "trois_d/trellis2-4b/ckpts"
+nom = "shape_enc_next_dc_f16c32_fp16.json"
+depot = "microsoft/TRELLIS.2-4B"
+revision = "af44b45f2e35a493886929c6d786e563ec68364d"
+chemin = "ckpts/shape_enc_next_dc_f16c32_fp16.json"
+empreinte = "4f2aed3c7057a7c7155058c9ccdcbd5fb2445e64"
+octets = 653
+
+[fichiers.trellis2_shape_enc_next_dc_f16c32_fp16_safetensors]
+repertoire = "trois_d/trellis2-4b/ckpts"
+nom = "shape_enc_next_dc_f16c32_fp16.safetensors"
+depot = "microsoft/TRELLIS.2-4B"
+revision = "af44b45f2e35a493886929c6d786e563ec68364d"
+chemin = "ckpts/shape_enc_next_dc_f16c32_fp16.safetensors"
+empreinte = "f37c5ff5b983b68e9946060000f09bc131f3e84318a2c8b7430a81e4b4636c41"
+octets = 708797208
+
+# --- TRELLIS-image-large (MIT) : seul le décodeur de structure creuse est utilisé ---
+[fichiers.trellis1_ss_dec_conv3d_16l8_fp16_json]
+repertoire = "trois_d/trellis-image-large/ckpts"
+nom = "ss_dec_conv3d_16l8_fp16.json"
+depot = "microsoft/TRELLIS-image-large"
+revision = "25e0d31ffbebe4b5a97464dd851910efc3002d96"
+chemin = "ckpts/ss_dec_conv3d_16l8_fp16.json"
+empreinte = "9f3affaf13ab29fe48105229da9fab72ea8de716"
+octets = 245
+
+[fichiers.trellis1_ss_dec_conv3d_16l8_fp16_safetensors]
+repertoire = "trois_d/trellis-image-large/ckpts"
+nom = "ss_dec_conv3d_16l8_fp16.safetensors"
+depot = "microsoft/TRELLIS-image-large"
+revision = "25e0d31ffbebe4b5a97464dd851910efc3002d96"
+chemin = "ckpts/ss_dec_conv3d_16l8_fp16.safetensors"
+empreinte = "1c76d4a40519aa2d711cc263a8404105231ac26db31d946bed48b84fee79009a"
+octets = 147591972
+
+# --- BiRefNet (MIT) : détourage, à la place de RMBG-2.0 (accès restreint, licence non commerciale) ---
+[fichiers.birefnet_config_json]
+repertoire = "trois_d/birefnet"
+nom = "config.json"
+depot = "ZhengPeng7/BiRefNet"
+revision = "e2bf8e4460fc8fa32bba5ea4d94b3233d367b0e4"
+chemin = "config.json"
+empreinte = "06d8fa9d7f2f4c6f1cf0dc6e7bfd194153176a42"
+octets = 405
+
+[fichiers.birefnet_birefnet_config_py]
+repertoire = "trois_d/birefnet"
+nom = "BiRefNet_config.py"
+depot = "ZhengPeng7/BiRefNet"
+revision = "e2bf8e4460fc8fa32bba5ea4d94b3233d367b0e4"
+chemin = "BiRefNet_config.py"
+empreinte = "37c8ac58bec2f52dac34204978a7b61b69e3da76"
+octets = 298
+
+[fichiers.birefnet_birefnet_py]
+repertoire = "trois_d/birefnet"
+nom = "birefnet.py"
+depot = "ZhengPeng7/BiRefNet"
+revision = "e2bf8e4460fc8fa32bba5ea4d94b3233d367b0e4"
+chemin = "birefnet.py"
+empreinte = "8dea801e2b56facb8486ba351e6f91c3e664eb6d"
+octets = 91896
+
+[fichiers.birefnet_model_safetensors]
+repertoire = "trois_d/birefnet"
+nom = "model.safetensors"
+depot = "ZhengPeng7/BiRefNet"
+revision = "e2bf8e4460fc8fa32bba5ea4d94b3233d367b0e4"
+chemin = "model.safetensors"
+empreinte = "9ab37426bf4de0567af6b5d21b16151357149139362e6e8992021b8ce356a154"
+octets = 444473596
+
+# --- DINOv3 ViT-L/16 (DINOv3 License) : encodeur d'image ---
+# Dépôt à accès restreint (approbation manuelle sur Hugging Face) : installé à part, avec HF_TOKEN, une fois
+# l'accès accordé. Sans lui, une génération échoue avec l'erreur `poids_absents`.
+[fichiers.dinov3_config_json]
+repertoire = "trois_d/dinov3-vitl16"
+nom = "config.json"
+depot = "facebook/dinov3-vitl16-pretrain-lvd1689m"
+revision = "ea8dc2863c51be0a264bab82070e3e8836b02d51"
+chemin = "config.json"
+empreinte = "ab2a8b183fd4fd5213e9898a7f499c7c857b1a86"
+octets = 745
+
+[fichiers.dinov3_preprocessor_config_json]
+repertoire = "trois_d/dinov3-vitl16"
+nom = "preprocessor_config.json"
+depot = "facebook/dinov3-vitl16-pretrain-lvd1689m"
+revision = "ea8dc2863c51be0a264bab82070e3e8836b02d51"
+chemin = "preprocessor_config.json"
+empreinte = "0126173c1ab7b75bbd9102e37de8a56ffe0a012b"
+octets = 585
+
+[fichiers.dinov3_model_safetensors]
+repertoire = "trois_d/dinov3-vitl16"
+nom = "model.safetensors"
+depot = "facebook/dinov3-vitl16-pretrain-lvd1689m"
+revision = "ea8dc2863c51be0a264bab82070e3e8836b02d51"
+chemin = "model.safetensors"
+empreinte = "dcb2e45127cccbf1601e5f42fef165eea275c8e5213197e8dcf3f48822718179"
+octets = 1212559808
+
+[fichiers.dinov3_licence]
+repertoire = "trois_d/dinov3-vitl16"
+nom = "LICENSE.md"
+depot = "facebook/dinov3-vitl16-pretrain-lvd1689m"
+revision = "ea8dc2863c51be0a264bab82070e3e8836b02d51"
+chemin = "LICENSE.md"
+empreinte = "f531b1e6b5ab2318957bbf8ad1bda9f800a23e17"
+octets = 7503
+
+# --- Organisation du pipeline ---------------------------------------------------------------------------
+# Clé de modèle du pipeline TRELLIS.2 → rôle du fichier .safetensors (sa configuration .json est à côté).
+[modeles]
+sparse_structure_flow_model = "trellis2_ss_flow_img_dit_1_3b_64_bf16_safetensors"
+sparse_structure_decoder = "trellis1_ss_dec_conv3d_16l8_fp16_safetensors"
+shape_slat_flow_model_512 = "trellis2_slat_flow_img2shape_dit_1_3b_512_bf16_safetensors"
+shape_slat_flow_model_1024 = "trellis2_slat_flow_img2shape_dit_1_3b_1024_bf16_safetensors"
+shape_slat_decoder = "trellis2_shape_dec_next_dc_f16c32_fp16_safetensors"
+tex_slat_flow_model_512 = "trellis2_slat_flow_imgshape2tex_dit_1_3b_512_bf16_safetensors"
+tex_slat_flow_model_1024 = "trellis2_slat_flow_imgshape2tex_dit_1_3b_1024_bf16_safetensors"
+tex_slat_decoder = "trellis2_tex_dec_next_dc_f16c32_fp16_safetensors"
+shape_slat_encoder = "trellis2_shape_enc_next_dc_f16c32_fp16_safetensors"
+
+# Rôles lus hors des modèles de flux : configuration amont (échantillonneurs, normalisations), puis
+# dossiers complets chargés hors ligne par transformers (détourage, encodeur d'image).
+[communs]
+pipeline = "trellis2_pipeline_json"
+pipeline_texturage = "trellis2_texturing_pipeline_json"
+detourage = ["birefnet_config_json", "birefnet_birefnet_config_py", "birefnet_birefnet_py", "birefnet_model_safetensors"]
+encodeur_image = ["dinov3_config_json", "dinov3_preprocessor_config_json", "dinov3_model_safetensors", "dinov3_licence"]
+# Rôles soumis à un accès restreint : jamais téléchargés par l'installation par défaut.
+restreints = ["dinov3_config_json", "dinov3_preprocessor_config_json", "dinov3_model_safetensors", "dinov3_licence"]

@@ -30,16 +30,38 @@ public sealed class AudioEngineClient(IScheduler scheduler)
         bool diarize,
         uint? numSpeakers,
         Func<double, string, Task>? progress,
-        CancellationToken ct)
+        CancellationToken ct,
+        uint? minSpeakers = null,
+        uint? maxSpeakers = null, bool splitChannels = false)
     {
         await using var lease = await LeaseAsync(accountId, priority, ct);
         using var channel = UdsChannelFactory.Create(lease.Instance.SocketPath);
         var client = new AudioGrpc.AudioClient(channel);
         var weight = diarize ? 0.75 : 1.0;
 
+        var request = new DiarizeRequest { Audio = new AudioInput { Path = path } };
+        if (numSpeakers is { } n)
+        {
+            request.NumSpeakers = n;
+        }
+        if (minSpeakers is { } min)
+        {
+            request.MinSpeakers = min;
+        }
+        if (maxSpeakers is { } max)
+        {
+            request.MaxSpeakers = max;
+        }
+
+        var transcription = new TranscribeRequest { Audio = request.Audio, Language = language ?? "", WordTimestamps = true, SplitChannels = splitChannels };
+        if (splitChannels && diarize)
+        {
+            transcription.ChannelDiarization = request;
+        }
+
         Transcript? transcript = null;
         using (var call = client.Transcribe(
-            new TranscribeRequest { Audio = new AudioInput { Path = path }, Language = language ?? "", WordTimestamps = true },
+            transcription,
             cancellationToken: ct))
         {
             await foreach (var ev in call.ResponseStream.ReadAllAsync(ct))
@@ -60,15 +82,20 @@ public sealed class AudioEngineClient(IScheduler scheduler)
             throw new InvalidOperationException("The audio engine returned no transcript.");
         }
 
+        if (splitChannels)
+        {
+            if (!transcript.ChannelsAligned)
+            {
+                throw new InvalidOperationException("The installed audio engine does not support separate channels.");
+            }
+            var channels = new Diarization();
+            channels.Speakers.Add(transcript.ChannelSpeakers);
+            return new EngineAnalysis(transcript, channels);
+        }
+
         if (!diarize)
         {
             return new EngineAnalysis(transcript, null);
-        }
-
-        var request = new DiarizeRequest { Audio = new AudioInput { Path = path } };
-        if (numSpeakers is { } n)
-        {
-            request.NumSpeakers = n;
         }
 
         Diarization? diarization = null;

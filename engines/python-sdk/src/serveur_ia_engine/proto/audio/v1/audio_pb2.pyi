@@ -29,14 +29,18 @@ class Progress(_message.Message):
     def __init__(self, done: _Optional[float] = ..., total: _Optional[float] = ..., stage: _Optional[str] = ...) -> None: ...
 
 class TranscribeRequest(_message.Message):
-    __slots__ = ("audio", "language", "word_timestamps")
+    __slots__ = ("audio", "language", "word_timestamps", "split_channels", "channel_diarization")
     AUDIO_FIELD_NUMBER: _ClassVar[int]
     LANGUAGE_FIELD_NUMBER: _ClassVar[int]
     WORD_TIMESTAMPS_FIELD_NUMBER: _ClassVar[int]
+    SPLIT_CHANNELS_FIELD_NUMBER: _ClassVar[int]
+    CHANNEL_DIARIZATION_FIELD_NUMBER: _ClassVar[int]
     audio: AudioInput
     language: str
     word_timestamps: bool
-    def __init__(self, audio: _Optional[_Union[AudioInput, _Mapping]] = ..., language: _Optional[str] = ..., word_timestamps: _Optional[bool] = ...) -> None: ...
+    split_channels: bool
+    channel_diarization: DiarizeRequest
+    def __init__(self, audio: _Optional[_Union[AudioInput, _Mapping]] = ..., language: _Optional[str] = ..., word_timestamps: _Optional[bool] = ..., split_channels: _Optional[bool] = ..., channel_diarization: _Optional[_Union[DiarizeRequest, _Mapping]] = ...) -> None: ...
 
 class TranscribeEvent(_message.Message):
     __slots__ = ("progress", "result")
@@ -47,28 +51,36 @@ class TranscribeEvent(_message.Message):
     def __init__(self, progress: _Optional[_Union[Progress, _Mapping]] = ..., result: _Optional[_Union[Transcript, _Mapping]] = ...) -> None: ...
 
 class Transcript(_message.Message):
-    __slots__ = ("text", "language", "duration_seconds", "segments", "words")
+    __slots__ = ("text", "language", "duration_seconds", "segments", "words", "channels_aligned", "channel_speakers")
     TEXT_FIELD_NUMBER: _ClassVar[int]
     LANGUAGE_FIELD_NUMBER: _ClassVar[int]
     DURATION_SECONDS_FIELD_NUMBER: _ClassVar[int]
     SEGMENTS_FIELD_NUMBER: _ClassVar[int]
     WORDS_FIELD_NUMBER: _ClassVar[int]
+    CHANNELS_ALIGNED_FIELD_NUMBER: _ClassVar[int]
+    CHANNEL_SPEAKERS_FIELD_NUMBER: _ClassVar[int]
     text: str
     language: str
     duration_seconds: float
     segments: _containers.RepeatedCompositeFieldContainer[Segment]
     words: _containers.RepeatedCompositeFieldContainer[Word]
-    def __init__(self, text: _Optional[str] = ..., language: _Optional[str] = ..., duration_seconds: _Optional[float] = ..., segments: _Optional[_Iterable[_Union[Segment, _Mapping]]] = ..., words: _Optional[_Iterable[_Union[Word, _Mapping]]] = ...) -> None: ...
+    channels_aligned: bool
+    channel_speakers: _containers.RepeatedCompositeFieldContainer[SpeakerEmbedding]
+    def __init__(self, text: _Optional[str] = ..., language: _Optional[str] = ..., duration_seconds: _Optional[float] = ..., segments: _Optional[_Iterable[_Union[Segment, _Mapping]]] = ..., words: _Optional[_Iterable[_Union[Word, _Mapping]]] = ..., channels_aligned: _Optional[bool] = ..., channel_speakers: _Optional[_Iterable[_Union[SpeakerEmbedding, _Mapping]]] = ...) -> None: ...
 
 class Segment(_message.Message):
-    __slots__ = ("text", "start", "end")
+    __slots__ = ("text", "start", "end", "speaker", "words")
     TEXT_FIELD_NUMBER: _ClassVar[int]
     START_FIELD_NUMBER: _ClassVar[int]
     END_FIELD_NUMBER: _ClassVar[int]
+    SPEAKER_FIELD_NUMBER: _ClassVar[int]
+    WORDS_FIELD_NUMBER: _ClassVar[int]
     text: str
     start: float
     end: float
-    def __init__(self, text: _Optional[str] = ..., start: _Optional[float] = ..., end: _Optional[float] = ...) -> None: ...
+    speaker: str
+    words: _containers.RepeatedCompositeFieldContainer[Word]
+    def __init__(self, text: _Optional[str] = ..., start: _Optional[float] = ..., end: _Optional[float] = ..., speaker: _Optional[str] = ..., words: _Optional[_Iterable[_Union[Word, _Mapping]]] = ...) -> None: ...
 
 class Word(_message.Message):
     __slots__ = ("text", "start", "end", "confidence")
@@ -83,14 +95,18 @@ class Word(_message.Message):
     def __init__(self, text: _Optional[str] = ..., start: _Optional[float] = ..., end: _Optional[float] = ..., confidence: _Optional[float] = ...) -> None: ...
 
 class DiarizeRequest(_message.Message):
-    __slots__ = ("audio", "num_speakers", "clustering_threshold")
+    __slots__ = ("audio", "num_speakers", "clustering_threshold", "min_speakers", "max_speakers")
     AUDIO_FIELD_NUMBER: _ClassVar[int]
     NUM_SPEAKERS_FIELD_NUMBER: _ClassVar[int]
     CLUSTERING_THRESHOLD_FIELD_NUMBER: _ClassVar[int]
+    MIN_SPEAKERS_FIELD_NUMBER: _ClassVar[int]
+    MAX_SPEAKERS_FIELD_NUMBER: _ClassVar[int]
     audio: AudioInput
     num_speakers: int
     clustering_threshold: float
-    def __init__(self, audio: _Optional[_Union[AudioInput, _Mapping]] = ..., num_speakers: _Optional[int] = ..., clustering_threshold: _Optional[float] = ...) -> None: ...
+    min_speakers: int
+    max_speakers: int
+    def __init__(self, audio: _Optional[_Union[AudioInput, _Mapping]] = ..., num_speakers: _Optional[int] = ..., clustering_threshold: _Optional[float] = ..., min_speakers: _Optional[int] = ..., max_speakers: _Optional[int] = ...) -> None: ...
 
 class DiarizeEvent(_message.Message):
     __slots__ = ("progress", "result")
@@ -147,7 +163,7 @@ class EmbedVoiceReply(_message.Message):
     def __init__(self, vector: _Optional[_Iterable[float]] = ..., model_id: _Optional[str] = ..., speech_seconds: _Optional[float] = ...) -> None: ...
 
 class SynthesizeRequest(_message.Message):
-    __slots__ = ("text", "voice", "language", "speed", "reference_audio", "reference_text", "sample_rate")
+    __slots__ = ("text", "voice", "language", "speed", "reference_audio", "reference_text", "sample_rate", "instructions")
     TEXT_FIELD_NUMBER: _ClassVar[int]
     VOICE_FIELD_NUMBER: _ClassVar[int]
     LANGUAGE_FIELD_NUMBER: _ClassVar[int]
@@ -155,6 +171,7 @@ class SynthesizeRequest(_message.Message):
     REFERENCE_AUDIO_FIELD_NUMBER: _ClassVar[int]
     REFERENCE_TEXT_FIELD_NUMBER: _ClassVar[int]
     SAMPLE_RATE_FIELD_NUMBER: _ClassVar[int]
+    INSTRUCTIONS_FIELD_NUMBER: _ClassVar[int]
     text: str
     voice: str
     language: str
@@ -162,7 +179,8 @@ class SynthesizeRequest(_message.Message):
     reference_audio: AudioInput
     reference_text: str
     sample_rate: int
-    def __init__(self, text: _Optional[str] = ..., voice: _Optional[str] = ..., language: _Optional[str] = ..., speed: _Optional[float] = ..., reference_audio: _Optional[_Union[AudioInput, _Mapping]] = ..., reference_text: _Optional[str] = ..., sample_rate: _Optional[int] = ...) -> None: ...
+    instructions: str
+    def __init__(self, text: _Optional[str] = ..., voice: _Optional[str] = ..., language: _Optional[str] = ..., speed: _Optional[float] = ..., reference_audio: _Optional[_Union[AudioInput, _Mapping]] = ..., reference_text: _Optional[str] = ..., sample_rate: _Optional[int] = ..., instructions: _Optional[str] = ...) -> None: ...
 
 class AudioChunk(_message.Message):
     __slots__ = ("pcm_s16le", "sample_rate", "final")

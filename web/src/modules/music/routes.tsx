@@ -1,3 +1,4 @@
+import { ListenPage } from './ListenPage'
 import { Navigate, type RouteObject } from 'react-router'
 import { NewPlaylistPage } from './NewPlaylistPage'
 import { PlaylistPage } from './PlaylistPage'
@@ -8,6 +9,7 @@ import { SongCreatePage } from './SongCreatePage'
 export const musicRoute: RouteObject = {
   path: 'music',
   children: [
+    { path: 'listen', element: <ListenPage /> },
     { index: true, element: <Navigate to="playlists" replace /> },
     { path: 'playlists', element: <PlaylistsPage /> },
     { path: 'playlists/new', element: <NewPlaylistPage /> },

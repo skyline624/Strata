@@ -35,8 +35,14 @@ services:
       SERVEURIA_SEARCH__BROWSERPROXYPORT: ${SERVEURIA_SEARCH__BROWSERPROXYPORT:-3128}
       # How the browser container reaches that proxy (over browser-net).
       SERVEURIA_SEARCH__BROWSERPROXYURL: ${SERVEURIA_SEARCH__BROWSERPROXYURL:-}
+      # The OSINT module (off until an admin turns it on) talks to SpiderFoot here; see the spiderfoot service below.
+      SERVEURIA_Osint__ExtractorUrl: ${SERVEURIA_OSINT_EXTRACTOR_URL:-}
+      SERVEURIA_Osint__IndexUrl: ${SERVEURIA_OSINT_INDEX_URL:-}
+      SERVEURIA_Osint__IndexKey: ${SERVEURIA_QDRANT_KEY:-}
+      SERVEURIA_Osint__PublicDomainOnly: "true"
+      SERVEURIA_Osint__SpiderFootUrl: ${SERVEURIA_SPIDERFOOT_URL:-http://spiderfoot:5001}
     # search-net and browser-net only exist for the Search module; they cost nothing when the profile is off.
-    networks: [default, search-net, browser-net]
+    networks: [default, search-net, browser-net, osint, osint-docs]
     volumes:
       # Database, media, TLS certificate, engine working data.
       - ${SERVEURIA_HOME:-./var}/data:/data
@@ -46,6 +52,25 @@ services:
       - ${SERVEURIA_HOME:-./var}/engines:/engines
       # Models you already have on this machine, read only, to import without copying (Models page, "Import").
       - ${SERVEURIA_IMPORT_DIR:-./var/import}:/import:ro
+
+  # OSINT companion: docker compose --profile osint up -d. SpiderFoot 4.0.0 built from the pinned source (deploy/osint/Dockerfile).
+  # No published port and no volume of the host: only the brain reaches it, on the osint network. Its web interface is not used.
+  # Its outbound traffic is NOT filtered or logged yet (docs/modules/osint.md, "Outbound traffic").
+  spiderfoot:
+    profiles: ["osint"]
+    image: ghcr.io/skyline624/serveur-ia-spiderfoot:${SERVEURIA_SPIDERFOOT_TAG:-4.0.0}
+    build:
+      context: osint
+    restart: unless-stopped
+    networks: [osint]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs: [/tmp]
+    mem_limit: 2g
+    pids_limit: 1024
+    volumes:
+      - spiderfoot-data:/var/lib/spiderfoot
 
   # ---- Search module companions (profile "search": deploy/install.sh --search, or COMPOSE_PROFILES=search).
   # The brain does not depend on them: without them the Search module reports itself degraded.
@@ -99,9 +124,50 @@ services:
       retries: 3
       start_period: 10s
 
+  crawl4ai:
+    profiles: ["osint-docs"]
+    image: unclecode/crawl4ai:0.9.2@sha256:bd36741e7bdd35ddc1a05d9183e1d6d8cefb61dd640d944a25d026b76e917690
+    entrypoint: ["python", "/extract.py"]
+    command: []
+    restart: unless-stopped
+    volumes:
+      - ./osint/extract.py:/extract.py:ro
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+    networks: [osint-docs]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1g
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:11235/health', timeout=3).close()"]
+      interval: 15s
+      timeout: 5s
+      start_period: 10s
+
+  qdrant:
+    profiles: ["osint-docs"]
+    image: qdrant/qdrant:v1.20.1@sha256:d18c8e5061be3eaea2f53fbee1f0bf0382dc59cbb9b7112e41ffcc937ec14220
+    restart: unless-stopped
+    environment:
+      QDRANT__SERVICE__API_KEY: ${SERVEURIA_QDRANT_KEY:-}
+      QDRANT__TELEMETRY_DISABLED: "true"
+    networks: [osint-docs]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1g
+    volumes:
+      - osint-index:/qdrant/storage
+
 networks:
   # Brain and SearXNG: normal bridge (SearXNG reaches its engines).
   search-net: {}
   # Brain and browser only: no route out, so the browser can reach nothing but the brain's filtering proxy.
   browser-net:
     internal: true
+  osint: {}
+  osint-docs:
+    internal: true
+
+volumes:
+  osint-index:
+  spiderfoot-data:

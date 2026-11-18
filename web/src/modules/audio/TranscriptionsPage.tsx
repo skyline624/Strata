@@ -30,13 +30,14 @@ function UploadCard({ onStarted }: { onStarted: (job: Job) => void }) {
   const upload = useUploadTranscription()
   const [file, setFile] = useState<File | null>(null)
   const [language, setLanguage] = useState('')
+  const [splitChannels, setSplitChannels] = useState(false)
   const [diarize, setDiarize] = useState(true)
   const [numSpeakers, setNumSpeakers] = useState('')
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
     if (!file) return
-    upload.mutate({ file, fileName: file.name, language, diarize, numSpeakers }, { onSuccess: onStarted })
+    upload.mutate({ file, fileName: file.name, language, diarize, splitChannels, numSpeakers }, { onSuccess: onStarted })
   }
 
   return (
@@ -85,6 +86,7 @@ function UploadCard({ onStarted }: { onStarted: (job: Job) => void }) {
             }}
           />
         </div>
+        <Checkbox label={t('audio.upload.splitChannels')} checked={splitChannels} onChange={(e) => setSplitChannels(e.target.checked)} />
         <Checkbox
           label={t('audio.upload.diarize')}
           description={t('audio.upload.diarizeHelp')}

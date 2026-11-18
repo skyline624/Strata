@@ -4,6 +4,25 @@ namespace ServeurIa.Tests.Audio;
 
 public class AlignmentTests
 {
+    [Fact]
+    public void IndependentChannelsKeepTheirSpeakersDuringOverlappingSpeech()
+    {
+        var transcript = new ServeurIa.Contracts.Audio.V1.Transcript { ChannelsAligned = true };
+        foreach (var (speaker, text) in new[] { ("A", "Bonjour"), ("B", "Salut") })
+        {
+            transcript.Segments.Add(new ServeurIa.Contracts.Audio.V1.Segment
+            {
+                Speaker = speaker, Start = 1, End = 2, Text = text,
+                Words = { new ServeurIa.Contracts.Audio.V1.Word { Text = text, Start = 1, End = 2 } },
+            });
+        }
+        var (turns, speakers) = ServeurIa.Modules.Audio.TranscriptionPipeline.Build(
+            new ServeurIa.Modules.Audio.EngineAnalysis(transcript, null), new AudioOptions());
+        Assert.Equal(new[] { "A", "B" }, turns.Select(t => t.Speaker));
+        Assert.Equal(2, speakers.Count);
+        Assert.Equal("Salut", turns[1].Words.Single().Text);
+    }
+
     private static TimedWord W(string text, double start, double end) => new(text, start, end);
 
     private static SpeakerSegment S(string speaker, double start, double end) => new(speaker, start, end);

@@ -52,7 +52,7 @@ la médiane authentique dépasse le seuil plus la marge (0.63), et environ 90 % 
 ## Relancer
 
 ```
-# modèles dans un chemin ASCII (jonction à cause d'espeak, voir le README du moteur voice), ffmpeg dans le PATH
+# modèles Audio et ffmpeg dans le PATH
 export SERVEURIA_MODELS_DIR=$TEMP/vmodels
 export VOICE_TEST_AUDIO_DIR=/chemin/vers/VoxMind/test_audio
 dotnet test tests/ServeurIa.Tests --filter Category=Models --logger "console;verbosity=normal"
