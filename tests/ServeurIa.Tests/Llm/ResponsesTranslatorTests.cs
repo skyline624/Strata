@@ -15,7 +15,7 @@ public class ResponsesTranslatorTests
 
     private static async Task<GenerateRequest> MapAsync(string json, params string[] history)
     {
-        var images = new ImageLoader(new StubClients(new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.NotFound))));
+        var images = new ImageLoader(new StubFetcher(_ => new HttpResponseMessage(HttpStatusCode.NotFound)));
         var (request, _) = await new ResponsesTranslator(images).ToGenerateAsync(
             JsonSerializer.Deserialize<ResponsesRequest>(json, Snake)!,
             [.. history.Select(h => JsonDocument.Parse(h).RootElement.Clone())],
