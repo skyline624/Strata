@@ -14,7 +14,7 @@ return await EngineHost.RunAsync(
     new EngineOptions
     {
         Module = "audio",
-        Version = "0.2.0",
+        Version = "0.3.0",
         Capabilities = ["transcribe", "diarize", "embed-voice", "synthesize", "clone-voice"],
     },
     builder => builder.Services
@@ -22,6 +22,7 @@ return await EngineHost.RunAsync(
         .AddSingleton<OnnxRuntimeSelector>()
         .AddSingleton<AudioLoader>()
         .AddSingleton<Transcriber>()
+        .AddSingleton<FrenchTranscriber>()
         .AddSingleton<VoiceEmbedder>()
         .AddSingleton<Diarizer>()
         .AddSingleton<Synthesizer>()

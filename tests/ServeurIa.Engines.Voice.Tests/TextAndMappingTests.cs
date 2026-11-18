@@ -50,6 +50,16 @@ public class TextAndMappingTests
     public void PrepareReturnsNothingForEmptyText() => Assert.Empty(TtsText.Prepare("  \n "));
 
     [Fact]
+    public void FrenchWordTimingJoinsSubwordsAndClampsToTheAudioWindow()
+    {
+        var words = FrenchTranscriber.BuildWords([" Bon", "jour", ",", " ici", "."], [0, 0.2f, 0.5f, 1, 1.5f], [0.2f, 0.3f, 0.1f, 0.5f, 2], 30, 2);
+        Assert.Equal(["Bonjour,", "ici."], words.Select(word => word.Text));
+        Assert.Equal(30, words[0].Start);
+        Assert.Equal(31, words[1].Start);
+        Assert.Equal(32, words[1].End);
+    }
+
+    [Fact]
     public void QwenResolvesFrenchAndLegacyVoiceIds()
     {
         Assert.Equal("vivian", Synthesizer.ResolveVoice(""));

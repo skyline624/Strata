@@ -13,6 +13,7 @@ namespace ServeurIa.Engines.Voice;
 public sealed class VoiceAudioService(
     AudioLoader loader,
     Transcriber transcriber,
+    FrenchTranscriber french,
     Diarizer diarizer,
     VoiceEmbedder embedder,
     Synthesizer synthesizer,
@@ -26,13 +27,14 @@ public sealed class VoiceAudioService(
             using var _ = activity.Begin();
             await responseStream.WriteAsync(new TranscribeEvent { Progress = new Progress { Done = 0, Total = 1, Stage = "decode" } }, ct);
             var samples = await loader.LoadAsync(request.Audio, Transcriber.SampleRate, ct);
+            var forceFrench = FrenchTranscriber.IsFrench(request.Language.Trim());
             var result = await RunWithProgress(
                 responseStream,
                 "transcribe",
-                progress => transcriber.Transcribe(samples, progress, ct),
+                progress => forceFrench ? french.Transcribe(samples, progress, ct) : transcriber.Transcribe(samples, progress, ct),
                 p => new TranscribeEvent { Progress = p },
                 ct);
-            await responseStream.WriteAsync(new TranscribeEvent { Result = result.ToProto(request.Language, request.WordTimestamps) }, ct);
+            await responseStream.WriteAsync(new TranscribeEvent { Result = result.ToProto(forceFrench ? "fr" : request.Language, request.WordTimestamps) }, ct);
         });
     }
 

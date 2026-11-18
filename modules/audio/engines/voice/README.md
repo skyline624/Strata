@@ -6,7 +6,7 @@ The Brain never loads a model itself (ADR 0002).
 
 | RPC | Model | Notes |
 |---|---|---|
-| `Transcribe` | Parakeet TDT 0.6b v3 int8 (ONNX Runtime) | 25 European languages, language detected by the model. Progress events, then the transcript with timed words |
+| `Transcribe` | Parakeet TDT 0.6b v3 int8 and Whisper large-v3-turbo int8 (ONNX Runtime) | An explicit French request uses Whisper in French transcription mode. Automatic detection uses Parakeet. Both return timed words |
 | `Diarize` | pyannote-3.0 segmentation + 3D-Speaker ERes2Net (sherpa-onnx) | Turns and one embedding per speaker, labelled `SPEAKER_00`... by first appearance |
 | `EmbedVoice` | 3D-Speaker ERes2Net (sherpa-onnx) | One vector per clip, with its `model_id` |
 | `Synthesize` | Qwen3-TTS 1.7B CustomVoice or Base (ONNX Runtime) | PCM s16le, one chunk per sentence, the last one has `final = true` |
