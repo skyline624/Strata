@@ -1,4 +1,9 @@
 {
+  "promptGuide": {
+    "start": "Indiquez le résultat souhaité ou collez votre brouillon. Vous pouvez joindre une image de référence.",
+    "title": "Améliorer un prompt",
+    "reference": "Joindre une référence de la bibliothèque"
+  },
   "mediaGroups": {
     "title": "Groupes de médias",
     "group": "Groupe",
@@ -441,6 +446,7 @@
     "secretDone": "J’ai copié la clé"
   },
   "profiles": {
+    "addGame": "Ajouter le profil Jeu",
     "title": "Profils",
     "intro": "Un profil fixe quels moteurs ont droit à quelles cartes : usage normal, jeu…",
     "new": "Nouveau profil",

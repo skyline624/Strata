@@ -24,11 +24,11 @@ export const useConversation = (id: string | null) =>
 export function useCreateConversation() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (body: { model?: string }) =>
+    mutationFn: (body: { model?: string; guidePrompt?: boolean; title?: string }) =>
       api<Conversation>('/api/llm/conversations', { method: 'POST', body }),
-    onSuccess: (created) => {
+    onSuccess: (created, input) => {
       // Open it empty at once: the page must not wait for a fetch to show the first message.
-      qc.setQueryData<ConversationDetail>(llmKeys.conversation(created.id), { ...created, messages: [] })
+      if (!input.guidePrompt) qc.setQueryData<ConversationDetail>(llmKeys.conversation(created.id), { ...created, messages: [] })
       return qc.invalidateQueries({ queryKey: llmKeys.conversations, exact: true })
     },
   })

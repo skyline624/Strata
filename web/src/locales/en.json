@@ -1,4 +1,9 @@
 {
+  "promptGuide": {
+    "start": "Describe the result you want or paste your draft. You can attach a reference image.",
+    "title": "Improve a prompt",
+    "reference": "Attach a library reference"
+  },
   "mediaGroups": {
     "title": "Media groups",
     "group": "Group",
@@ -441,6 +446,7 @@
     "secretDone": "I have copied the key"
   },
   "profiles": {
+    "addGame": "Add gaming profile",
     "title": "Profiles",
     "intro": "A profile sets which engines may use which cards: normal use, gaming…",
     "new": "New profile",

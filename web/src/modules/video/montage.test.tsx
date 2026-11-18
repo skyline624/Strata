@@ -191,6 +191,7 @@ test('a failed render shows the reason, a running one can be cancelled', async (
   await addClips(user, 'Alpha')
   await user.click(screen.getByRole('button', { name: t('montage.render.go') }))
   await screen.findByRole('progressbar', { name: t('montage.render.progress') })
+  await waitFor(() => expect(videoMock().montages.length).toBeGreaterThan(0))
   const taskId = videoMock().montages[0]?.taskId ?? ''
   await pushTask(taskId, { state: 'Failed', error: 'ffmpeg exited with code 1' })
   expect(await screen.findByText('ffmpeg exited with code 1')).toBeInTheDocument()
@@ -198,6 +199,7 @@ test('a failed render shows the reason, a running one can be cancelled', async (
   expect(screen.queryByText(t('montage.render.failed'))).not.toBeInTheDocument()
 
   await user.click(screen.getByRole('button', { name: t('montage.render.go') }))
+  await waitFor(() => expect(videoMock().montages).toHaveLength(2))
   await user.click(await screen.findByRole('button', { name: t('montage.render.cancel') }))
   const second = videoMock().montages[1]?.taskId ?? ''
   await waitFor(() => {
@@ -208,10 +210,10 @@ test('a failed render shows the reason, a running one can be cancelled', async (
 test('a clip no longer in the library blocks the render', async () => {
   signInAsAdmin()
   addSequence('seq-a', 'Alpha', 5)
-  localStorage.setItem(
-    'sia.video.montage',
-    JSON.stringify({ ...INITIAL_MONTAGE, clips: [{ mediaId: 'v-seq-a', sequenceId: 'seq-a', transition: 'cut' }, { mediaId: 'ghost', transition: 'cut' }] }),
-  )
+  db.drafts[`${db.session!.id}.video.montage`] = {
+    revision: 1,
+    content: { ...INITIAL_MONTAGE, clips: [{ mediaId: 'v-seq-a', sequenceId: 'seq-a', transition: 'cut' }, { mediaId: 'ghost', transition: 'cut' }] },
+  }
   renderApp('/video/montage')
 
   expect(await screen.findByText(t('montage.timeline.missingTitle'))).toBeInTheDocument()

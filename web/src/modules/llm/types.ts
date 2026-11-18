@@ -10,7 +10,7 @@ export interface Conversation {
 
 export interface ChatMessage {
   id: string
-  role: 'user' | 'assistant'
+  role: 'user' | 'assistant' | 'system'
   content: string
   reasoning?: string | null
   /** `data:image/...` URIs attached to a user message. */

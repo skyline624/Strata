@@ -12,7 +12,7 @@ public sealed record MessageView(Guid Id, string Role, string Content, string? R
 
 public sealed record ConversationDetail(Guid Id, string Title, string? Model, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, IReadOnlyList<MessageView> Messages);
 
-public sealed record CreateConversation(string? Title, string? Model);
+public sealed record CreateConversation(string? Title, string? Model, bool GuidePrompt = false);
 
 public sealed record UpdateConversation(string? Title, string? Model);
 
@@ -46,6 +46,18 @@ public static class ConversationEndpoints
                 UpdatedAt = now,
             };
             db.Add(conversation);
+            if (body.GuidePrompt)
+            {
+                db.Add(new ConversationMessage
+                {
+                    ConversationId = conversation.Id, AccountId = conversation.AccountId, Position = 1, Role = "system",
+                    Content = "Help the user write a production prompt for their chosen image, video or music engine. " +
+                        "Use their draft and attached references. Ask one concrete question at a time, at most three per revision. " +
+                        "When the requirements are clear or the user asks to finish, return a directly usable prompt. " +
+                        "Keep their language and preserve their choices when they request a correction.",
+                    CreatedAt = now,
+                });
+            }
             await db.SaveChangesAsync(ct);
             return TypedResults.Created($"/api/llm/conversations/{conversation.Id}", ToView(conversation));
         });

@@ -163,6 +163,7 @@ export interface Profile {
 export interface CreateProfileRequest {
   name: string
   engineArgsProfile: string
+  allowedEngines?: Record<string, string[]>
 }
 
 // ---- Models ----

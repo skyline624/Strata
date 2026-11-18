@@ -16,6 +16,7 @@ const now = Date.now()
 const ago = (min: number) => new Date(now - min * 60_000).toISOString()
 
 export interface MockDb {
+  drafts: Record<string, { revision: number; content: Record<string, unknown> }>
   session: Account | null
   accounts: (Account & { password: string })[]
   host: HostInfo
@@ -35,6 +36,7 @@ export interface MockDb {
 export function createDb(): MockDb {
   return {
     session: null,
+    drafts: {},
     accounts: [],
     host: {
       osDescription: 'Ubuntu 24.04 (WSL2)',

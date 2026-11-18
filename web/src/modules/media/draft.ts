@@ -118,7 +118,6 @@ export function useDraft<T extends object>(
       clearTimeout(timer)
       writer.current = null
       window.removeEventListener('online', online)
-      void flush()
     }
   }, [accountId, key, initial, t, toast])
   const set = useCallback((next: T | ((prev: T) => T)) => { writer.current?.(next) }, [])

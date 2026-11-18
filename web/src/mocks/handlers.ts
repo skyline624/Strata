@@ -30,6 +30,17 @@ const find = (engineId: string, modelId: string) =>
   db.models.find((m) => m.engineId === engineId && m.modelId === modelId)
 
 export const handlers: HttpHandler[] = [
+  http.get('/api/:module/drafts/:key', ({ params }) => HttpResponse.json(
+    db.drafts[`${db.session?.id}.${params.module}.${params.key}`] ?? { revision: 0, content: null },
+  )),
+  http.put('/api/:module/drafts/:key', async ({ request, params }) => {
+    const body = await request.json() as { accountId: string; revision: number; content: Record<string, unknown> }
+    if (!db.session || db.session.id !== body.accountId) return problem(403, 'Forbidden')
+    const key = `${db.session.id}.${params.module}.${params.key}`
+    if ((db.drafts[key]?.revision ?? 0) !== body.revision) return problem(409, 'Conflict')
+    db.drafts[key] = { revision: body.revision + 1, content: body.content }
+    return HttpResponse.json({ revision: body.revision + 1 })
+  }),
   ...audioHandlers,
   ...mediaHandlers,
   ...videoHandlers,
