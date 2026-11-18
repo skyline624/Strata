@@ -272,7 +272,7 @@ Rollback to `prod-2026-11-18a` only reverts the publication-date fix and needs n
 
 ## OSINT and archived pages (2026-11-18)
 
-Production runs image `prod-2026-11-18-osint` built from `40cade6ee` on `codex/osint`. The `/osint` console requires an administrator account. SpiderFoot checks public domain DNS and certificates. Crawl4AI extracts text from HTML already fetched by the brain, and Qdrant stores it for keyword lookup in the current account. `search`, `osint` and `osint-docs` run together with no public ports on the companion services.
+The `/osint` console requires an administrator account. The old `/mockups/osint.html` address redirects to it. SpiderFoot checks public domain DNS and certificates. Crawl4AI extracts text from HTML already fetched by the brain, and Qdrant stores it for keyword lookup in the current account. `search`, `osint` and `osint-docs` run together with no public ports on the companion services.
 
 The pre-OSINT SQLite and environment backup is `backups/20261118-020703-osint/`. To revert, stop the brain and the three OSINT companions, restore that database and `.env`, and start the previous image. Restoring SQLite discards changes written since the backup. Keep the Qdrant volume separately to preserve archived pages.
 

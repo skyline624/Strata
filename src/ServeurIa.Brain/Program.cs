@@ -52,6 +52,7 @@ foreach (var module in app.Services.GetServices<IBrainModule>())
 
 if (console is not null)
 {
+    app.MapMethods("/mockups/osint.html", [HttpMethods.Get, HttpMethods.Head], () => Results.Redirect("/osint"));
     app.MapConsoleFallback(console);
 }
 
