@@ -107,6 +107,7 @@ def rehearse(root):
                     raise RuntimeError("Database integrity check failed")
             changes = prepare_layout(root, snapshot, manifest)
             print(snapshot, counts, f"{changes} filesystem changes prepared")
+            return snapshot
 
 
 if __name__ == "__main__":
