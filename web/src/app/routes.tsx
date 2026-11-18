@@ -15,6 +15,7 @@ import { audioRoute } from '../modules/audio/routes'
 import { imageRoute } from '../modules/image/routes'
 import { LlmPage } from '../modules/llm/LlmPage'
 import { musicRoute } from '../modules/music/routes'
+import { OsintPage } from '../modules/osint/OsintPage'
 import { searchRoute } from '../modules/search/routes'
 import { videoRoute } from '../modules/video/routes'
 import { RequireAdmin, RequireAuth } from './Guards'
@@ -40,6 +41,7 @@ export const routes: RouteObject[] = [
           imageRoute,
           musicRoute,
           searchRoute,
+          { path: 'osint', element: <RequireAdmin />, children: [{ index: true, element: <OsintPage /> }] },
           {
             path: 'admin',
             element: <RequireAdmin />,

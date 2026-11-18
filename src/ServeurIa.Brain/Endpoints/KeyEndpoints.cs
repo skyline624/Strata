@@ -51,6 +51,10 @@ public static class KeyEndpoints
             {
                 errors["scopes"] = ["only an admin can create a key with the admin scope"];
             }
+            else if (scopes.Contains(Scopes.Osint) && current.Role != AccountRole.Admin)
+            {
+                errors["scopes"] = ["only an admin can create a key with the osint scope"];
+            }
 
             if (errors.Count > 0)
             {

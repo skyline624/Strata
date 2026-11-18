@@ -27,6 +27,7 @@
     <ProjectReference Include="../../src/ServeurIa.Brain/ServeurIa.Brain.csproj" />
     <ProjectReference Include="../../modules/music/ServeurIa.Modules.Music/ServeurIa.Modules.Music.csproj" />
     <ProjectReference Include="../../modules/search/ServeurIa.Modules.Search/ServeurIa.Modules.Search.csproj" />
+    <ProjectReference Include="../../modules/osint/ServeurIa.Modules.Osint/ServeurIa.Modules.Osint.csproj" />
     <ProjectReference Include="../../src/ServeurIa.Infrastructure/ServeurIa.Infrastructure.csproj" />
     <ProjectReference Include="../../src/ServeurIa.Core/ServeurIa.Core.csproj" />
     <ProjectReference Include="../../src/ServeurIa.Engine.Sdk/ServeurIa.Engine.Sdk.csproj" />

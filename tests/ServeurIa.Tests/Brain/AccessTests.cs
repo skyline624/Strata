@@ -253,12 +253,14 @@ public class AccessTests
         await factory.CreateAccountAsync(admin, "alice");
         using var alice = await factory.LoginAsync("alice");
 
-        foreach (var scope in Scopes.All.Where(s => s != Scopes.Admin))
+        foreach (var scope in Scopes.All.Where(s => s is not (Scopes.Admin or Scopes.Osint)))
         {
             Assert.Equal(HttpStatusCode.OK, (await alice.GetAsync($"/api/test/{scope}")).StatusCode);
         }
 
         Assert.Equal(HttpStatusCode.Forbidden, (await alice.GetAsync("/api/test/admin")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await alice.GetAsync("/api/test/osint")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await admin.GetAsync("/api/test/osint")).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await admin.GetAsync("/api/test/admin")).StatusCode);
     }
 

@@ -45,6 +45,12 @@ The .NET client the brain uses to drive the browser (Microsoft.Playwright, MIT) 
 listed in [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md). Using SearXNG and the engines it queries is subject to
 the terms of those search engines and of the pages you read.
 
+## OSINT companion
+
+The OSINT module drives SpiderFoot 4.0.0 (MIT, copyright 2022 Steve Micallef), built from its pinned source into a separate image
+(`deploy/osint`); it is not part of the serveur-ia image. SpiderFoot's modules call third-party services under their own terms and
+quotas, and 82 of them need your own API key: see [OSINT](osint.md).
+
 ## Your responsibility
 
 Using a model through serveur-ia does not change its licence. Keep the attribution that CC-BY models require when you

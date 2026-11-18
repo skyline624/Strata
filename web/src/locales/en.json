@@ -67,8 +67,7 @@
     "music": "Music",
     "search": "Search",
     "system": "System",
-    "admin": "Administration",
-    "osintPreview": "OSINT · Preview"
+    "admin": "Administration"
   },
   "auth": {
     "loginTitle": "Sign in",
@@ -124,7 +123,11 @@
     "issue_gpus": "The host has fewer cards than required.",
     "issue_vram": "No card has enough video memory.",
     "issue_cc": "The cards are too old for this engine.",
-    "issue_ram": "The host memory is not enough."
+    "issue_ram": "The host memory is not enough.",
+    "osint": {
+      "name": "OSINT",
+      "description": "Check public DNS and certificate records for a domain."
+    }
   },
   "placeholder": {
     "title": "The {{name}} page is coming soon",
@@ -2919,5 +2922,57 @@
         "unsupported": "This content type cannot be read."
       }
     }
+  },
+  "osint": {
+    "description": "Check public DNS and certificate records for a domain.",
+    "results": "Results",
+    "new": "New scan",
+    "list": "Scans",
+    "audit": "Audit log",
+    "settings": "Settings",
+    "domain": "Public domain",
+    "purpose": "Purpose of the scan",
+    "purposeHint": "Enter the reason for the scan (10 to 500 characters).",
+    "start": "Start passive scan",
+    "enabled": "Enable OSINT scans",
+    "disabled": "Scans are disabled.",
+    "retentionDays": "Retention in days",
+    "scansPerDay": "Scans per day",
+    "maxConcurrentScans": "Concurrent scans",
+    "maxScanMinutes": "Maximum duration in minutes",
+    "saved": "Settings saved.",
+    "empty": "No scans for this account.",
+    "emptyResults": "No findings match this filter.",
+    "emptyAudit": "The audit log is empty.",
+    "filter": "Finding type",
+    "all": "All types",
+    "export": "Export as {{format}}",
+    "stop": "Stop",
+    "stopTitle": "Stop scanning {{target}}?",
+    "stopHelp": "Findings collected so far may remain available.",
+    "deleteTitle": "Delete the scan of {{target}}?",
+    "deleteHelp": "The scan and its findings will be deleted. The audit log is kept.",
+    "previous": "Previous",
+    "next": "Next",
+    "findings_one": "{{count}} finding",
+    "findings_other": "{{count}} findings",
+    "state": {
+      "Starting": "Starting",
+      "Running": "Running",
+      "Stopping": "Stopping",
+      "Finished": "Finished",
+      "Failed": "Failed",
+      "Aborted": "Aborted"
+    },
+    "documents": "Archived pages",
+    "docsHelp": "Add a public page and find it later by keyword.",
+    "url": "Page URL",
+    "add": "Add page",
+    "query": "Keywords",
+    "search": "Search",
+    "emptyDocs": "No pages found.",
+    "deleteDoc": "Delete this archived page?",
+    "deleteDocHelp": "The text will be removed from your index.",
+    "readDoc": "Read archived text"
   }
 }

@@ -67,8 +67,7 @@
     "music": "Musique",
     "search": "Recherche",
     "system": "Système",
-    "admin": "Administration",
-    "osintPreview": "OSINT · Maquette"
+    "admin": "Administration"
   },
   "auth": {
     "loginTitle": "Connexion",
@@ -124,7 +123,11 @@
     "issue_gpus": "L’hôte a moins de cartes que demandé.",
     "issue_vram": "Aucune carte n’a assez de mémoire vidéo.",
     "issue_cc": "Les cartes sont trop anciennes pour ce moteur.",
-    "issue_ram": "La mémoire de l’hôte est insuffisante."
+    "issue_ram": "La mémoire de l’hôte est insuffisante.",
+    "osint": {
+      "name": "OSINT",
+      "description": "Consultez les données DNS et les certificats publics d’un domaine."
+    }
   },
   "placeholder": {
     "title": "La page {{name}} arrive bientôt",
@@ -2919,5 +2922,57 @@
         "unsupported": "Ce type de contenu ne peut pas être lu."
       }
     }
+  },
+  "osint": {
+    "description": "Consultez les données DNS et les certificats publics d’un domaine.",
+    "results": "Résultats",
+    "new": "Nouveau scan",
+    "list": "Scans",
+    "audit": "Journal d’audit",
+    "settings": "Réglages",
+    "domain": "Domaine public",
+    "purpose": "Finalité du scan",
+    "purposeHint": "Indiquez le motif de la recherche (10 à 500 caractères).",
+    "start": "Lancer le scan passif",
+    "enabled": "Activer les scans OSINT",
+    "disabled": "Les scans sont désactivés.",
+    "retentionDays": "Conservation en jours",
+    "scansPerDay": "Scans par jour",
+    "maxConcurrentScans": "Scans simultanés",
+    "maxScanMinutes": "Durée maximale en minutes",
+    "saved": "Réglages enregistrés.",
+    "empty": "Aucun scan pour ce compte.",
+    "emptyResults": "Aucun résultat pour ce filtre.",
+    "emptyAudit": "Le journal est vide.",
+    "filter": "Type de résultat",
+    "all": "Tous les types",
+    "export": "Exporter en {{format}}",
+    "stop": "Arrêter",
+    "stopTitle": "Arrêter le scan de {{target}} ?",
+    "stopHelp": "Les résultats déjà recueillis peuvent rester disponibles.",
+    "deleteTitle": "Supprimer le scan de {{target}} ?",
+    "deleteHelp": "Le scan et ses résultats seront supprimés. Le journal d’audit est conservé.",
+    "previous": "Précédent",
+    "next": "Suivant",
+    "findings_one": "{{count}} résultat",
+    "findings_other": "{{count}} résultats",
+    "state": {
+      "Starting": "Démarrage",
+      "Running": "En cours",
+      "Stopping": "Arrêt en cours",
+      "Finished": "Terminé",
+      "Failed": "En échec",
+      "Aborted": "Arrêté"
+    },
+    "documents": "Pages archivées",
+    "docsHelp": "Importez une page publique et retrouvez-la par mots-clés.",
+    "url": "Adresse de la page",
+    "add": "Ajouter la page",
+    "query": "Mots-clés",
+    "search": "Chercher",
+    "emptyDocs": "Aucune page trouvée.",
+    "deleteDoc": "Supprimer cette page archivée ?",
+    "deleteDocHelp": "Le texte sera retiré de votre index.",
+    "readDoc": "Lire le texte archivé"
   }
 }
