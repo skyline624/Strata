@@ -12,7 +12,7 @@ namespace ServeurIa.Modules.Music;
 
 internal static class Listening
 {
-    internal static async Task<IResult> StartAsync(Guid id, ICurrentAccount current, IMediaStore media,
+    internal static async Task<IResult> StartAsync(Guid id, bool? lyrics, ICurrentAccount current, IMediaStore media,
         IScheduler scheduler, ITaskService tasks, CancellationToken ct)
     {
         var owner = current.AccountId!.Value;
@@ -36,6 +36,7 @@ internal static class Listening
                 foreach (var arg in new[] { Path.Combine(engine, "analyze.py"), media.PathOf(input), dir,
                     Path.Combine(engine, "ecoute.toml"), "/import/studio-modules", name })
                     start.ArgumentList.Add(arg);
+                if (lyrics == true) start.ArgumentList.Add("--lyrics");
                 start.Environment["CUDA_VISIBLE_DEVICES"] = lease.Gpus.Single().ToString(CultureInfo.InvariantCulture);
                 start.Environment["PYTHONPATH"] = "/opt/ecoute/runtime/moteurs/msst";
                 start.Environment["HF_HUB_OFFLINE"] = "1";
@@ -53,7 +54,7 @@ internal static class Listening
                 var vocals = await media.ImportFileAsync(owner, Path.Combine(dir, "pistes", "voix.flac"), name + " - voix.flac", token);
                 var backing = await media.ImportFileAsync(owner, Path.Combine(dir, "pistes", "accompagnement.flac"), name + " - accompagnement.flac", token);
                 return JsonSerializer.Serialize(new { mediaId = id, vocals = vocals.Id, backing = backing.Id,
-                    fiche = result.GetProperty("fiche"), proposition = result.GetProperty("proposition") });
+                    lyrics = result.GetProperty("lyrics"), fiche = result.GetProperty("fiche"), proposition = result.GetProperty("proposition") });
             }
             finally { Directory.Delete(dir, recursive: true); }
         });

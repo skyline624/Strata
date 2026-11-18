@@ -10,4 +10,7 @@
     <ProjectReference Include="../../../src/ServeurIa.Infrastructure/ServeurIa.Infrastructure.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Content Include="../creative/*.py;../../3d/trellis/*.py;../../3d/models/trellis2.toml" Link="creative/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

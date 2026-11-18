@@ -1,3 +1,5 @@
+import { CreativeResult } from './CreativeResult'
+import { api } from '../../api/client'
 import { useState } from 'react'
 import { strToU8, zipSync } from 'fflate'
 import { Button } from '../../ui/Button'
@@ -7,7 +9,7 @@ import { useDraft } from '../media/draft'
 import s from '../media/Studio.module.css'
 
 interface Candidate { id: string; caption: string; selected: boolean; bytes: number }
-const initial = { identity: '', candidates: [] as Candidate[] }
+const initial = { identity: '', taskId: '', steps: 16, candidates: [] as Candidate[] }
 export function CharactersPage() {
   const [dataset, set] = useDraft('sia.image.characters', initial)
   const [open, pick] = useState(false)
@@ -53,5 +55,16 @@ export function CharactersPage() {
       <label className={s.field}>Légende<textarea className={s.input} value={c.caption} onChange={e => change(c.id, { caption: e.target.value })} /></label>
       <Button onClick={() => set(d => ({ ...d, candidates: d.candidates.filter(v => v.id !== c.id) }))}>Retirer de la planche</Button></fieldset>)}
     <Button loading={busy} disabled={!dataset.identity.trim() || !selected.length || selected.some(c => !c.caption.trim())} onClick={() => void download()}>Exporter le dataset ({selected.length} images)</Button>
+    <label>Pas d’entraînement <input type="number" min="1" max="2000" value={dataset.steps} onChange={e => set({ ...dataset, steps: e.target.valueAsNumber || 1 })} /></label>
+    <Button loading={busy} disabled={!dataset.identity.trim() || !selected.length || selected.some(c => !c.caption.trim())}
+      onClick={() => void (async () => {
+        setBusy(true); setError('')
+        try {
+          const r = await api<{ taskId: string }>('/api/image/characters/train', { method: 'POST',
+            body: { identity: dataset.identity, candidates: selected.map(({ id, caption }) => ({ id, caption })), steps: dataset.steps } })
+          set(d => ({ ...d, taskId: r.taskId }))
+        } catch (e) { setError(String(e)) } finally { setBusy(false) }
+      })()}>Entraîner et publier le LoRA</Button>
+    {dataset.taskId && <CreativeResult id={dataset.taskId} />}
     {error && <p role="alert">{error}</p>}</section>
 }

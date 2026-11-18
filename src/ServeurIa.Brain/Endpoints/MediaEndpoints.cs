@@ -34,7 +34,7 @@ public sealed record MediaView(
         m.OriginalName,
         m.CreatedAt,
         $"/api/media/{m.Id}",
-        m.Kind == MediaKind.Audio ? null : $"/api/media/{m.Id}/thumbnail",
+        m.Kind is MediaKind.Audio or MediaKind.Model ? null : $"/api/media/{m.Id}/thumbnail",
         m.Kind == MediaKind.Video ? $"/api/media/{m.Id}/sheet" : null);
 }
 
@@ -67,7 +67,7 @@ public static class MediaEndpoints
             var rows = db.Set<MediaAsset>().AsQueryable();
             if (kind is { Length: > 0 })
             {
-                var parsed = Enum.TryParse<MediaKind>(kind, ignoreCase: true, out var k) && Enum.IsDefined(k) ? k : throw new MediaException(400, "Unknown kind. Use video, image or audio.");
+                var parsed = Enum.TryParse<MediaKind>(kind, ignoreCase: true, out var k) && Enum.IsDefined(k) ? k : throw new MediaException(400, "Unknown kind. Use video, image, audio or model.");
                 rows = rows.Where(m => m.Kind == parsed);
             }
 

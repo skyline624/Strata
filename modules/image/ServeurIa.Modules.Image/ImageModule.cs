@@ -30,6 +30,7 @@ public sealed class ImageModule : IBrainModule
         services.AddSingleton<IMediaUsage, ImageMediaUsage>();
         services.AddSingleton<ImageModels>();
         services.AddSingleton<GenerationService>();
+        services.AddSingleton<CreativeJobs>();
         services.AddHostedService<InterruptedJobs>();
     }
 
@@ -40,6 +41,7 @@ public sealed class ImageModule : IBrainModule
             .RequireAuthorization(Scopes.Policy(Scopes.Image))
             .WithImageErrors();
         image.MapGenerationEndpoints();
+        CreativeJobs.Map(image);
         image.MapGet("/models", (ImageModels models, CancellationToken ct) => models.ListAsync(ct));
     }
 

@@ -38,10 +38,9 @@ function PublishTake({ playlistId, mediaId }: { playlistId: string; mediaId: str
 }
 
 interface Proposal { style: string; paroles: string; exclure: string }
-interface Analysis { mediaId: string; vocals: string; backing: string; fiche: object; proposition: Proposal }
+interface Analysis { mediaId: string; vocals: string; backing: string; fiche: object; lyrics?: string; proposition: Proposal }
 
-function AnalysisResult({ audio, apply }: { audio: Audio; apply: (p: Proposal) => void }) {
-  const id = audio.taskId!
+function AnalysisResult({ id, audio, apply }: { id: string; audio: Audio; apply: (p: Proposal) => void }) {
   const task = useTask(id)
   useTaskLive(id, task.data?.state === 'Queued' || task.data?.state === 'Running')
   const result = task.data?.resultJson ? JSON.parse(task.data.resultJson) as Analysis : null
@@ -49,17 +48,19 @@ function AnalysisResult({ audio, apply }: { audio: Audio; apply: (p: Proposal) =
     {(task.error || task.data?.error) && <p role="alert">{task.error?.message || task.data?.error}</p>}
     {result?.mediaId === audio.id && <><Player mediaId={result.vocals} label="Voix séparée" seconds={null} />
       <Player mediaId={result.backing} label="Accompagnement" seconds={null} />
+      {result.lyrics && <details><summary>Paroles de la référence</summary><pre>{result.lyrics}</pre></details>}
       <details><summary>Fiche d’analyse</summary><pre>{JSON.stringify(result.fiche, null, 2)}</pre></details>
       <Button onClick={() => apply(result.proposition)}>Reprendre la proposition Suno</Button></>}
   </div>
 }
 
 function AnalyzeAudio({ audio, started, apply }: { audio: Audio; started: (id: string) => void; apply: (p: Proposal) => void }) {
-  const analyze = useMutation({ mutationFn: () => api<{ taskId: string }>(`/api/music/listen/${audio.id}`, { method: 'POST' }),
+  const [lyrics, requestLyrics] = useState(false)
+  const analyze = useMutation({ mutationFn: () => api<{ taskId: string }>(`/api/music/listen/${audio.id}?lyrics=${String(lyrics)}`, { method: 'POST' }),
     onSuccess: reply => started(reply.taskId) })
-  return <><Button loading={analyze.isPending} onClick={() => analyze.mutate()}>Séparer et analyser</Button>
+  return <><label><input type="checkbox" checked={lyrics} onChange={e => requestLyrics(e.target.checked)} />Relever aussi les paroles</label><Button loading={analyze.isPending} onClick={() => analyze.mutate()}>Séparer et analyser</Button>
     {analyze.error && <p role="alert">{analyze.error.message}</p>}
-    {audio.taskId && <AnalysisResult audio={audio} apply={apply} />}</>
+    {audio.taskId && <AnalysisResult id={audio.taskId} audio={audio} apply={apply} />}</>
 }
 
 function CompareTake({ reference, take, proposal, apply }: { reference: string; take: string; proposal: Proposal; apply: (p: Proposal) => void }) {
@@ -107,7 +108,7 @@ export function ListenPage() {
         }} apply={p => set(d => ({ ...d, style: p.style, lyrics: p.paroles, exclude: p.exclure }))} />
         {key !== 'reference' && draft.reference.taskId && draft[key].taskId && <CompareTake
           key={JSON.stringify([draft.reference.taskId, draft[key].taskId, draft.style, draft.lyrics, draft.exclude])}
-          reference={draft.reference.taskId} take={draft[key].taskId!}
+          reference={draft.reference.taskId} take={draft[key].taskId}
           proposal={{ style: draft.style, paroles: draft.lyrics, exclure: draft.exclude }}
           apply={p => set(d => ({ ...d, style: p.style, lyrics: p.paroles, exclude: p.exclure }))} />}
         {key !== 'reference' && <label><input type="radio" checked={draft.retained === key} onChange={() => set({ ...draft, retained: key })} />Retenir cette prise</label>}</>}

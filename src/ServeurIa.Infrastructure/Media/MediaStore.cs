@@ -18,6 +18,7 @@ public static class MediaTypes
     private static readonly Dictionary<string, (MediaKind Kind, string Mime)> ByExtension = new(StringComparer.OrdinalIgnoreCase)
     {
         [".mp4"] = (MediaKind.Video, "video/mp4"),
+        [".glb"] = (MediaKind.Model, "model/gltf-binary"),
         [".m4v"] = (MediaKind.Video, "video/mp4"),
         [".mov"] = (MediaKind.Video, "video/quicktime"),
         [".webm"] = (MediaKind.Video, "video/webm"),
@@ -154,7 +155,7 @@ public sealed class MediaStore(IServiceScopeFactory scopes, IOptions<BrainOption
 
     public async Task<string?> EnsureThumbnailAsync(MediaAsset media, CancellationToken ct)
     {
-        if (media.Kind == MediaKind.Audio)
+        if (media.Kind is MediaKind.Audio or MediaKind.Model)
         {
             return null;
         }
@@ -209,7 +210,8 @@ public sealed class MediaStore(IServiceScopeFactory scopes, IOptions<BrainOption
         MediaProbe? probe;
         try
         {
-            probe = await ffmpeg.ProbeAsync(path, ct);
+            if (kind == MediaKind.Model) GlbFile.Validate(path);
+            probe = kind == MediaKind.Model ? null : await ffmpeg.ProbeAsync(path, ct);
         }
         catch (InvalidDataException)
         {

@@ -7,6 +7,7 @@ public enum MediaKind
     Video,
     Image,
     Audio,
+    Model,
 }
 
 /// <summary>

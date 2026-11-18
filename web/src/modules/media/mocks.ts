@@ -45,7 +45,7 @@ export function mediaMock(): MediaMockState {
 
 export const nextId = (prefix: string) => `${prefix}${String(++mediaMock().counter)}`
 
-const MIME: Record<MediaKind, string> = { video: 'video/mp4', image: 'image/png', audio: 'audio/mpeg' }
+const MIME: Record<MediaKind, string> = { video: 'video/mp4', image: 'image/png', audio: 'audio/mpeg', model: 'model/gltf-binary' }
 
 export function addMedia(kind: MediaKind, over: Partial<MediaItem> = {}): MediaItem {
   const id = over.id ?? nextId('m')

@@ -6,7 +6,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, apiForm } from '../../api/client'
 
-export type MediaKind = 'video' | 'image' | 'audio'
+export type MediaKind = 'video' | 'image' | 'audio' | 'model'
 
 /** One content-addressed file of the account (`MediaView`). */
 export interface MediaItem {

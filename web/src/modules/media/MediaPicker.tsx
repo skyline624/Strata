@@ -122,7 +122,7 @@ function PickerBody({
           className="sr-only"
           tabIndex={-1}
           aria-label={t('studio.picker.file')}
-          accept={`${kind}/*`}
+          accept={kind === 'model' ? '.glb' : `${kind}/*`}
           onChange={(e) => {
             const file = e.target.files?.[0]
             e.target.value = ''
