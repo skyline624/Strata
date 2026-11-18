@@ -51,6 +51,9 @@ public sealed class MusicModule : IBrainModule
             .WithMusicErrors();
         music.MapPlaylistEndpoints();
         music.MapSongEndpoints();
+        music.MapPost("/listen/{id:guid}", Listening.StartAsync);
+        music.MapPost("/listen/suno/compare", SunoValidation.CompareAsync);
+        music.MapPost("/listen/suno/validate", SunoValidation.ValidateAsync);
     }
 
     /// <summary>The audio of a song cannot be deleted from the library: it goes with its song (<c>DELETE /api/music/songs/{id}</c>).</summary>

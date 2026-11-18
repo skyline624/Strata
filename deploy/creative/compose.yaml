@@ -1,0 +1,8 @@
+services:
+  serveur-ia:
+    volumes:
+      - ${SERVEURIA_HOME:-./var}/module-runtimes/creative/python:/opt/python:ro
+      - ${SERVEURIA_HOME:-./var}/module-runtimes/creative/ecoute:/opt/ecoute:ro
+      - ${SERVEURIA_HOME:-./var}/module-runtimes/creative/trellis2:/opt/trellis2:ro
+      - ${SERVEURIA_HOME:-./var}/module-runtimes/creative/blender:/opt/blender:ro
+      - ../modules/music/listening/engine.yaml:/engines/music-listening/1.0.0/engine.yaml:ro

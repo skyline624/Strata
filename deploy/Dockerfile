@@ -58,7 +58,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
     PATH=/usr/share/dotnet:$PATH
 
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates curl ffmpeg libicu74 python3.12 python3.12-venv python3.12-dev gcc \
+ && apt-get install -y --no-install-recommends ca-certificates curl ffmpeg libicu74 libsm6 libice6 libgl1 libegl1 libglx0 libegl-mesa0 libgl1-mesa-dri libxi6 libxrender1 libxfixes3 libxkbcommon0 libvulkan1 python3.12 python3.12-venv python3.12-dev gcc \
  && rm -rf /var/lib/apt/lists/* \
  && curl -fsSL https://dot.net/v1/dotnet-install.sh -o /tmp/dotnet-install.sh \
  && bash /tmp/dotnet-install.sh --runtime aspnetcore --version "$ASPNET_VERSION" --install-dir /usr/share/dotnet \

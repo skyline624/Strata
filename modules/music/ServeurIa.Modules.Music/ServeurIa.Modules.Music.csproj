@@ -20,6 +20,8 @@
     <!-- Audiowide (SIL OFL 1.1), shipped with its licence text. -->
     <EmbeddedResource Include="Fonts/Audiowide-Regular.ttf" LogicalName="Audiowide-Regular.ttf" />
     <None Include="Fonts/OFL.txt" />
+    <Content Include="../models/listening/ecoute.toml" Link="listening/ecoute.toml" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../listening/**/*.py" Link="listening/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>
