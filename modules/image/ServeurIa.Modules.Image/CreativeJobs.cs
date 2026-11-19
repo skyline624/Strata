@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using System.Diagnostics;
 using System.Globalization;
 using System.Security.Cryptography;
@@ -173,7 +174,17 @@ internal sealed class CreativeJobs(IMediaStore media, ITaskService tasks, ISched
             await using var scope = scopes.CreateAsyncScope();
             var db = scope.ServiceProvider.GetRequiredService<BrainDbContext>();
             File.Move(checkpoint, lora.Path);
-            try { db.Add(lora); await db.SaveChangesAsync(CancellationToken.None); }
+            try
+            {
+                db.Add(lora);
+                try { await db.SaveChangesAsync(CancellationToken.None); }
+                catch (DbUpdateException ex) when (ex.InnerException is Microsoft.Data.Sqlite.SqliteException { SqliteExtendedErrorCode: 2067 })
+                {
+                    // Le même personnage peut être entraîné plusieurs fois, y compris avec un autre modèle.
+                    lora.Name = $"{lora.Name} ({body.Model}, {lora.Id:N})";
+                    await db.SaveChangesAsync(CancellationToken.None);
+                }
+            }
             catch { File.Delete(lora.Path); throw; }
             return JsonSerializer.Serialize(new { loraId = lora.Id, name = lora.Name });
         }, ct);
