@@ -745,11 +745,13 @@
   "studio": {
     "spaces": "{{name}} spaces",
     "kindOne": {
+      "model": "a 3D model",
       "video": "a video",
       "image": "an image",
       "audio": "an audio file"
     },
     "kindShort": {
+      "model": "3D model",
       "video": "Video",
       "image": "Image",
       "audio": "Audio"

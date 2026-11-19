@@ -28,7 +28,7 @@ def stage(source, destination, catalogs):
                 raise ValueError(f"Incorrect size: {relative}")
             dst.parent.mkdir(parents=True, exist_ok=True)
             if not dst.exists():
-                if src.suffix in {".safetensors", ".ckpt", ".pt", ".pth", ".pb", ".th"} and src.stat().st_dev == dst.parent.stat().st_dev:
+                if src.suffix in {".safetensors", ".ckpt", ".pt", ".pth", ".pb", ".th", ".onnx"} and src.stat().st_dev == dst.parent.stat().st_dev:
                     os.link(src, dst)
                 else:
                     with tempfile.TemporaryDirectory(dir=dst.parent) as tmp:

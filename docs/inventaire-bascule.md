@@ -14,7 +14,7 @@ Les tableaux recensent les opérations déclarées dans les sources de Studio S�
 | Génération | Modules Image, Vidéo, Musique | Qwen Image, H3, LTX et YuE2 ont terminé une génération après le retrait des anciens montages. |
 | OSINT | `/api/osint/documents` | Une page publique de test a été extraite par Crawl4AI, retrouvée dans Qdrant puis retirée. |
 
-## Portages ouverts
+## Console et parcours créatifs
 
 La version `ca20f22d6` expose les quatre parcours dans la console. Recette réalisée dans Chrome avec un compte utilisateur temporaire sur le serveur à deux RTX 3090.
 
@@ -25,13 +25,16 @@ La version `ca20f22d6` expose les quatre parcours dans la console. Recette réal
 | `/image/scene` | Placement d’un cube, export GLB, enregistrement du rendu PNG en bibliothèque et récupération de sa position après rechargement. |
 | `/video/guided` | Découpage du scénario en trois plans, suspension des nouveaux lancements et reprise des plans sauvegardés après rechargement. Quatre prises générées avec LTX 2.5, remplacement de la prise du deuxième plan, vérification de l’ordre des trois séquences retenues et lecture HTTP de l’export 720p. |
 
-| Lot | Travail nécessaire avant démantèlement |
+### Livraison du 19 novembre 2026
+
+| Module | Fonctions raccordées au Studio |
 |---|---|
-| Écoute et Suno | Raccorder la séparation, l’analyse et la transcription. Générer, valider et corriger la proposition à partir des mesures. La comparaison et la rédaction disponibles sont manuelles. |
-| Personnages et entraînement LoRA | Raccorder la préparation automatique des candidats, l’entraînement et la publication du checkpoint. Vérifier l’annulation et la restitution du GPU. |
-| 3D et maquettes | Raccorder la génération et le texturage TRELLIS, la réouverture des maillages et le rendu serveur. La maquette actuelle assemble des primitives et effectue le rendu dans le navigateur. |
-| Réalisation guidée | Vérifier la reprise après redémarrage de la machine. Orchestrer les lancements successifs. |
-| Exploitation | Reconstruire tous les artefacts sur un environnement isolé, répéter les parcours de chaque famille après redémarrage de la machine, vérifier la concurrence et les échecs GPU. Établir et présenter le manifeste final avant de supprimer les éléments historiques. |
+| Écoute et Suno | Analyse et séparation par tâche GPU, pistes dans la bibliothèque, description et paroles facultatives par Music Flamingo. Rédaction, validation et correction de propositions à partir des fiches de référence et de prise. |
+| Personnages | Images ou vidéos sources, détection YuNet, regroupement SFace, choix de l’identité, légendes modifiables, constitution du dataset et entraînement Qwen-Image. Le checkpoint est publié dans le registre LoRA du compte. |
+| 3D | Génération et texturage TRELLIS, stockage de maillages GLB autonomes, réouverture dans la scène, aperçu WebGL, export et rendu Blender sur le serveur. |
+| Réalisation guidée | Un réalisateur côté serveur lance les plans successivement. Chaque plan conserve son identifiant de prise en base. La console permet la suspension, la reprise, le choix des prises et le montage. |
+
+La recette sur les RTX 3090 a produit des pistes séparées, un GLB généré puis texturé, un rendu Blender, un checkpoint LoRA et un montage de trois plans. Dans Chrome, un compte utilisateur a rouvert le modèle, ajouté une primitive et retrouvé les deux éléments après rechargement. Les instructions de reconstruction sont dans [Moteurs créatifs](modules/creative.md).
 
 ## Écrans
 

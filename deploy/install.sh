@@ -2,20 +2,21 @@
 # Installs serveur-ia on a Linux host with Docker and NVIDIA GPUs: checks the prerequisites, writes .env, starts the
 # container and prints the address of the setup wizard.
 #
-# Usage: deploy/install.sh [--tag TAG] [--home DIR] [--lan] [--hosts NAMES] [--import DIR] [--search] [--build] [--check-only]
+# Usage: deploy/install.sh [--tag TAG] [--home DIR] [--lan] [--hosts NAMES] [--import DIR] [--search] [--creative] [--build] [--check-only]
 #   --tag TAG       image tag (default: latest)
 #   --home DIR      folder for data/, models/, engines/ (default: ./var next to compose.yaml)
 #   --lan           listen on every interface instead of 127.0.0.1 (read docs/guide/security.md first)
 #   --hosts NAMES   extra names/addresses for the self-signed certificate, comma separated
 #   --import DIR    folder with models you already have, mounted read only on /import
 #   --search        install the native Search runtimes (SearXNG and Chromium)
+#   --creative      build and mount the native listening, TRELLIS and Blender runtimes
 #   --osint         install the native OSINT runtimes and document index
 #   --build         build the image from this checkout instead of pulling it
 #   --check-only    only verify the prerequisites
 set -euo pipefail
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-tag=latest home=$here/var bind=127.0.0.1 hosts="" import="" search=0 osint=0 build=0 check_only=0
+tag=latest home=$here/var bind=127.0.0.1 hosts="" import="" search=0 osint=0 creative=0 build=0 check_only=0
 while [ $# -gt 0 ]; do
   case $1 in
     --tag) tag=$2; shift 2 ;;
@@ -24,10 +25,11 @@ while [ $# -gt 0 ]; do
     --hosts) hosts=$2; shift 2 ;;
     --import) import=$2; shift 2 ;;
     --search) search=1; shift ;;
+    --creative) creative=1; shift ;;
     --osint) osint=1; shift ;;
     --build) build=1; shift ;;
     --check-only) check_only=1; shift ;;
-    -h|--help) sed -n '2,13p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    -h|--help) sed -n '2,15p' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
 done
@@ -90,6 +92,23 @@ if [ "$search" = 1 ] && [ -z "$searx_secret" ]; then
 fi
 compose=compose.yaml
 workers=()
+if [ "$creative" = 1 ]; then
+  for weight in ecoute trois_d visages; do
+    [ -d "$import/studio-modules/$weight" ] || { echo "Missing model directory: $import/studio-modules/$weight" >&2; exit 1; }
+  done
+  runtimes="$home/module-runtimes/creative"
+  if [ ! -d "$runtimes" ]; then
+    mkdir -p "$home/module-runtimes"
+    staging=$(mktemp -d "$home/module-runtimes/.creative-XXXXXXXX")
+    docker buildx build --output "type=local,dest=$staging" "$here/creative"
+    mv -T "$staging" "$runtimes"
+  fi
+  for binary in ecoute/runtime/environnements/ecoute/bin/python trellis2/runtime/environnements/trellis2/bin/python blender/blender; do
+    # The virtual environments use the container's absolute /opt/python symlinks.
+    [ -L "$runtimes/$binary" ] || [ -x "$runtimes/$binary" ] || { echo "Incomplete creative runtime: $binary" >&2; exit 1; }
+  done
+  compose+=:creative/compose.yaml
+fi
 if [ "$search" = 1 ]; then compose+=:modules/compose.search.yaml; workers+=(searxng playwright); fi
 if [ "$osint" = 1 ]; then
   compose+=:modules/compose.documents.yaml:modules/compose.osint.yaml
