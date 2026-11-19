@@ -1,4 +1,3 @@
-using Microsoft.EntityFrameworkCore;
 using System.Diagnostics;
 using System.Globalization;
 using System.Security.Cryptography;
@@ -6,6 +5,7 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using ServeurIa.Core.Access;
@@ -50,7 +50,7 @@ internal sealed class CreativeJobs(IMediaStore media, ITaskService tasks, ISched
     private async Task<IResult> Mesh(Guid owner, MeshBody body, CancellationToken ct)
     {
         var input = await Input(owner, body.ImageId, MediaKind.Image, ct);
-        var mesh = body.MeshId is {} id ? await Input(owner, id, MediaKind.Model, ct) : null;
+        var mesh = body.MeshId is { } id ? await Input(owner, id, MediaKind.Model, ct) : null;
         return await Start(owner, mesh is null ? "mesh" : "texturing", async (work, start, token) =>
         {
             start.FileName = "/opt/trellis2/runtime/environnements/trellis2/bin/python";
@@ -112,8 +112,14 @@ internal sealed class CreativeJobs(IMediaStore media, ITaskService tasks, ISched
             try
             {
                 await progress.ReportAsync(0, 1, "Détection des visages");
-                var request = new { sources, references = refs, modeles_visages = "/import/studio-modules/visages",
-                    options = new { candidats_max = 100, octets_max = 256 * 1024 * 1024 }, selection_max = 32 };
+                var request = new
+                {
+                    sources,
+                    references = refs,
+                    modeles_visages = "/import/studio-modules/visages",
+                    options = new { candidats_max = 100, octets_max = 256 * 1024 * 1024 },
+                    selection_max = 32
+                };
                 await File.WriteAllTextAsync(Path.Combine(work, "request.json"), JsonSerializer.Serialize(request), token);
                 var start = new ProcessStartInfo("/opt/trellis2/runtime/environnements/trellis2/bin/python") { UseShellExecute = false };
                 start.ArgumentList.Add(Path.Combine(Scripts, "prepare.py"));
@@ -125,8 +131,15 @@ internal sealed class CreativeJobs(IMediaStore media, ITaskService tasks, ISched
                 {
                     var file = entry.GetProperty("apercu").GetString()!;
                     var item = await media.ImportFileAsync(owner, file, Path.GetFileName(file), token);
-                    candidates.Add(new { id = item.Id, bytes = item.Bytes, caption = "", selected = entry.GetProperty("selectionne").GetBoolean(),
-                        group = entry.GetProperty("groupe").GetInt32(), source = entry.GetProperty("source_id").GetString() });
+                    candidates.Add(new
+                    {
+                        id = item.Id,
+                        bytes = item.Bytes,
+                        caption = "",
+                        selected = entry.GetProperty("selectionne").GetBoolean(),
+                        group = entry.GetProperty("groupe").GetInt32(),
+                        source = entry.GetProperty("source_id").GetString()
+                    });
                 }
                 return JsonSerializer.Serialize(new { candidates });
             }
@@ -166,8 +179,14 @@ internal sealed class CreativeJobs(IMediaStore media, ITaskService tasks, ISched
             var checkpoint = Path.Combine(work, "checkpoint.safetensors");
             var dir = Path.Combine(options.Value.DataDir, "media", "loras", owner.ToString("N"));
             Directory.CreateDirectory(dir);
-            var lora = new Lora { AccountId = owner, Name = body.Identity.Trim(), BaseModel = body.Model,
-                Bytes = new FileInfo(checkpoint).Length, CreatedAt = DateTimeOffset.UtcNow };
+            var lora = new Lora
+            {
+                AccountId = owner,
+                Name = body.Identity.Trim(),
+                BaseModel = body.Model,
+                Bytes = new FileInfo(checkpoint).Length,
+                CreatedAt = DateTimeOffset.UtcNow
+            };
             await using (var stream = File.OpenRead(checkpoint))
                 lora.Sha256 = Convert.ToHexStringLower(await SHA256.HashDataAsync(stream, token));
             lora.Path = Path.Combine(dir, lora.Id.ToString("N") + ".safetensors");

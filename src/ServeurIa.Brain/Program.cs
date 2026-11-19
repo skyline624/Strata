@@ -11,8 +11,8 @@ using ServeurIa.Modules.Audio;
 using ServeurIa.Modules.Image;
 using ServeurIa.Modules.Llm;
 using ServeurIa.Modules.Music;
-using ServeurIa.Modules.Search;
 using ServeurIa.Modules.Osint;
+using ServeurIa.Modules.Search;
 using ServeurIa.Modules.Video;
 
 var builder = WebApplication.CreateBuilder(args);

@@ -7,8 +7,8 @@ using ServeurIa.Modules.Audio;
 using ServeurIa.Modules.Image;
 using ServeurIa.Modules.Llm.Http;
 using ServeurIa.Modules.Music;
-using ServeurIa.Modules.Search;
 using ServeurIa.Modules.Osint;
+using ServeurIa.Modules.Search;
 using ServeurIa.Modules.Video;
 
 namespace ServeurIa.Brain.Mcp;

@@ -12,7 +12,10 @@ public class AlignmentTests
         {
             transcript.Segments.Add(new ServeurIa.Contracts.Audio.V1.Segment
             {
-                Speaker = speaker, Start = 1, End = 2, Text = text,
+                Speaker = speaker,
+                Start = 1,
+                End = 2,
+                Text = text,
                 Words = { new ServeurIa.Contracts.Audio.V1.Word { Text = text, Start = 1, End = 2 } },
             });
         }

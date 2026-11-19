@@ -53,8 +53,15 @@ internal static class Listening
                 var result = JsonSerializer.Deserialize<JsonElement>(await File.ReadAllTextAsync(Path.Combine(dir, "result.json"), token));
                 var vocals = await media.ImportFileAsync(owner, Path.Combine(dir, "pistes", "voix.flac"), name + " - voix.flac", token);
                 var backing = await media.ImportFileAsync(owner, Path.Combine(dir, "pistes", "accompagnement.flac"), name + " - accompagnement.flac", token);
-                return JsonSerializer.Serialize(new { mediaId = id, vocals = vocals.Id, backing = backing.Id,
-                    lyrics = result.GetProperty("lyrics"), fiche = result.GetProperty("fiche"), proposition = result.GetProperty("proposition") });
+                return JsonSerializer.Serialize(new
+                {
+                    mediaId = id,
+                    vocals = vocals.Id,
+                    backing = backing.Id,
+                    lyrics = result.GetProperty("lyrics"),
+                    fiche = result.GetProperty("fiche"),
+                    proposition = result.GetProperty("proposition")
+                });
             }
             finally { Directory.Delete(dir, recursive: true); }
         });

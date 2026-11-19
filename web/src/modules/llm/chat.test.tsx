@@ -36,10 +36,11 @@ describe('sending a message', () => {
     await user.type(await box(), 'hello there{Enter}')
 
     // The live answer is swapped for the stored one when saved: look it up again rather than hold the element.
+    // The live answer can render a tick before the saved user message does: wait for both together.
     await waitFor(() => {
       expect(within(log()).getByText('echo: hello there')).toBeInTheDocument()
+      expect(within(log()).getByText('hello there')).toBeInTheDocument()
     })
-    expect(within(log()).getByText('hello there')).toBeInTheDocument()
     const request = llmMock.requests[0]
     expect(request).toMatchObject({ model: 'fake-llm', stream: true, messages: [{ role: 'user', content: 'hello there' }] })
     expect(request).not.toHaveProperty('reasoning_effort')

@@ -29,8 +29,12 @@ internal static class SunoValidation
             return JsonSerializer.Deserialize<JsonElement>(task.ResultJson).GetProperty("fiche");
         }
         var p = body.Proposal;
-        return await RunAsync("compare", new { reference = await Fiche(body.Reference), prise = await Fiche(body.Take),
-            proposition = new { style = p.Style, paroles = p.Lyrics, exclure = p.Exclude } }, ct);
+        return await RunAsync("compare", new
+        {
+            reference = await Fiche(body.Reference),
+            prise = await Fiche(body.Take),
+            proposition = new { style = p.Style, paroles = p.Lyrics, exclure = p.Exclude }
+        }, ct);
     }
 
     private static bool TooLarge(SunoProposal body) =>

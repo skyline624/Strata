@@ -9,8 +9,8 @@ using Microsoft.Extensions.Logging;
 using ServeurIa.Core.Access;
 using ServeurIa.Core.Domain;
 using ServeurIa.Core.Tasks;
-using ServeurIa.Infrastructure.Persistence;
 using ServeurIa.Infrastructure.Media;
+using ServeurIa.Infrastructure.Persistence;
 using ServeurIa.Modules.Video.Domain;
 
 namespace ServeurIa.Modules.Video;

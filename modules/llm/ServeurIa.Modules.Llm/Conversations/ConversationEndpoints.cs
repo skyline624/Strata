@@ -50,7 +50,10 @@ public static class ConversationEndpoints
             {
                 db.Add(new ConversationMessage
                 {
-                    ConversationId = conversation.Id, AccountId = conversation.AccountId, Position = 1, Role = "system",
+                    ConversationId = conversation.Id,
+                    AccountId = conversation.AccountId,
+                    Position = 1,
+                    Role = "system",
                     Content = "Help the user write a production prompt for their chosen image, video or music engine. " +
                         "Use their draft and attached references. Ask one concrete question at a time, at most three per revision. " +
                         "When the requirements are clear or the user asks to finish, return a directly usable prompt. " +
