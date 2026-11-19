@@ -17,6 +17,7 @@ def normalize_text(text: str) -> str:
 
 
 def segment_text(text: str, max_chars: int) -> list[TextSegment]:
+    """Regroupe les phrases en parties d'au plus max_chars ; la pause suit la derniere phrase de la partie."""
     if max_chars <= 0:
         raise ValueError("max_chars doit être strictement positive.")
     normalized = normalize_text(text)
@@ -25,7 +26,12 @@ def segment_text(text: str, max_chars: int) -> list[TextSegment]:
     sentences = re.split(r"(?<=[.!?…])\s+", normalized)
     chunks: list[str] = []
     for sentence in sentences:
-        chunks.extend(_split_long_segment(sentence, max_chars))
+        for piece in _split_long_segment(sentence, max_chars):
+            # Phrases regroupees jusqu'a max_chars : moins de coutures, donc une intonation plus continue.
+            if chunks and len(chunks[-1]) + 1 + len(piece) <= max_chars:
+                chunks[-1] += " " + piece
+            else:
+                chunks.append(piece)
     return [
         TextSegment(text=chunk, pause_after_ms=_pause_after(chunk))
         for chunk in chunks

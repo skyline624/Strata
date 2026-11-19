@@ -1,6 +1,7 @@
 """Studio gRPC entry point for the former serveur-ia Python audio engine."""
 
 import asyncio
+import io
 import logging
 import os
 import queue
@@ -30,8 +31,8 @@ from transcription_server.runtime import empty_cache
 from transcription_server.tts.audio_output import _atempo_filters
 from transcription_server.tts.client import UnixTtsClient
 from transcription_server.tts.domain import CUSTOM_VOICE_SPEAKERS, SynthesisRequest, TtsMode
-from transcription_server.tts.reference import ReferenceLimits, prepare_reference
-from transcription_server.tts.text import segment_text
+from transcription_server.tts.reference import InvalidReferenceError, ReferenceLimits, prepare_reference
+from transcription_server.tts.text import TextSegment, segment_text
 from transcription_server.vad.silero import load_silero_vad_engine
 
 LOG = logging.getLogger(__name__)
@@ -51,8 +52,36 @@ QWEN_MODES = {
 }
 
 
+SEGMENT_CHARS = 700  # ~47 s de francais : large marge sous les 2048 jetons (codec 12 Hz) du modele
+VOICE_SAMPLE_CHARS = 100  # VoiceDesign : amorce d'au moins 100 car. dont l'audio fixe la voix des parties suivantes
+VOICE_SAMPLE_MAX_CHARS = 200  # limite d'une phrase de l'amorce, pour rester sous les 30 s de reference
+
+
 class Cancelled(Exception):
     pass
+
+
+def plan_parts(text, designed):
+    """Parties de ~700 car. ; en VoiceDesign, une amorce courte est rendue d'abord et sert de reference."""
+    if not designed:
+        return segment_text(text, SEGMENT_CHARS)
+    sentences = segment_text(text, VOICE_SAMPLE_MAX_CHARS)
+    head = []
+    while sentences and sum(len(part.text) for part in head) < VOICE_SAMPLE_CHARS:
+        head.append(sentences.pop(0))
+    parts = [TextSegment(" ".join(part.text for part in head), head[-1].pause_after_ms)]
+    if sentences:
+        parts += segment_text(" ".join(part.text for part in sentences), SEGMENT_CHARS)
+    return parts
+
+
+def design_reference(pcm, directory, vad):
+    """Ecrit l'amorce VoiceDesign (PCM s16le 24 kHz) et la normalise comme une reference de clonage."""
+    source = Path(directory) / "design.wav"
+    with wave.open(str(source), "wb") as handle:
+        handle.setparams((1, 2, TTS_RATE, 0, "NONE", ""))
+        handle.writeframes(pcm)
+    return prepare_reference(source, Path(directory), vad, ReferenceLimits(3, 30, -60, 0.01)).path
 
 
 def check_active(context):
@@ -343,15 +372,21 @@ class VoiceEngine(rpc.AudioServicer):
             mode = TtsMode.CLONE if clone else TtsMode.CUSTOM_VOICE
             if request.instructions:
                 mode = TtsMode.VOICE_DESIGN
-            parts = segment_text(request.text, 180)
+            instructions, reference_text = request.instructions or None, request.reference_text or None
+            parts = plan_parts(request.text, mode is TtsMode.VOICE_DESIGN)
             pending = b""
             with asyncio.Runner() as runner:
-                for part in parts:
+                for index, part in enumerate(parts):
                     check_active(context)
-                    body = SynthesisRequest(part.text, mode, language, voice, instructions=request.instructions or None, reference_path=reference,
-                                            reference_text=request.reference_text or None)
+                    body = SynthesisRequest(part.text, mode, language, voice, instructions=instructions, reference_path=reference,
+                                            reference_text=reference_text)
+                    # VoiceDesign : la voix est redessinee a chaque appel ; on la fige via la 1re partie.
+                    sample = bytearray() if mode is TtsMode.VOICE_DESIGN and index == 0 and len(parts) > 1 else None
                     if speed != 1 or rate != TTS_RATE:
                         rendered = runner.run(client.synthesize(body))
+                        if sample is not None:
+                            with wave.open(io.BytesIO(rendered.audio_wav)) as handle:
+                                sample += handle.readframes(handle.getnframes())
                         filters = _atempo_filters(speed) or ["anull"]
                         pending += subprocess.check_output(
                             ["ffmpeg", "-nostdin", "-v", "error", "-f", "wav", "-i", "pipe:0",
@@ -362,6 +397,8 @@ class VoiceEngine(rpc.AudioServicer):
                         stream = client.stream(body)
                         try:
                             while (chunk := runner.run(anext(stream, None))) is not None:
+                                if sample is not None:
+                                    sample += chunk
                                 pending += chunk
                                 while len(pending) > 32768:
                                     yield pb.AudioChunk(pcm_s16le=pending[:32768], sample_rate=rate)
@@ -373,6 +410,12 @@ class VoiceEngine(rpc.AudioServicer):
                     while len(pending) > 32768:
                         yield pb.AudioChunk(pcm_s16le=pending[:32768], sample_rate=rate)
                         pending = pending[32768:]
+                    if sample is not None:
+                        try:
+                            reference = design_reference(bytes(sample), directory, self.vad)
+                            mode, instructions, reference_text = TtsMode.CLONE, None, part.text
+                        except InvalidReferenceError:
+                            LOG.warning("VoiceDesign sample unusable as clone reference; keeping design mode.")
             yield pb.AudioChunk(pcm_s16le=pending, sample_rate=rate, final=True)
 
 

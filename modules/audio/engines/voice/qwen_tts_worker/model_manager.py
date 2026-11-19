@@ -151,14 +151,26 @@ class QwenModelManager:
 
 
 class QwenModelAdapter:
-    def __init__(self, model, mode: Mode, *, backend: str = "standard", chunk_size: int = 8):
+    def __init__(self, model, mode: Mode, *, backend: str = "standard", chunk_size: int = 8,
+                 sampling: dict | None = None, seed: int | None = None):
         self._model = model
         self._mode = mode
         self._backend = backend
         self._chunk_size = chunk_size
+        self._seed = seed
+        self._sampling = dict(sampling or {})
+        if backend != "cuda_graphs":
+            # qwen_tts expose le sous-talker a part ; faster_qwen3_tts le derive des parametres principaux.
+            self._sampling.update({f"subtalker_{key}": value for key, value in self._sampling.items()})
+
+    def _reseed(self) -> None:
+        """Meme graine avant chaque partie : l'intonation ne derive pas d'une partie a l'autre."""
+        if self._seed is not None:
+            import torch
+            torch.manual_seed(self._seed)  # seme aussi tous les CUDA
 
     def _arguments(self, command: GenerateCommand):
-        options = {"text": command.text, "language": command.language}
+        options = {"text": command.text, "language": command.language, **self._sampling}
         if self._mode is Mode.CUSTOM:
             return "generate_custom_voice", {**options, "speaker": command.speaker, "instruct": command.instruct}
         elif self._mode is Mode.DESIGN:
@@ -171,6 +183,7 @@ class QwenModelAdapter:
 
     def generate(self, command: GenerateCommand):
         method, options = self._arguments(command)
+        self._reseed()
         wavs, rate = getattr(self._model, method)(**options)
         return wavs[0], rate
 
@@ -179,6 +192,7 @@ class QwenModelAdapter:
         if self._backend != "cuda_graphs":
             raise WorkerModelError("streaming_unavailable", "Le streaming exige CUDA Graphs.")
         method, options = self._arguments(command)
+        self._reseed()
         with closing(getattr(self._model, method + "_streaming")(
             **options, chunk_size=self._chunk_size,
         )) as chunks:
@@ -218,7 +232,11 @@ def load_qwen_model(mode: Mode, model_id: str) -> QwenModelAdapter:
         )
     else:
         raise ValueError("TTS_BACKEND doit etre cuda_graphs ou standard.")
-    return QwenModelAdapter(model, mode, backend=backend, chunk_size=chunk_size)
+    # Echantillonnage plus calme que les defauts (0.9 / 50) et reproductible : narration stable.
+    sampling = {"temperature": float(os.environ.get("TTS_TEMPERATURE", "0.7")),
+                "top_k": int(os.environ.get("TTS_TOP_K", "30"))}
+    seed = int(os.environ.get("TTS_SEED", "1234"))
+    return QwenModelAdapter(model, mode, backend=backend, chunk_size=chunk_size, sampling=sampling, seed=seed)
 
 
 def cuda_cleanup() -> None:
