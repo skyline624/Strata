@@ -20,7 +20,7 @@ namespace ServeurIa.Modules.Image;
 
 internal sealed record Candidate(Guid Id, string Caption);
 internal sealed record PrepareBody(Guid[] Sources, Guid[]? References);
-internal sealed record TrainBody(string Identity, Candidate[] Candidates, int Steps = 16);
+internal sealed record TrainBody(string Identity, Candidate[] Candidates, int Steps = 16, string Model = "qwen-image-2.1");
 internal sealed record MeshBody(Guid ImageId, Guid? MeshId);
 
 internal sealed class CreativeJobs(IMediaStore media, ITaskService tasks, IScheduler scheduler, IEngineCatalog catalog,
@@ -145,19 +145,27 @@ internal sealed class CreativeJobs(IMediaStore media, ITaskService tasks, ISched
             var item = await Input(owner, c.Id, MediaKind.Image, ct);
             dataset.Add(new { image = media.PathOf(item), prompt = body.Identity.Trim() + ", " + c.Caption.Trim() });
         }
-        var engine = catalog.Find("image-qwen") ?? throw new ImageException(503, "Qwen-Image indisponible.");
+        var engineId = body.Model switch
+        {
+            "qwen-image-2.1" => "image-qwen",
+            "minimax-h3" => "video-h3",
+            "ltx-2.5" => "video-ltx",
+            _ => throw new ImageException(400, "Modèle d’entraînement inconnu.")
+        };
+        var engine = catalog.Find(engineId) ?? throw new ImageException(503, "Moteur d’entraînement indisponible.");
         return await Start(owner, "lora-training", async (work, start, token) =>
         {
             await File.WriteAllTextAsync(Path.Combine(work, "dataset.json"), JsonSerializer.Serialize(dataset), token);
             start.FileName = Path.Combine(engine.EngineDir, ".venv", "bin", "python");
+            start.Environment["PYTHONPATH"] = engine.EngineDir;
             start.Environment["DIFFSYNTH_SKIP_DOWNLOAD"] = "True";
-            foreach (var arg in new[] { Path.Combine(Scripts, "train.py"), work, Path.Combine(options.Value.ModelsDir!, "qwen-image-2.1"),
+            foreach (var arg in new[] { Path.Combine(Scripts, engineId == "image-qwen" ? "train.py" : "train_video.py"), work, Path.Combine(options.Value.ModelsDir!, body.Model),
                 body.Steps.ToString(CultureInfo.InvariantCulture) }) start.ArgumentList.Add(arg);
             await Execute(start, token);
             var checkpoint = Path.Combine(work, "checkpoint.safetensors");
             var dir = Path.Combine(options.Value.DataDir, "media", "loras", owner.ToString("N"));
             Directory.CreateDirectory(dir);
-            var lora = new Lora { AccountId = owner, Name = body.Identity.Trim(), BaseModel = "qwen-image-2.1",
+            var lora = new Lora { AccountId = owner, Name = body.Identity.Trim(), BaseModel = body.Model,
                 Bytes = new FileInfo(checkpoint).Length, CreatedAt = DateTimeOffset.UtcNow };
             await using (var stream = File.OpenRead(checkpoint))
                 lora.Sha256 = Convert.ToHexStringLower(await SHA256.HashDataAsync(stream, token));

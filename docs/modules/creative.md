@@ -19,4 +19,4 @@ python3 deploy/stage-catalog-assets.py "$SOURCE_MODELES" "$IMPORT_STUDIO/studio-
   modules/image/creative/visages.toml modules/3d/models/trellis2.toml modules/music/models/listening/*.toml
 ```
 
-L’entraînement réutilise les poids et l’environnement de l’engin `image-qwen` installé depuis le catalogue du Studio. Les checkpoints produits sont rattachés au compte dans le registre LoRA. Le module Vidéo consigne la file de réalisation dans la base du Studio. Suspendre arrête les lancements après la prise en cours. Une prise interrompue peut être relancée depuis la réalisation sans régénérer les plans achevés.
+Le modèle de base choisi dans Personnages détermine les poids et l’environnement utilisés pour l’entraînement. Qwen-Image utilise `image-qwen`, MiniMax H3 utilise `video-h3` et LTX 2.5 utilise `video-ltx`. Les checkpoints produits sont rattachés au compte dans le registre LoRA. Le module Vidéo consigne la file de réalisation dans la base du Studio. Suspendre arrête les lancements après la prise en cours. Une prise interrompue peut être relancée depuis la réalisation sans régénérer les plans achevés.
