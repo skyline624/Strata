@@ -5,6 +5,7 @@ NeMo et torch sont importes paresseusement, a l'interieur de
 permet aux tests de conformite de signature de tourner sur Windows.
 """
 
+import gc
 import logging
 import os
 import re
@@ -24,8 +25,7 @@ logger = logging.getLogger(__name__)
 
 # Les fenetres VAD vont jusqu'a 30 s : 3 s coupait les phrases et coutait jusqu'a
 # 10 inferences par fenetre. 10 s donne une seconde identification de la langue
-# avec assez de contexte, pour 3 inferences au plus ; une fenetre de 10 s ou
-# moins n'est pas retentee (la repasser en tronçons plus courts n'aiderait pas).
+# avec assez de contexte, pour 3 inferences au plus.
 _RETRY_SEGMENT_S = 10.0
 _MOTS_ANGLAIS = set(
     "the and because you that with this what your they their it is are was were "
@@ -46,32 +46,52 @@ class NemoParakeetEngine:
         model_name: str,
         device: str,
         precision_context: Callable[[], AbstractContextManager] = nullcontext,
+        reload_model: Callable[[], object] | None = None,
     ) -> None:
         self._model = model
         self._name = model_name
         self._device = device
         self._resident_device = device
         self._precision_context = precision_context
+        self._reload_model = reload_model
 
     @property
     def name(self) -> str:
         return self._name
 
     def release_gpu(self) -> None:
-        """Rend la VRAM sans perdre le modele : il attend en RAM hote.
+        """Detruit le modele reel afin de ne conserver aucune adresse CUDA.
 
-        Detruire puis recharger le .nemo coutait ~35 s par requete ; le retour
-        sur le GPU ne prend que quelques instants. La VRAM reste libre pour la
-        diarization qui suit dans le meme bail.
+        Ne pas le deplacer en RAM a la place : le retour sur le GPU provoque
+        "illegal memory access" a la tache suivante (constate en prod le 2026-11-19).
         """
         if self._resident_device != "cuda":
             return
         import torch
 
+        if self._reload_model is not None:
+            synchronize = getattr(getattr(torch, "cuda", None), "synchronize", None)
+            if synchronize is not None:
+                synchronize()
+            model = self._model
+            self._model = None
+            self._resident_device = "unloaded"
+            del model
+            gc.collect()
+            return
+
+        # Repli pour les adaptateurs construits directement par des clients ou
+        # des tests. La fabrique de production fournit toujours reload_model.
         self._model = self._model.to(torch.device("cpu"))
         self._resident_device = "cpu"
 
     def _ensure_target_device(self) -> None:
+        if self._resident_device == "unloaded":
+            if self._reload_model is None:
+                raise RuntimeError("Le modèle ASR déchargé ne peut pas être recréé.")
+            self._model = self._reload_model()
+            self._resident_device = self._device
+            return
         if self._resident_device == self._device:
             return
         import torch
@@ -216,8 +236,8 @@ def load_nemo_engine(
             model = nemo_asr.models.ASRModel.from_pretrained(model_name=model_name)
         model = model.to(torch.device(device))
         model.eval()
-        # Les graphes CUDA de NeMo capturent des adresses de tenseurs : ils ne
-        # survivraient pas aux allers-retours GPU/RAM de release_gpu.
+        # Les graphes CUDA de NeMo capturent des adresses de tenseurs. Même
+        # après recréation, le mode mobile n'a aucun intérêt à les conserver.
         disable_cuda_graphs = getattr(model, "disable_cuda_graphs", None)
         if disable_cuda_graphs is not None:
             disable_cuda_graphs()
@@ -251,4 +271,5 @@ def load_nemo_engine(
         model_name=model_name,
         device=device,
         precision_context=precision_context,
+        reload_model=build_model,
     )
