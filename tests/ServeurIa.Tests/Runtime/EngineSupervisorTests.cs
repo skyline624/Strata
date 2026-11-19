@@ -130,7 +130,7 @@ public sealed class EngineSupervisorTests : IAsyncLifetime
     [Fact]
     public async Task ACrashBecomesFailedWithTheExitCodeAndTheLastLogLines()
     {
-        var supervisor = Supervisor(TestKit.FakeManifest(new Dictionary<string, string> { ["FAKE_ENGINE_CRASH_AFTER_MS"] = "1500" }));
+        var supervisor = Supervisor(TestKit.FakeManifest(new Dictionary<string, string> { ["FAKE_ENGINE_CRASH_AFTER_MS"] = "5000" })); // ready first, even on a slow CI runner
 
         var instance = await supervisor.StartAsync("fake-engine", "normal", [], CancellationToken.None);
         await TestKit.ReadyAsync(instance);
