@@ -48,7 +48,8 @@ internal sealed class FakeMusicService : MusicGrpc.MusicBase
             }
         }
 
-        await Stage(responseStream, "synthesis", steps, delay, ct);
+        // Synthesis lasts longer than one poll of the tests even on a slow CI runner (20 ms a step was missed there).
+        await Stage(responseStream, "synthesis", steps, delay * 5, ct);
         await Stage(responseStream, "decode", 3, delay, ct);
         await File.WriteAllBytesAsync(request.OutputPath, Wav(seed), ct);
         await responseStream.WriteAsync(
