@@ -35,7 +35,6 @@ from diffsynth.pipelines.ltx2_audio_video import LTX2AudioVideoPipeline  # noqa:
 
 from serveur_ia_video.ltx import _share_disk_maps, _copy_quantized_layer
 from lanceur_entrainement_h3 import (  # noqa: E402
-    MARGE_VRAM_GIO,
     _deplacement,
     _placement,
     ouvrir_groupe,
@@ -50,7 +49,8 @@ def _fabrique(*args, vram_limit=None, **kwargs):
     configs = kwargs.get("model_configs") or []
     if vram_limit is None and torch.cuda.is_available() and any(c.offload_device == "disk" for c in configs):
         libre, _ = torch.cuda.mem_get_info()
-        vram_limit = libre / 1024**3 - MARGE_VRAM_GIO
+        # Les activations et les logits de Gemma sont alloués après le placement des poids.
+        vram_limit = libre / 1024**3 - 6.0
     return _fabrique_d_origine(*args, vram_limit=vram_limit, **kwargs)
 
 
