@@ -67,6 +67,30 @@ test('uploading a file shows progress, then the transcript with its speakers', a
   expect(audioMock().transcriptions[0]?.status).toBe('Succeeded')
 })
 
+test('speaker bounds are sent instead of an exact count, which stays optional and exclusive', async () => {
+  signInAsAdmin()
+  const user = userEvent.setup()
+  renderApp('/audio/transcriptions')
+
+  await screen.findByText(t('audio.list.empty'))
+  await user.upload(
+    screen.getByLabelText(t('audio.upload.file')),
+    new File([new Uint8Array([1, 2, 3])], 'meeting.wav', { type: 'audio/wav' }),
+  )
+  await user.type(screen.getByLabelText(t('audio.upload.minSpeakers')), '3')
+  expect(screen.getByLabelText(t('audio.upload.numSpeakers'))).toBeDisabled()
+  await user.type(screen.getByLabelText(t('audio.upload.maxSpeakers')), '6')
+  await user.click(screen.getByRole('button', { name: t('audio.upload.submit') }))
+
+  await waitFor(() => {
+    expect(audioMock().uploads).toHaveLength(1)
+  })
+  const fields = audioMock().uploads[0] ?? {}
+  expect(fields['minSpeakers']).toBe('3')
+  expect(fields['maxSpeakers']).toBe('6')
+  expect(fields['numSpeakers']).toBeUndefined()
+})
+
 test('assigning a speaker to a new person with consent keeps a voice print', async () => {
   signInAsAdmin()
   seedTranscription()

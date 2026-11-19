@@ -58,6 +58,8 @@ export interface UploadRequest {
   splitChannels?: boolean
   diarize: boolean
   numSpeakers: string
+  minSpeakers: string
+  maxSpeakers: string
 }
 
 export const useUploadTranscription = () =>
@@ -69,6 +71,8 @@ export const useUploadTranscription = () =>
       if (r.splitChannels) form.append('channelMode', 'split')
       form.append('diarize', String(r.diarize))
       if (r.diarize && r.numSpeakers) form.append('numSpeakers', r.numSpeakers)
+      if (r.diarize && !r.numSpeakers && r.minSpeakers) form.append('minSpeakers', r.minSpeakers)
+      if (r.diarize && !r.numSpeakers && r.maxSpeakers) form.append('maxSpeakers', r.maxSpeakers)
       return apiForm<{ transcriptionId: string; taskId: string }>(`${BASE}/transcriptions`, form)
     },
     audioKeys.transcriptions,

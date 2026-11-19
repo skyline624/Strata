@@ -4,7 +4,6 @@ Seul module a connaitre l'ordre des operations. Il ne depend que des
 Protocol des moteurs, jamais de leurs implementations concretes.
 """
 
-import logging
 import time
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -35,8 +34,6 @@ ChannelMode = Literal["mix", "split"]
 #: mot a moins de 200 ms d'intervalle ; en revanche la diaphonie entre deux
 #: pistes du meme enregistrement est simultanee a quelques dizaines de ms pres.
 TOLERANCE_DOUBLON_S = 0.2
-
-logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -80,8 +77,6 @@ def _transcrire(
     chunk_length_s: float,
     chunk_overlap_s: float,
     vad: VadEngine | None = None,
-    vad_fallback_length_s: float = 5.0,
-    vad_fallback_overlap_s: float = 1.0,
     progress=None,
 ) -> list[Word]:
     """Transcrit un signal mono, en le decoupant si besoin."""
@@ -93,18 +88,14 @@ def _transcrire(
                 Window(index=index, start=start, end=end)
                 for index, (start, end) in enumerate(vad.plan(pcm))
             ]
-        except Exception as exc:  # noqa: BLE001 — repli documente et borne
-            logger.warning(
-                "Le VAD %s a échoué (%s) ; repli sur des fenêtres de %.1f s.",
-                getattr(vad, "name", type(vad).__name__),
-                exc,
-                vad_fallback_length_s,
-            )
-            windows = plan_windows(
-                duration_seconds(pcm),
-                vad_fallback_length_s,
-                vad_fallback_overlap_s,
-            )
+        except Exception as exc:
+            # Jamais de repli sans VAD : Parakeet invente des milliers de mots sur
+            # un son non vocal (7 500 mots mesurés sur 60 s de ton pur). Échouer
+            # vaut mieux qu'une transcription fausse.
+            raise RuntimeError(
+                f"Le VAD {getattr(vad, 'name', type(vad).__name__)} a échoué ({exc}) ; "
+                "transcription annulée plutôt que lancée sans détection de parole."
+            ) from exc
     per_window: list[list[Word]] = []
     for window in windows:
         if progress is not None:
@@ -178,8 +169,6 @@ def run_pipeline(
     chunk_overlap_s: float,
     turn_gap_s: float,
     vad: VadEngine | None = None,
-    vad_fallback_length_s: float = 5.0,
-    vad_fallback_overlap_s: float = 1.0,
     speaker_registry: "SpeakerRegistry | None" = None,
     progress=None,
 ) -> TranscriptionResult:
@@ -226,8 +215,6 @@ def run_pipeline(
             chunk_length_s,
             chunk_overlap_s,
             vad=vad,
-            vad_fallback_length_s=vad_fallback_length_s,
-            vad_fallback_overlap_s=vad_fallback_overlap_s,
             progress=(lambda done, total: progress(i + done / max(1, total), len(canaux))) if progress else None,
         )
         for i, pcm in enumerate(canaux)

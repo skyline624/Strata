@@ -67,6 +67,8 @@ export interface AudioMockState {
   builtin: BuiltinVoice[]
   /** Bodies received by POST /v1/audio/speech. */
   speechCalls: SpeechRequest[]
+  /** Text fields received by POST /api/audio/transcriptions. */
+  uploads: Record<string, string>[]
   counter: number
 }
 
@@ -88,6 +90,7 @@ export function audioMock(): AudioMockState {
         { id: 'qwen3-clone', language: 'auto', model: 'qwen3-tts-1.7b-base', cloning: true },
       ],
       speechCalls: [],
+      uploads: [],
       counter: 0,
     }
     states.set(db, st)
@@ -184,6 +187,7 @@ export const audioHandlers: HttpHandler[] = [
     const form = await readForm(request)
     const title = form.files['file']
     if (title === undefined) return problem(400, 'Bad Request', 'file is required')
+    audioMock().uploads.push(form.fields)
     const task = newTask('transcription')
     const id = nextId('tr')
     audioMock().transcriptions.push({

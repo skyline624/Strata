@@ -33,11 +33,14 @@ function UploadCard({ onStarted }: { onStarted: (job: Job) => void }) {
   const [splitChannels, setSplitChannels] = useState(false)
   const [diarize, setDiarize] = useState(true)
   const [numSpeakers, setNumSpeakers] = useState('')
+  const [minSpeakers, setMinSpeakers] = useState('')
+  const [maxSpeakers, setMaxSpeakers] = useState('')
+  const bounded = minSpeakers !== '' || maxSpeakers !== ''
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
     if (!file) return
-    upload.mutate({ file, fileName: file.name, language, diarize, splitChannels, numSpeakers }, { onSuccess: onStarted })
+    upload.mutate({ file, fileName: file.name, language, diarize, splitChannels, numSpeakers, minSpeakers, maxSpeakers }, { onSuccess: onStarted })
   }
 
   return (
@@ -74,12 +77,35 @@ function UploadCard({ onStarted }: { onStarted: (job: Job) => void }) {
             <option value="en">{t('audio.languages.en')}</option>
           </SelectField>
           <TextField
+            label={t('audio.upload.minSpeakers')}
+            hint={t('audio.upload.speakersHint')}
+            type="number"
+            min={1}
+            max={20}
+            disabled={!diarize || numSpeakers !== ''}
+            value={minSpeakers}
+            onChange={(e) => {
+              setMinSpeakers(e.target.value)
+            }}
+          />
+          <TextField
+            label={t('audio.upload.maxSpeakers')}
+            type="number"
+            min={1}
+            max={20}
+            disabled={!diarize || numSpeakers !== ''}
+            value={maxSpeakers}
+            onChange={(e) => {
+              setMaxSpeakers(e.target.value)
+            }}
+          />
+          <TextField
             label={t('audio.upload.numSpeakers')}
             hint={t('audio.upload.numSpeakersHint')}
             type="number"
             min={1}
             max={20}
-            disabled={!diarize}
+            disabled={!diarize || bounded}
             value={numSpeakers}
             onChange={(e) => {
               setNumSpeakers(e.target.value)

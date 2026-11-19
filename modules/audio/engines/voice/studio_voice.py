@@ -171,7 +171,8 @@ class VoiceEngine(rpc.AudioServicer):
 
     @cached_property
     def vad(self):
-        return load_silero_vad_engine()
+        # 30 s : Parakeet perd la moitie de sa precision en fenetres de 5 s (WER fr 13,8 -> 7,2 %).
+        return load_silero_vad_engine(max_segment_s=30.0)
 
     @cached_property
     def diarizer(self):

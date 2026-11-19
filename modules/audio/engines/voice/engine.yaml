@@ -8,6 +8,7 @@ runtime:
   env:
     SERVEURIA_MODELS_DIR: "{modelsDir}"
     HF_HUB_OFFLINE: "1"
+    NEMO_EXTRACTED_CACHE_DIR: "{dataDir}/cache/nemo-extracted"
     PYANNOTE_METRICS_ENABLED: "0"
     PYTHONDONTWRITEBYTECODE: "1"
     NUMBA_CACHE_DIR: "/tmp/serveuria-audio-numba"
