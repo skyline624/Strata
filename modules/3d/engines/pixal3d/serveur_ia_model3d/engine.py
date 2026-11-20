@@ -29,6 +29,10 @@ log = logging.getLogger("serveur_ia_model3d")
 STAGES_SINGLE = ("prepare", "structure", "shape", "upscale", "shape_hr", "texture", "decode", "export")
 STAGES_MV = STAGES_SINGLE[1:]
 
+# Card of each group of models. The decoders go with shape 1024 and texture: the upscale and the final decode need ~15 GB
+# of working memory, and the card of structure, shape 512, BiRefNet and MoGe (11.7 GB resident) ran out at 1536 (2026-11-20).
+PLACEMENT = {"ss": 0, "s512": 0, "aux": 0, "s1024": 1, "tex": 1, "dec": 1}
+
 # Flow models of a pipeline (pipe.models key) -> the placement stage of pixal3d_engine that holds them.
 FLOW_STAGES = {
     "sparse_structure_flow_model": "ss",
@@ -118,7 +122,7 @@ class Pixal3DResident:
         # single=True loads the single-image pipeline straight onto the cards; it is parked before the other one is loaded.
         self._engine = self._backend.Pixal3DEngine(
             cfg.weights, cfg.dino, cfg.birefnet, cfg.moge, cfg.hub, cfg.work,
-            placement=self._backend.PLACEMENT_2GPU, single=True, mv=False)
+            placement=PLACEMENT, single=True, mv=False)
         self._active = "single"
         self._park("single")
         self._engine.load("mv")
