@@ -8,7 +8,7 @@
 # blob id, no sha256): their sha256 lines come from scripts/fetch-processor.sh, which checks them against the pinned blob ids.
 id: video-h3
 module: video
-version: 0.1.0
+version: 0.1.1
 runtime:
   kind: python-venv
   command:
@@ -26,6 +26,9 @@ runtime:
     # A generation never downloads anything.
     HF_HUB_OFFLINE: "1"
     TOKENIZERS_PARALLELISM: "false"
+    # Page cache warmed at start with what every call reads again: encoder 25.3 GiB, video VAE 9.7, audio VAE 0.6 and
+    # FL2VA DiT 19.5 (55.1 GiB). The loader reads a cached file from RAM, an uncached one from disk.
+    SERVEURIA_WARM_GIB: "56"
 requirements:
   gpus: { min: 2, max: 2 }
   vramMibPerGpu: 22000   # budget per card; from the 2x RTX 3090 measurements of studio-sequences, to re-measure on the server

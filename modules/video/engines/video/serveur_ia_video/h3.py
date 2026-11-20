@@ -100,7 +100,8 @@ class H3Engine:
         install_patches()
         self._processor_dir = self._paths.resolve_dir(H3_PROCESSOR)
         self._processor = AutoProcessor.from_pretrained(self._processor_dir)  # fails now, not on the first call
-        order = [H3_DIT_REF2VA, H3_DIT_FL2VA, H3_TEXT_ENCODER, H3_VIDEO_VAE, H3_AUDIO_VAE]
+        # Every call reads the encoder and the VAEs, and the FL2VA DiT unless references ask for REF2VA.
+        order = [H3_TEXT_ENCODER, H3_VIDEO_VAE, H3_AUDIO_VAE, H3_DIT_FL2VA, H3_DIT_REF2VA]
         read = warm_page_cache([self._files[f] for f in order], warm_budget_bytes())
         log.info("page cache warmed with %.1f GiB", read / GIB)
 

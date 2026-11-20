@@ -14,7 +14,8 @@ Pipeline de génération H3 réparti : 23 s au lieu de 42, poids identiques octe
 - L'avance de lecture est bornée à AVANCE_MAX octets prêts et pas encore pris : le pic de VRAM aussi.
 - Repli : toute erreur de lecture (ou de préparation) renvoie au chemin d'origine de DiffSynth, tenseur par tenseur.
 - `SERVEURIA_DIRECT_LOAD=0` revient au chemin d'origine.
-- Fichier tenu en RAM par la réserve (reserve_ram, 26/10) : lu par le cache, sans O_DIRECT (copie mémoire).
+- Fichier déjà dans le cache de pages pour plus de moitié (mincore, 20/11) : lu par le cache, sans O_DIRECT. Mesuré
+  sur serveur-ia : 6,3 Go/s par le cache à chaud, 1,4 Go/s en direct et 0,86 Go/s par le cache à froid.
 Les marqueurs des couches INT8 (U8, du JSON lu sur le CPU) restent en mémoire centrale.
 """
 
@@ -36,6 +37,8 @@ BLOC = 64 * 2**20
 TAMPONS = 6
 AVANCE_MAX = 2**30
 EN_MEMOIRE_CENTRALE = frozenset({"U8"})
+# Au-delà, la lecture par le cache bat O_DIRECT (équilibre vers 45 % avec les débits ci-dessus) et réchauffe le reste.
+SEUIL_EN_CACHE = 0.5
 _ARRET = object()
 
 
@@ -47,8 +50,35 @@ def _noter_usage(chemins: list[str]) -> None:
     """Hook of the old RAM reserve; the engine has none (the brain owns memory), so nothing to do."""
 
 
+def part_en_cache(chemin: str) -> float:
+    """Part du fichier présente dans le cache de pages (mincore) ; 0 quand on ne peut pas le savoir."""
+    import ctypes
+    import mmap
+
+    try:
+        taille = os.path.getsize(chemin)
+        if taille == 0:
+            return 0.0
+        pages = (taille + mmap.PAGESIZE - 1) // mmap.PAGESIZE
+        vecteur = (ctypes.c_ubyte * pages)()
+        # Projection privée : une vue modifiable pour ctypes, sans lire ni toucher aucune page.
+        with open(chemin, "rb") as f, mmap.mmap(f.fileno(), taille, access=mmap.ACCESS_COPY) as carte:
+            vue = (ctypes.c_char * taille).from_buffer(carte)
+            try:
+                retour = ctypes.CDLL(None, use_errno=True).mincore(
+                    ctypes.c_void_p(ctypes.addressof(vue)), ctypes.c_size_t(taille), vecteur
+                )
+            finally:
+                del vue
+        return 0.0 if retour != 0 else 1 - bytes(vecteur).count(0) / pages
+    except Exception:  # noqa: BLE001 - sans réponse, la lecture directe d'avant
+        return 0.0
+
+
 def _en_reserve(chemin: str) -> bool:
-    return False
+    # shortcut: un fichier chassé du cache est relu en direct à chaque montage jusqu'au prochain démarrage du moteur
+    # (seul le préchauffage le remet en cache) ; relancer un préchauffage en fond si ça arrive souvent.
+    return part_en_cache(chemin) >= SEUIL_EN_CACHE
 
 
 def _journal(evenement: dict) -> None:
@@ -201,7 +231,7 @@ class Prechargement:
         position -= position % ALIGNEMENT
         fin = self.debut + max(self.infos[cle]["data_offsets"][1] for cle in ordre)
         if _en_reserve(self.chemin):
-            # Tenu en RAM par la réserve (reserve_ram) : la lecture par le cache est une simple copie.
+            # Déjà dans le cache de pages : la lecture par le cache est une simple copie.
             fd = os.open(self.chemin, os.O_RDONLY)
         else:
             try:
