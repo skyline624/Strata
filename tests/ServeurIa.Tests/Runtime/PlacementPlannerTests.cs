@@ -265,6 +265,35 @@ public class PlacementPlannerTests
     }
 
     [Fact]
+    public void ARequestReusingAnIdleEngineGoesBeforeOneThatWouldUnloadIt()
+    {
+        // One card: whisper idle on it, llama needs it, a whisper request queued behind llama.
+        var whisper = Instance(Whisper, [0]);
+        var state = State(Host([Gpu(0, usedMib: 6000)]), [whisper], catalog: [Whisper, Engine("llama", "llm", vramMib: 20000)]);
+        var unloads = Request("llm");
+        var reuses = Request();
+
+        var next = PlacementPlanner.Next(state, [unloads, reuses]);
+
+        Assert.Equal(reuses.Id, next!.Value.Request.Id);
+        Assert.Equal(whisper.Id, Assert.IsType<ReusePlan>(next.Value.Plan).InstanceId);
+    }
+
+    [Fact]
+    public void AffinityGivesWayToALongWaitAndToPriority()
+    {
+        var whisper = Instance(Whisper, [0]);
+        var state = State(Host([Gpu(0, usedMib: 6000)]), [whisper], catalog: [Whisper, Engine("llama", "llm", vramMib: 20000)]);
+        var unloads = Request("llm");
+
+        var afterLongWait = PlacementPlanner.Next(state, [unloads, Request()], new HashSet<Guid> { unloads.Id });
+        var overBatch = PlacementPlanner.Next(state, [unloads, Request(priority: WorkPriority.Batch)]);
+
+        Assert.Equal([whisper.Id], Assert.IsType<StartPlan>(afterLongWait!.Value.Plan).Evict);
+        Assert.Equal(unloads.Id, overBatch!.Value.Request.Id);
+    }
+
+    [Fact]
     public void NextIsNullWhenEverythingWaits()
     {
         var host = Host([Gpu(0, usedMib: 24000)]);

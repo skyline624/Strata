@@ -17,6 +17,9 @@ public sealed record SchedulerTimings
 
     /// <summary>While requests wait, the situation is re-read this often (VRAM, RAM and temperature change by themselves).</summary>
     public TimeSpan Tick { get; init; } = TimeSpan.FromSeconds(2);
+
+    /// <summary>Past this wait (from arrival), a request no longer lets requests that reuse the engine it would unload go first.</summary>
+    public TimeSpan AffinityMaxWait { get; init; } = TimeSpan.FromMinutes(2);
 }
 
 /// <summary>
@@ -364,7 +367,9 @@ public sealed class Scheduler : IScheduler, IAsyncDisposable
     private async Task<bool> PlaceNextAsync(HostInfo host, Profile profile, int maxTemperature)
     {
         var state = BuildState(host, profile, maxTemperature);
-        if (PlacementPlanner.Next(state, [.. _queue.Select(p => p.Request)]) is not { } next)
+        var now = _time.GetUtcNow();
+        var waitedTooLong = _queue.Where(p => now - p.EnqueuedAt >= _timings.AffinityMaxWait).Select(p => p.Request.Id).ToHashSet();
+        if (PlacementPlanner.Next(state, [.. _queue.Select(p => p.Request)], waitedTooLong) is not { } next)
         {
             return false;
         }

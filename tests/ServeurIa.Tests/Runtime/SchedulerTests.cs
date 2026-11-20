@@ -124,6 +124,27 @@ public class SchedulerTests
     }
 
     [Fact]
+    public async Task ARequestForTheLoadedEngineGoesBeforeOneThatWouldUnloadIt()
+    {
+        var a = OneCardEngine("engine-a", "llm", vramMib: 20000);
+        var b = OneCardEngine("engine-b", "audio", vramMib: 20000);
+        await using var h = new RuntimeHarness(1, a, b);
+        var leaseA = await h.AcquireAsync(RuntimeHarness.Request("llm"));
+        var audio = h.AcquireAsync(RuntimeHarness.Request("audio"));
+        await h.WaitForSnapshotAsync(s => s.Queue.Count == 1);
+        var llm = h.AcquireAsync(RuntimeHarness.Request("llm"));
+        await h.WaitForSnapshotAsync(s => s.Queue.Count == 2);
+
+        await leaseA.DisposeAsync();
+
+        var secondA = await llm;
+        Assert.Equal(leaseA.Instance.Id, secondA.Instance.Id); // engine-a kept, not reloaded
+        Assert.False(audio.IsCompleted);
+        await secondA.DisposeAsync();
+        Assert.Equal("engine-b", (await audio).Instance.EngineId);
+    }
+
+    [Fact]
     public async Task ARequestFailsWhenItsEngineNeverBecomesReady()
     {
         var slow = OneCardEngine(startupTimeoutSeconds: 1, env: new Dictionary<string, string> { ["FAKE_ENGINE_STARTUP_DELAY_MS"] = "60000" });

@@ -92,16 +92,32 @@ public static class PlacementPlanner
     public static IReadOnlyList<(WorkRequest Request, Plan Plan)> Evaluate(PlacementState state, IReadOnlyList<WorkRequest> queueInArrivalOrder) =>
         [.. queueInArrivalOrder.OrderBy(r => r.Priority).Select(r => (r, Plan(state, r)))];
 
-    /// <summary>The first request, in queue order, that can move now (anything but Wait); null if all wait.</summary>
-    public static (WorkRequest Request, Plan Plan)? Next(PlacementState state, IReadOnlyList<WorkRequest> queueInArrivalOrder)
+    /// <summary>
+    /// The first request, in queue order, that can move now (anything but Wait); null if all wait.
+    /// Affinity: when that request would unload an idle engine that a queued request of the same priority can reuse,
+    /// the reuse goes first, so the engine is not unloaded then reloaded. Requests in <paramref name="waitedTooLong"/> are not held back.
+    /// </summary>
+    public static (WorkRequest Request, Plan Plan)? Next(PlacementState state, IReadOnlyList<WorkRequest> queueInArrivalOrder, IReadOnlySet<Guid>? waitedTooLong = null)
     {
+        var plans = Evaluate(state, queueInArrivalOrder);
         // shortcut: a waiting big request does not hold back smaller ones behind it, so it can starve; add reservations if that bites.
-        foreach (var (request, plan) in Evaluate(state, queueInArrivalOrder))
+        foreach (var (request, plan) in plans)
         {
-            if (plan is not WaitPlan)
+            if (plan is WaitPlan)
             {
-                return (request, plan);
+                continue;
             }
+
+            if (plan is StartPlan { Evict.Count: > 0 } start && waitedTooLong?.Contains(request.Id) != true)
+            {
+                var affine = plans.FirstOrDefault(p => p.Request.Priority == request.Priority && p.Plan is ReusePlan reuse && start.Evict.Contains(reuse.InstanceId));
+                if (affine.Request is not null)
+                {
+                    return affine;
+                }
+            }
+
+            return (request, plan);
         }
 
         return null;

@@ -109,7 +109,10 @@ public sealed record SchedulerSnapshot(
 
 public interface IScheduler
 {
-    /// <summary>Waits in line (Interactive before Batch, FIFO inside a priority) until an engine is ready for the request.</summary>
+    /// <summary>
+    /// Waits in line (Interactive before Batch, FIFO inside a priority, except that a request reusing a loaded engine
+    /// may pass one that would unload it, for a bounded time) until an engine is ready for the request.
+    /// </summary>
     /// <exception cref="SchedulerRejectedException">The request can never be served.</exception>
     /// <exception cref="EngineStartException">The engine failed to start.</exception>
     Task<Lease> AcquireAsync(WorkRequest request, CancellationToken ct);
