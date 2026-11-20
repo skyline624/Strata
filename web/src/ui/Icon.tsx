@@ -66,6 +66,7 @@ const PATHS = {
   stop: 'M7 7h10v10H7z',
   ban: 'M12 3a9 9 0 100 18 9 9 0 000-18zM6 6l12 12',
   shield: 'M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z',
+  cube: 'M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9',
 } as const
 
 export type IconName = keyof typeof PATHS

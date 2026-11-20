@@ -1,5 +1,8 @@
 <Solution>
   <Folder Name="/modules/" />
+  <Folder Name="/modules/3d/">
+    <Project Path="modules/3d/ServeurIa.Modules.Model3d/ServeurIa.Modules.Model3d.csproj" />
+  </Folder>
   <Folder Name="/modules/audio/">
     <Project Path="modules/audio/ServeurIa.Modules.Audio/ServeurIa.Modules.Audio.csproj" />
   </Folder>

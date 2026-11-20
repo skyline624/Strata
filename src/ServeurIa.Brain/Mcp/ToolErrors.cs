@@ -6,6 +6,7 @@ using ServeurIa.Core.Scheduling;
 using ServeurIa.Modules.Audio;
 using ServeurIa.Modules.Image;
 using ServeurIa.Modules.Llm.Http;
+using ServeurIa.Modules.Model3d;
 using ServeurIa.Modules.Music;
 using ServeurIa.Modules.Osint;
 using ServeurIa.Modules.Search;
@@ -35,6 +36,7 @@ internal static class ToolErrors
         VideoException video => video.Message,
         ImageException image => image.Message,
         MusicException music => music.Message,
+        Model3dException model3d => model3d.Message,
         SearchException or ServeurIa.Modules.Search.Providers.SearchProviderException or ServeurIa.Core.Web.WebFetchException => SearchErrors.Describe(e)!.Value.Message,
         OsintException osint => osint.Message,
         MediaException media => media.Message,

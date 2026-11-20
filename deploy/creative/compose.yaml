@@ -4,6 +4,8 @@ services:
       - ${SERVEURIA_HOME:-./var}/module-runtimes/creative/python:/opt/python:ro
       - ${SERVEURIA_HOME:-./var}/module-runtimes/creative/ecoute:/opt/ecoute:ro
       - ${SERVEURIA_HOME:-./var}/module-runtimes/creative/trellis2:/opt/trellis2:ro
+      - ${SERVEURIA_HOME:-./var}/module-runtimes/creative/pixal3d:/opt/pixal3d:ro
       - ${SERVEURIA_HOME:-./var}/module-runtimes/creative/blender:/opt/blender:ro
       - ../modules/music/listening/engine.yaml:/engines/music-listening/1.0.0/engine.yaml:ro
       - ../modules/image/creative/engine.yaml:/engines/image-creative/1.0.0/engine.yaml:ro
+      - ../modules/3d/engines/pixal3d/engine.yaml:/engines/model3d-pixal3d/1.0.0/engine.yaml:ro

@@ -95,6 +95,7 @@
     "audio": "Audio",
     "video": "Video",
     "image": "Image",
+    "3d": "3D model",
     "music": "Music",
     "search": "Search",
     "system": "System",
@@ -129,6 +130,11 @@
       "name": "Image",
       "desc": "Generate images with references and LoRA.",
       "test": "Generates a test image."
+    },
+    "3d": {
+      "name": "3D model",
+      "desc": "Generate a textured 3D model from images, or texture a mesh.",
+      "test": "Checks that the module answers."
     },
     "music": {
       "name": "Music",
@@ -420,6 +426,7 @@
       "audio": "Speech synthesis and transcription.",
       "video": "Video generation, montages and the media library.",
       "image": "Image generation and the media library.",
+      "3d": "3D model generation (TRELLIS.2) and the media library.",
       "music": "Playlists: assembly, YouTube video, thumbnail and drafting.",
       "search": "Web search: queries, page reading and written answers.",
       "mcp": "Tools exposed through MCP.",
@@ -2973,6 +2980,121 @@
         "error": "The page could not be read.",
         "unsupported": "This content type cannot be read."
       }
+    }
+  },
+  "model3d": {
+    "title": "3D model",
+    "lead": "Turn one or more images into a textured 3D model (TRELLIS.2 or Pixal3D), or texture an existing mesh (TRELLIS.2).",
+    "engine": {
+      "title": "Engine",
+      "label": "Generation engine",
+      "unavailable": "not installed",
+      "notInstalled": "This engine is not installed on this server: pick another one.",
+      "names": {
+        "trellis2": "TRELLIS.2",
+        "pixal3d": "Pixal3D"
+      },
+      "hint": {
+        "trellis2": "Fast, one graphics card. Can also texture an existing mesh.",
+        "pixal3d": "More detailed, uses two graphics cards and may start more slowly."
+      }
+    },
+    "advanced": {
+      "title": "Advanced",
+      "help": "Sampling steps and guidance of each stage. Leave empty for the defaults.",
+      "steps": "Steps: {{stage}}",
+      "guidance": "Guidance: {{stage}}",
+      "stages": {
+        "structure": "structure",
+        "shape": "shape",
+        "texture": "texture"
+      },
+      "fov": {
+        "label": "Field of view (°)",
+        "hint": "Horizontal angle of the shot.",
+        "auto": "Estimated from the image"
+      }
+    },
+    "rangeDecimal": "Number between {{min}} and {{max}}.",
+    "noEngine": "The server offers no 3D engine.",
+    "loadFailed": "Could not load the 3D module settings.",
+    "image": {
+      "title": "Reference image",
+      "label": "Main image",
+      "help": "Front view of the object. A plain background gives the best results.",
+      "pickTitle": "Choose a reference image",
+      "none": "No image chosen."
+    },
+    "views": {
+      "title": "Other views",
+      "help": "Optional: add views of the object to pin down the hidden sides.",
+      "arriere": "Back",
+      "gauche": "Left",
+      "droite": "Right",
+      "pickTitle": "Choose a view",
+      "none": "No view chosen.",
+      "symmetric": "Symmetric",
+      "symmetricHint": "Mirrors the missing side. Needs a left or right view."
+    },
+    "mesh": {
+      "title": "Mesh to texture",
+      "label": "Mesh",
+      "help": "Optional: choose a GLB model to generate only its texture from the image.",
+      "pickTitle": "Choose a mesh",
+      "none": "No mesh: a complete model will be generated."
+    },
+    "pick": {
+      "choose": "Choose",
+      "change": "Change",
+      "clear": "Remove",
+      "named": "{{action}}: {{label}}"
+    },
+    "settings": {
+      "title": "Settings"
+    },
+    "resolution": {
+      "label": "Resolution",
+      "hint": "Cascade variants are more detailed, but slower."
+    },
+    "seed": {
+      "label": "Seed",
+      "hint": "The same seed gives the same result again."
+    },
+    "faces": {
+      "label": "Face count",
+      "hint": "Target after the mesh is simplified."
+    },
+    "textureSize": {
+      "label": "Texture size",
+      "option": "{{size}} px"
+    },
+    "removeBackground": {
+      "label": "Remove the background",
+      "hint": "Cuts the subject out of the image before generating."
+    },
+    "range": "Whole number from {{min}} to {{max}}.",
+    "go": {
+      "generate": "Generate the 3D model",
+      "texture": "Texture the mesh"
+    },
+    "run": {
+      "title": "Generation",
+      "progress": "3D generation progress",
+      "cancel": "Cancel",
+      "startFailed": "The launch failed.",
+      "failed": "The generation failed.",
+      "cancelled": "The generation was cancelled."
+    },
+    "result": {
+      "title": "Result",
+      "download": "Download the GLB",
+      "scene": "Open the scene"
+    },
+    "preview": {
+      "label": "3D model preview",
+      "noWebgl": "WebGL is not available in this browser: no preview.",
+      "loadFailed": "The model could not be loaded.",
+      "external": "This GLB contains an external resource."
     }
   },
   "osint": {

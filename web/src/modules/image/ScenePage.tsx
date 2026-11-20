@@ -1,7 +1,9 @@
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
-import { LoadingManager, Texture } from 'three'
+import { LoadingManager } from 'three'
+import { Link } from 'react-router'
 import { MediaPicker } from '../media/MediaPicker'
 import { api } from '../../api/client'
+import { clear } from '../3d/dispose'
 import { CreativeResult } from './CreativeResult'
 import { useEffect, useRef, useState } from 'react'
 import { useDraft } from '../media/draft'
@@ -13,25 +15,13 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js'
 
 interface Shape { form: 'cube' | 'sphere' | 'model'; mediaId?: string; color: string; x: number; y: number; z: number }
-const initial = { imageId: '', meshId: '', renderTask: '', sceneId: '', taskId: '', shapes: [] as Shape[] }
-function clear(group: Group) {
-  group.traverse(child => {
-    if (!(child instanceof Mesh)) return
-    child.geometry.dispose()
-    for (const material of Array.isArray(child.material) ? child.material : [child.material]) {
-      for (const value of Object.values(material)) if (value instanceof Texture) value.dispose()
-      material.dispose()
-    }
-  })
-  group.clear()
-}
+const initial = { renderTask: '', sceneId: '', shapes: [] as Shape[] }
 export default function ScenePage() {
   const [draft, set] = useDraft('sia.image.scene', initial)
   const canvas = useRef<HTMLCanvasElement>(null)
   const group = useRef<Group | null>(null)
   const [error, setError] = useState('')
-  const [picker, pick] = useState<'image' | 'mesh' | 'place' | null>(null)
-  const [starting, start] = useState(false)
+  const [picking, pick] = useState(false)
   const [loading, setLoading] = useState(false)
   const upload = useUploadMedia()
   useEffect(() => {
@@ -100,14 +90,6 @@ export default function ScenePage() {
     set(d => ({ ...d, shapes: d.shapes.map((shape, index) => index === i ? { ...shape, ...patch } : shape) }))
   }
   const place = (mediaId: string) => set(d => ({ ...d, shapes: [...d.shapes, { form: 'model', mediaId, color: '#ffffff', x: 0, y: 0, z: 0 }] }))
-  async function generate(texture: boolean) {
-    start(true); setError('')
-    try {
-      const r = await api<{ taskId: string }>('/api/image/models-3d', { method: 'POST',
-        body: { imageId: draft.imageId, meshId: texture ? draft.meshId : null } })
-      set(d => ({ ...d, taskId: r.taskId }))
-    } catch (e) { setError(String(e)) } finally { start(false) }
-  }
   async function exportGlb(render = false) {
     if (!group.current) return
     try {
@@ -129,14 +111,10 @@ export default function ScenePage() {
   }
   return <section className={s.stack}><canvas ref={canvas} aria-label="Aperçu 3D de la scène" style={{ width: '100%', height: 320 }} />
     <div className={s.row}>
-      <Button onClick={() => pick('image')}>{draft.imageId ? 'Changer l’image de référence' : 'Choisir une image de référence'}</Button>
-      <Button onClick={() => pick('mesh')}>{draft.meshId ? 'Changer le maillage à texturer' : 'Choisir le maillage à texturer'}</Button>
-      <Button disabled={!draft.imageId || starting} onClick={() => void generate(false)}>Générer un modèle 3D</Button>
-      <Button disabled={!draft.imageId || !draft.meshId || starting} onClick={() => void generate(true)}>Texturer le maillage</Button>
-      <Button onClick={() => pick('place')}>Ouvrir un GLB de la bibliothèque</Button></div>
-    <MediaPicker open={!!picker} onClose={() => pick(null)} kind={picker === 'image' ? 'image' : 'model'} title="Bibliothèque"
-      onPick={m => { if (picker === 'place') place(m.id); else set(d => ({ ...d, [picker === 'image' ? 'imageId' : 'meshId']: m.id })); pick(null) }} />
-    {draft.taskId && <CreativeResult id={draft.taskId} place={place} />}
+      <Button onClick={() => pick(true)}>Ouvrir un GLB de la bibliothèque</Button>
+      <Link to="/3d">Générer un modèle 3D</Link></div>
+    <MediaPicker open={picking} onClose={() => pick(false)} kind="model" title="Bibliothèque"
+      onPick={m => { place(m.id); pick(false) }} />
     <div className={s.row}>{(['cube', 'sphere'] as const).map(form => <Button key={form} onClick={() => set(d => ({ ...d, shapes: [...d.shapes, { form, color: '#d58d68', x: 0, y: 0, z: 0 }] }))}>{form === 'cube' ? 'Ajouter un cube' : 'Ajouter une sphère'}</Button>)}</div>
     {draft.shapes.map((shape, i) => <fieldset className={s.row} key={i}><legend>{shape.form} {i + 1}</legend>
       {(['x', 'y', 'z'] as const).map(axis => <label key={axis}>{axis.toUpperCase()} <input type="number" step=".25" value={shape[axis]} onChange={e => { if (Number.isFinite(e.target.valueAsNumber)) change(i, { [axis]: e.target.valueAsNumber }) }} /></label>)}

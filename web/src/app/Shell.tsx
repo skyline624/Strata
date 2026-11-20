@@ -34,6 +34,7 @@ export function Shell() {
     { to: '/audio', label: t('nav.audio'), icon: 'audio' },
     { to: '/video', label: t('nav.video'), icon: 'film' },
     { to: '/image', label: t('nav.image'), icon: 'image' },
+    { to: '/3d', label: t('nav.3d'), icon: 'cube' },
     { to: '/music', label: t('nav.music'), icon: 'music' },
     { to: '/search', label: t('nav.search'), icon: 'search' },
     ...(me?.role === 'Admin' ? [{ to: '/osint', label: 'OSINT', icon: 'shield' as const }] : []),

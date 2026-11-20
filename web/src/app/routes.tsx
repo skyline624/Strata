@@ -12,6 +12,7 @@ import { SetupPage } from '../core/setup/SetupPage'
 import { TaskDetailPage } from '../core/tasks/TaskDetailPage'
 import { TasksPage } from '../core/tasks/TasksPage'
 import { audioRoute } from '../modules/audio/routes'
+import { model3dRoute } from '../modules/3d/routes'
 import { imageRoute } from '../modules/image/routes'
 import { LlmPage } from '../modules/llm/LlmPage'
 import { TranslationPage } from '../modules/llm/TranslationPage'
@@ -42,6 +43,7 @@ export const routes: RouteObject[] = [
           audioRoute,
           videoRoute,
           imageRoute,
+          model3dRoute,
           { path: 'media/groups', element: <GroupsPage /> },
           musicRoute,
           searchRoute,

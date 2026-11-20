@@ -10,6 +10,7 @@ using ServeurIa.Infrastructure.Persistence;
 using ServeurIa.Modules.Audio;
 using ServeurIa.Modules.Image;
 using ServeurIa.Modules.Llm;
+using ServeurIa.Modules.Model3d;
 using ServeurIa.Modules.Music;
 using ServeurIa.Modules.Osint;
 using ServeurIa.Modules.Search;
@@ -28,7 +29,7 @@ builder.Services
     .AddBrainApi()
     .AddBrainMcp();
 
-IBrainModule[] modules = [new LlmModule(), new AudioModule(), new VideoModule(), new ImageModule(), new MusicModule(), new SearchModule(), new OsintModule()];
+IBrainModule[] modules = [new LlmModule(), new AudioModule(), new VideoModule(), new ImageModule(), new MusicModule(), new Model3dModule(), new SearchModule(), new OsintModule()];
 foreach (var module in modules)
 {
     module.AddServices(builder.Services, builder.Configuration);

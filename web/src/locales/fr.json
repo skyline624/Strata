@@ -95,6 +95,7 @@
     "audio": "Audio",
     "video": "Vidéo",
     "image": "Image",
+    "3d": "Modèle 3D",
     "music": "Musique",
     "search": "Recherche",
     "system": "Système",
@@ -129,6 +130,11 @@
       "name": "Image",
       "desc": "Générer des images, avec références et LoRA.",
       "test": "Génère une image de test."
+    },
+    "3d": {
+      "name": "Modèle 3D",
+      "desc": "Générer un modèle 3D texturé à partir d’images, ou texturer un maillage.",
+      "test": "Vérifie que le module répond."
     },
     "music": {
       "name": "Musique",
@@ -420,6 +426,7 @@
       "audio": "Synthèse vocale et transcription.",
       "video": "Génération de vidéos, montages et bibliothèque de médias.",
       "image": "Génération d’images et bibliothèque de médias.",
+      "3d": "Génération de modèles 3D (TRELLIS.2) et bibliothèque de médias.",
       "music": "Playlists : assemblage, vidéo YouTube, miniature et rédaction.",
       "search": "Recherche web : requêtes, lecture de pages et réponses rédigées.",
       "mcp": "Outils exposés en MCP.",
@@ -2973,6 +2980,121 @@
         "error": "La page n’a pas pu être lue.",
         "unsupported": "Ce type de contenu ne peut pas être lu."
       }
+    }
+  },
+  "model3d": {
+    "title": "Modèle 3D",
+    "lead": "Transformez une ou plusieurs images en modèle 3D texturé (TRELLIS.2 ou Pixal3D), ou texturez un maillage existant (TRELLIS.2).",
+    "engine": {
+      "title": "Moteur",
+      "label": "Moteur de génération",
+      "unavailable": "non installé",
+      "notInstalled": "Ce moteur n’est pas installé sur ce serveur : choisissez-en un autre.",
+      "names": {
+        "trellis2": "TRELLIS.2",
+        "pixal3d": "Pixal3D"
+      },
+      "hint": {
+        "trellis2": "Rapide, une seule carte graphique. Sait aussi texturer un maillage existant.",
+        "pixal3d": "Plus détaillé, mobilise deux cartes graphiques et peut démarrer plus lentement."
+      }
+    },
+    "advanced": {
+      "title": "Avancé",
+      "help": "Pas d’échantillonnage et guidance de chaque étape. Laissez vide pour les valeurs par défaut.",
+      "steps": "Pas : {{stage}}",
+      "guidance": "Guidance : {{stage}}",
+      "stages": {
+        "structure": "structure",
+        "shape": "forme",
+        "texture": "texture"
+      },
+      "fov": {
+        "label": "Champ de vision (°)",
+        "hint": "Angle horizontal de la prise de vue.",
+        "auto": "Estimé depuis l’image"
+      }
+    },
+    "rangeDecimal": "Nombre entre {{min}} et {{max}}.",
+    "noEngine": "Le serveur ne propose aucun moteur 3D.",
+    "loadFailed": "Impossible de charger les réglages du module 3D.",
+    "image": {
+      "title": "Image de référence",
+      "label": "Image principale",
+      "help": "Vue de face de l’objet. Un fond uni donne les meilleurs résultats.",
+      "pickTitle": "Choisir une image de référence",
+      "none": "Aucune image choisie."
+    },
+    "views": {
+      "title": "Autres vues",
+      "help": "Facultatif : ajoutez des vues de l’objet pour préciser les côtés cachés.",
+      "arriere": "Arrière",
+      "gauche": "Gauche",
+      "droite": "Droite",
+      "pickTitle": "Choisir une vue",
+      "none": "Aucune vue choisie.",
+      "symmetric": "Symétrique",
+      "symmetricHint": "Reflète le côté manquant. Demande une vue gauche ou droite."
+    },
+    "mesh": {
+      "title": "Maillage à texturer",
+      "label": "Maillage",
+      "help": "Facultatif : choisissez un modèle GLB pour ne générer que sa texture à partir de l’image.",
+      "pickTitle": "Choisir un maillage",
+      "none": "Aucun maillage : un modèle complet sera généré."
+    },
+    "pick": {
+      "choose": "Choisir",
+      "change": "Changer",
+      "clear": "Retirer",
+      "named": "{{action}} : {{label}}"
+    },
+    "settings": {
+      "title": "Réglages"
+    },
+    "resolution": {
+      "label": "Résolution",
+      "hint": "Les variantes cascade sont plus détaillées, mais plus lentes."
+    },
+    "seed": {
+      "label": "Graine",
+      "hint": "Une même graine redonne le même résultat."
+    },
+    "faces": {
+      "label": "Nombre de faces",
+      "hint": "Cible après simplification du maillage."
+    },
+    "textureSize": {
+      "label": "Taille de la texture",
+      "option": "{{size}} px"
+    },
+    "removeBackground": {
+      "label": "Retirer le fond",
+      "hint": "Détoure l’image avant la génération."
+    },
+    "range": "Entier entre {{min}} et {{max}}.",
+    "go": {
+      "generate": "Générer le modèle 3D",
+      "texture": "Texturer le maillage"
+    },
+    "run": {
+      "title": "Génération",
+      "progress": "Progression de la génération 3D",
+      "cancel": "Annuler",
+      "startFailed": "Le lancement a échoué.",
+      "failed": "La génération a échoué.",
+      "cancelled": "La génération a été annulée."
+    },
+    "result": {
+      "title": "Résultat",
+      "download": "Télécharger le GLB",
+      "scene": "Ouvrir la scène"
+    },
+    "preview": {
+      "label": "Aperçu du modèle 3D",
+      "noWebgl": "WebGL est indisponible dans ce navigateur : aperçu impossible.",
+      "loadFailed": "Le modèle n’a pas pu être chargé.",
+      "external": "Ce GLB contient une ressource externe."
     }
   },
   "osint": {

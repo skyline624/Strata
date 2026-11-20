@@ -12,7 +12,7 @@ public static class DraftEndpoints
 {
     public sealed record SaveDraft(Guid AccountId, long Revision, JsonElement Content);
     private static bool Valid(string module, string key) =>
-        module is "image" or "video" or "music" or "search" or "llm" && key.Length is > 0 and <= 64 &&
+        module is "3d" or "image" or "video" or "music" or "search" or "llm" && key.Length is > 0 and <= 64 &&
         key.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '-');
 
     public static void MapDraftEndpoints(this RouteGroupBuilder api)

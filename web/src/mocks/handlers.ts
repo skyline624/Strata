@@ -1,6 +1,7 @@
 import { delay, http, HttpResponse, sse, type HttpHandler } from 'msw'
 import type { Account, CreateKeyRequest, Credentials, ProblemDetails, SchedulerSettings } from '../api/types'
 import { llmHandlers } from '../modules/llm/mocks'
+import { model3dHandlers, model3dTaskTick } from '../modules/3d/mocks'
 import { audioHandlers } from '../modules/audio/mocks'
 import { imageHandlers } from '../modules/image/mocks'
 import { mediaHandlers } from '../modules/media/mocks'
@@ -45,6 +46,7 @@ export const handlers: HttpHandler[] = [
   ...mediaHandlers,
   ...videoHandlers,
   ...imageHandlers,
+  ...model3dHandlers,
   ...musicHandlers,
   ...songHandlers,
   ...searchHandlers,
@@ -266,6 +268,7 @@ export function createSseHandlers(): HttpHandler[] {
         t.endedAt = new Date().toISOString()
         musicTaskTick(t)
         searchTaskTick(t)
+        model3dTaskTick(t)
       }
       client.send({ data: JSON.stringify(t) })
     }

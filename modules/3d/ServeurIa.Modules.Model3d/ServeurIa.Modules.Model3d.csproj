@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../../src/ServeurIa.Core/ServeurIa.Core.csproj" />
+    <ProjectReference Include="../../../src/ServeurIa.Contracts/ServeurIa.Contracts.csproj" />
+    <ProjectReference Include="../../../src/ServeurIa.Infrastructure/ServeurIa.Infrastructure.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Scripts and manifest of TRELLIS.2, run in the environment of the "image-creative" engine: published next to the brain under 3d/. -->
+    <Content Include="../trellis/*.py;../models/trellis2.toml" Link="3d/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The gRPC server of Pixal3D (engine "model3d-pixal3d"): runs in the /opt/pixal3d environment with this folder on its PYTHONPATH. -->
+    <Content Include="../engines/pixal3d/serveur_ia_model3d/*.py" Link="3d/engine/serveur_ia_model3d/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

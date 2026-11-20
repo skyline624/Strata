@@ -22,7 +22,6 @@ namespace ServeurIa.Modules.Image;
 internal sealed record Candidate(Guid Id, string Caption);
 internal sealed record PrepareBody(Guid[] Sources, Guid[]? References);
 internal sealed record TrainBody(string Identity, Candidate[] Candidates, int Steps = 16, string Model = "qwen-image-2.1");
-internal sealed record MeshBody(Guid ImageId, Guid? MeshId);
 
 internal sealed class CreativeJobs(IMediaStore media, ITaskService tasks, IScheduler scheduler, IEngineCatalog catalog,
     IServiceScopeFactory scopes, IOptions<BrainOptions> options)
@@ -31,8 +30,6 @@ internal sealed class CreativeJobs(IMediaStore media, ITaskService tasks, ISched
 
     internal static void Map(RouteGroupBuilder image)
     {
-        image.MapPost("/models-3d", (MeshBody body, ICurrentAccount current, CreativeJobs jobs, CancellationToken ct) =>
-            jobs.Mesh(current.AccountId!.Value, body, ct));
         image.MapPost("/scenes/{id:guid}/render", (Guid id, ICurrentAccount current, CreativeJobs jobs, CancellationToken ct) =>
             jobs.Render(current.AccountId!.Value, id, ct));
         image.MapPost("/characters/prepare", (PrepareBody body, ICurrentAccount current, CreativeJobs jobs, CancellationToken ct) =>
@@ -45,27 +42,6 @@ internal sealed class CreativeJobs(IMediaStore media, ITaskService tasks, ISched
     {
         var item = await media.FindAsync(owner, id, ct);
         return item?.Kind == kind ? item : throw new ImageException(404, "Média introuvable.");
-    }
-
-    private async Task<IResult> Mesh(Guid owner, MeshBody body, CancellationToken ct)
-    {
-        var input = await Input(owner, body.ImageId, MediaKind.Image, ct);
-        var mesh = body.MeshId is { } id ? await Input(owner, id, MediaKind.Model, ct) : null;
-        return await Start(owner, mesh is null ? "mesh" : "texturing", async (work, start, token) =>
-        {
-            start.FileName = "/opt/trellis2/runtime/environnements/trellis2/bin/python";
-            start.Environment["PYTHONPATH"] = "/opt/trellis2/runtime/moteurs/trellis2";
-            var cache = Path.Combine(options.Value.DataDir, "cache", "trellis2");
-            Directory.CreateDirectory(cache);
-            start.Environment["TRITON_CACHE_DIR"] = Path.Combine(cache, "triton");
-            start.Environment["XDG_CACHE_HOME"] = cache;
-            foreach (var arg in new[] { Path.Combine(Scripts, "generate.py"), media.PathOf(input), work,
-                Path.Combine(Scripts, "trellis2.toml"), "/import/studio-modules" }) start.ArgumentList.Add(arg);
-            if (mesh is not null) { start.ArgumentList.Add("--mesh"); start.ArgumentList.Add(media.PathOf(mesh)); }
-            await Execute(start, token);
-            var asset = await media.ImportFileAsync(owner, Path.Combine(work, "modele.glb"), "modele.glb", token);
-            return JsonSerializer.Serialize(new { mediaId = asset.Id, imageId = input.Id, meshId = mesh?.Id });
-        }, ct);
     }
 
     private async Task<IResult> Render(Guid owner, Guid id, CancellationToken ct)

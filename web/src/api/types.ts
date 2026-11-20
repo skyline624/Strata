@@ -13,8 +13,8 @@ export interface ProblemDetails {
 }
 
 export type Role = 'Admin' | 'User'
-export type Scope = 'llm' | 'audio' | 'video' | 'image' | 'music' | 'search' | 'mcp' | 'admin'
-export const ALL_SCOPES: readonly Scope[] = ['llm', 'audio', 'video', 'image', 'music', 'search', 'mcp', 'admin']
+export type Scope = 'llm' | 'audio' | 'video' | 'image' | 'music' | '3d' | 'search' | 'mcp' | 'admin'
+export const ALL_SCOPES: readonly Scope[] = ['llm', 'audio', 'video', 'image', 'music', '3d', 'search', 'mcp', 'admin']
 
 export interface SetupState {
   needsAdmin: boolean

@@ -41,7 +41,7 @@ public sealed class EngineContractTests : IAsyncLifetime
         Assert.Equal("fake-1", d.Id);
         Assert.Equal("fake", d.Module);
         Assert.Equal("0.1.0", d.Version);
-        Assert.Equal(["llm", "audio", "video", "image", "music"], d.Capabilities);
+        Assert.Equal(["llm", "audio", "video", "image", "music", "3d"], d.Capabilities);
         var model = Assert.Single(d.Models);
         Assert.Equal("fake-llm", model.Id);
         Assert.Equal(1024UL * 1024 * 1024, model.VramBytes);
