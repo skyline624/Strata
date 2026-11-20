@@ -8,7 +8,7 @@
 # DiT path below: the engine looks the DiT up by that manifest path.
 id: video-ltx
 module: video
-version: 0.1.0
+version: 0.1.1
 runtime:
   kind: python-venv
   command:

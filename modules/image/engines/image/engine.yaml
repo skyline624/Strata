@@ -14,7 +14,7 @@
 # at a time, so the budget is the encoder peak plus a margin. Re-measure on the server ("peak_vram_gib" in the result metrics).
 id: image-qwen
 module: image
-version: 0.1.0
+version: 0.1.1
 runtime:
   kind: python-venv
   command:

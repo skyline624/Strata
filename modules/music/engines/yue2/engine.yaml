@@ -13,7 +13,7 @@
 # server ("peak_vram_gib" in the result metrics).
 id: music-yue2
 module: music
-version: 0.1.0
+version: 0.1.1
 runtime:
   kind: python-venv
   command:
