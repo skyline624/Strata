@@ -189,3 +189,24 @@ def test_the_config_defaults_to_the_import_folder_of_trellis2():
     assert cfg.weights == "/import/studio-modules/trois_d/pixal3d" and cfg.moge == "/import/studio-modules/trois_d/moge-2-vitl/model.pt"
     assert Config.from_env({"PIXAL3D_IMPORT_DIR": "/x"}).dino == "/x/dinov3-vitl16"
     assert Path(Config.from_env({"PIXAL3D_WORK_DIR": "/w"}).work) == Path("/w")
+
+
+def test_during_a_stage_only_its_models_stay_on_its_card():
+    res = resident()
+    engine = res._engine
+    engine.dev["dec"] = "cuda:1"  # the production placement
+    pipe = engine.pipes["single"]
+    pipe.models.update(sparse_structure_decoder=FakeModel(), shape_slat_decoder=FakeModel(), tex_slat_decoder=FakeModel())
+    for key in ("sparse_structure_decoder", "shape_slat_decoder", "tex_slat_decoder"):
+        pipe.models[key].to(engine.dev["ss" if key.startswith("sparse") else "dec"])
+    before = {key: model.device for key, model in pipe.models.items()}
+
+    with engine.on(pipe, "tex"):
+        inside = {key: model.device for key, model in pipe.models.items()}
+    assert inside["tex_slat_flow_model_1024"] == "cuda:1"
+    assert inside["shape_slat_flow_model_1024"] == inside["shape_slat_decoder"] == inside["tex_slat_decoder"] == "cpu"
+    assert inside["sparse_structure_flow_model"] == inside["shape_slat_flow_model_512"] == "cuda:0"  # other card untouched
+    assert {key: model.device for key, model in pipe.models.items()} == before
+
+    with engine.on(pipe, "aux"):  # light stage: nothing moves
+        assert {key: model.device for key, model in pipe.models.items()} == before

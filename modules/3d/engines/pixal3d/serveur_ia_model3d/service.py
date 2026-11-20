@@ -25,8 +25,8 @@ EXIT_DELAY_S = 2.0
 _exit = os._exit  # replaced in the tests
 
 OUT_OF_MEMORY = (
-    "La carte graphique manque de mémoire pour cette demande : essayez la résolution 1024_cascade, "
-    "moins de faces ou une texture plus petite."
+    "La carte graphique manque de mémoire pour cette demande : essayez moins de faces, une texture plus petite "
+    "ou moins de vues."
 )
 
 

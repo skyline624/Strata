@@ -40,6 +40,13 @@ FLOW_STAGES = {
     "shape_slat_flow_model_1024": "s1024",
     "tex_slat_flow_model_1024": "tex",
 }
+# Every model of a pipeline -> its placement stage, as pixal3d_engine.load places them (the decoders are shared by both).
+MODEL_STAGES = {
+    **FLOW_STAGES,
+    "sparse_structure_decoder": "ss",
+    "shape_slat_decoder": "dec",
+    "tex_slat_decoder": "dec",
+}
 
 
 class Cancelled(Exception):
@@ -177,14 +184,15 @@ class Pixal3DResident:
         @contextmanager
         def on(pipe, stage):
             self._enter()
-            # The decoders' upscale and final decode need ~15-20 GB: the flow models sharing their card wait in host
-            # RAM meanwhile (23.6 GB used on GPU 1 with them resident, 2026-11-20).
+            # Only this stage's models stay on its card; the others of that card wait in host RAM until it ends. The
+            # upscale, the final decode and the multi-view texture each need up to ~20 GB of working memory (GPU 1 ran
+            # out with the other models resident, 2026-11-20). A move takes a few seconds; a reload from disk minutes.
             parked = []
-            if stage == "dec":
-                for key, card in FLOW_STAGES.items():
-                    if engine.dev[card] == engine.dev["dec"]:
+            if stage in engine.dev and stage != "aux":  # background removal and MoGe are light
+                for key, owner in MODEL_STAGES.items():
+                    if owner != stage and engine.dev[owner] == engine.dev[stage] and key in pipe.models:
                         pipe.models[key].to("cpu")
-                        parked.append((pipe.models[key], engine.dev[card]))
+                        parked.append((pipe.models[key], engine.dev[owner]))
                 engine.torch.cuda.empty_cache()
             try:
                 with original(pipe, stage) as device:
