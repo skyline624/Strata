@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { errorMessage } from '../../api/client'
@@ -9,7 +9,6 @@ import { Card } from '../../ui/Card'
 import { Checkbox, SelectField, TextField } from '../../ui/Fields'
 import { Icon } from '../../ui/Icon'
 import { Notice } from '../../ui/Notice'
-import { PageHeader } from '../../ui/PageHeader'
 import { Progress } from '../../ui/Progress'
 import { SkeletonRows } from '../../ui/Skeleton'
 import { mediaName, mediaUrl, thumbnailUrl, type MediaItem } from '../media/api'
@@ -315,6 +314,9 @@ function Model3dForm({ all, options, draft, set }: { all: Model3dOptions; option
                   <Link className={`${b.btn} ${b.secondary} ${b.md} ${s.linkBtn}`} to="/image/scene">
                     <Icon name="layers" size={16} />{t('model3d.result.scene')}
                   </Link>
+                  <Link className={`${b.btn} ${b.secondary} ${b.md} ${s.linkBtn}`} to={`/3d/library?sel=${encodeURIComponent(result.mediaId)}`}>
+                    <Icon name="folder" size={16} />{t('model3d.result.library')}
+                  </Link>
                 </div>
               </>
             )}
@@ -348,12 +350,8 @@ function EngineForm({ all }: { all: Model3dOptions }) {
 export default function Model3dPage() {
   const { t } = useTranslation()
   const options = useModel3dOptions()
-  useEffect(() => {
-    document.title = `${t('model3d.title')} · ${t('modules.3d.name')} · ${t('app.name')}`
-  }, [t])
   return (
     <>
-      <PageHeader title={t('model3d.title')} description={t('model3d.lead')} />
       {options.isPending ? (
         <SkeletonRows count={3} label={t('common.loading')} />
       ) : options.isError ? (

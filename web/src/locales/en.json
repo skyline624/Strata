@@ -2982,9 +2982,36 @@
       }
     }
   },
+  "3d": {
+    "spaces": {
+      "create": {
+        "title": "Create",
+        "lead": "Turn one or more images into a textured 3D model (TRELLIS.2 or Pixal3D), or texture an existing mesh (TRELLIS.2)."
+      },
+      "library": {
+        "title": "Library",
+        "lead": "Every 3D model of the account, made here, through the API or through MCP. Click a card to inspect it in 3D."
+      }
+    }
+  },
   "model3d": {
-    "title": "3D model",
-    "lead": "Turn one or more images into a textured 3D model (TRELLIS.2 or Pixal3D), or texture an existing mesh (TRELLIS.2).",
+    "library": {
+      "pill": "GLB",
+      "panelTitle": "3D model",
+      "emptyTitle": "No 3D model",
+      "emptyHelp": "Models made here, through the API or through MCP, and imported GLB files show up in this library.",
+      "emptyCreate": "Generate a model",
+      "noResult": "No model found",
+      "noResultHelp": "No name matches this search.",
+      "reset": "Clear the search",
+      "imported": "“{{name}}” imported.",
+      "deleted": "Model deleted.",
+      "weight": "Size",
+      "created": "Created",
+      "usedTitle": "Model still in use",
+      "usedText": "A scene or a generation still uses this file. Delete it first.",
+      "deleteFailed": "The deletion failed."
+    },
     "engine": {
       "title": "Engine",
       "label": "Generation engine",
@@ -3088,7 +3115,8 @@
     "result": {
       "title": "Result",
       "download": "Download the GLB",
-      "scene": "Open the scene"
+      "scene": "Open the scene",
+      "library": "View in the library"
     },
     "preview": {
       "label": "3D model preview",

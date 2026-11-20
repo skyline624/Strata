@@ -2982,9 +2982,36 @@
       }
     }
   },
+  "3d": {
+    "spaces": {
+      "create": {
+        "title": "Créer",
+        "lead": "Transformez une ou plusieurs images en modèle 3D texturé (TRELLIS.2 ou Pixal3D), ou texturez un maillage existant (TRELLIS.2)."
+      },
+      "library": {
+        "title": "Bibliothèque",
+        "lead": "Tous les modèles 3D du compte, générés ici, par l’API ou par MCP. Cliquez sur une carte pour l’examiner en 3D."
+      }
+    }
+  },
   "model3d": {
-    "title": "Modèle 3D",
-    "lead": "Transformez une ou plusieurs images en modèle 3D texturé (TRELLIS.2 ou Pixal3D), ou texturez un maillage existant (TRELLIS.2).",
+    "library": {
+      "pill": "GLB",
+      "panelTitle": "Modèle 3D",
+      "emptyTitle": "Aucun modèle 3D",
+      "emptyHelp": "Les modèles générés ici, par l’API ou par MCP, et les fichiers GLB importés apparaissent dans cette bibliothèque.",
+      "emptyCreate": "Générer un modèle",
+      "noResult": "Aucun modèle trouvé",
+      "noResultHelp": "Aucun nom ne correspond à cette recherche.",
+      "reset": "Effacer la recherche",
+      "imported": "« {{name}} » importé.",
+      "deleted": "Modèle supprimé.",
+      "weight": "Poids",
+      "created": "Créé le",
+      "usedTitle": "Modèle encore utilisé",
+      "usedText": "Une scène ou une génération utilise encore ce fichier. Supprimez-la d’abord.",
+      "deleteFailed": "La suppression a échoué."
+    },
     "engine": {
       "title": "Moteur",
       "label": "Moteur de génération",
@@ -3088,7 +3115,8 @@
     "result": {
       "title": "Résultat",
       "download": "Télécharger le GLB",
-      "scene": "Ouvrir la scène"
+      "scene": "Ouvrir la scène",
+      "library": "Voir dans la bibliothèque"
     },
     "preview": {
       "label": "Aperçu du modèle 3D",

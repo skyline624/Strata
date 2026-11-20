@@ -59,19 +59,21 @@ export function LibraryToolbar({ query, onQuery, filters, filter, onFilter, onIm
           }}
         />
       </div>
-      <div className={s.chips} role="group" aria-label={t('studio.library.filter')}>
-        {filters.map((f) => (
-          <Chip
-            key={f.key}
-            pressed={filter === f.key}
-            onClick={() => {
-              onFilter(f.key)
-            }}
-          >
-            {f.label}
-          </Chip>
-        ))}
-      </div>
+      {filters.length > 0 && (
+        <div className={s.chips} role="group" aria-label={t('studio.library.filter')}>
+          {filters.map((f) => (
+            <Chip
+              key={f.key}
+              pressed={filter === f.key}
+              onClick={() => {
+                onFilter(f.key)
+              }}
+            >
+              {f.label}
+            </Chip>
+          ))}
+        </div>
+      )}
       <span className={s.spacer} />
       <Link to="/media/groups">{t('mediaGroups.title')}</Link>
       <Button

@@ -12,7 +12,7 @@ export interface StudioTab {
 }
 
 interface Props<C> {
-  module: 'video' | 'image'
+  module: 'video' | 'image' | '3d'
   tabs: StudioTab[]
   /** Pill at the right of the tabs while something runs. */
   activity?: { text: string; to: string } | null

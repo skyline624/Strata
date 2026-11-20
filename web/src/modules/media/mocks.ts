@@ -111,7 +111,7 @@ export const mediaHandlers: HttpHandler[] = [
     const file = await readFile(request)
     if (!file) return problem(400, 'Bad Request', { detail: 'file is required' })
     const kind = file.type.split('/')[0]
-    if (kind !== 'video' && kind !== 'image' && kind !== 'audio') return problem(415, 'Unsupported Media Type')
+    if (kind !== 'video' && kind !== 'image' && kind !== 'audio' && kind !== 'model') return problem(415, 'Unsupported Media Type')
     const known = mediaMock().items.find((m) => m.originalName === file.name && m.kind === kind)
     if (known) return HttpResponse.json(known, { status: 200 })
     return HttpResponse.json(addMedia(kind, { originalName: file.name, mimeType: file.type }), { status: 201 })
@@ -158,6 +158,8 @@ export function seedMediaDemo(): void {
   addMedia('video', { id: 'imp-video', originalName: 'maquette_habitacle.mp4', durationSeconds: 6 })
   addMedia('image', { id: 'imp-style', originalName: 'ref_style_neon.png', width: 1536, height: 1024 })
   addMedia('image', { id: 'imp-hero', originalName: 'personnage_esprit.png' })
+  addMedia('model', { id: 'mdl-1', originalName: 'robot_porteur.glb', bytes: 8_400_000, createdAt: new Date(Date.now() - 86_400_000).toISOString() })
+  addMedia('model', { id: 'mdl-2', originalName: 'lanterne_cyberpunk.glb', bytes: 3_100_000 })
   addMedia('audio', { id: 'trk-1', originalName: 'Nocturne synthwave.mp3', durationSeconds: 96 })
   addMedia('audio', { id: 'trk-2', originalName: 'Pluie douce (piano).mp3', durationSeconds: 140 })
   mediaMock().loras.push(
