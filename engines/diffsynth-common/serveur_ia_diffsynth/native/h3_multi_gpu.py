@@ -9,7 +9,6 @@ des blocs changent de carte ; aucune communication NCCL ni NVLink n'est nécessa
 from __future__ import annotations
 
 import gc
-import os
 import platform
 import subprocess
 import weakref
@@ -176,17 +175,6 @@ def deplacer(valeur, appareil):
     return valeur
 
 
-def rendre_cache_fichiers(chemins):
-    """Indication locale au noyau après les lectures terminées ; aucun fichier n'est modifié."""
-    if hasattr(os, "posix_fadvise"):
-        for chemin in chemins:
-            try:
-                with open(chemin, "rb") as fichier:
-                    os.posix_fadvise(fichier.fileno(), 0, 0, os.POSIX_FADV_DONTNEED)
-            except OSError:
-                pass
-
-
 # Encodeur Qwen3-VL de H3 (INT8 ConvRot, 25,3 Gio : plus qu'une carte). Seul, il tourne sur une carte et relit le reste
 # de ses poids sur le disque à chaque passage (53 s et 36 Gio lus par vidéo, 22/10). Réparti : la vision et les
 # plongements (2,56 Gio) sur la première carte, les 50 couches du langage (0,454 Gio chacune) partagées entre les deux,
@@ -325,22 +313,21 @@ class RepartitionH3:
         """Les poids du composant sont sur GPU : rendre les pages CPU de son chargement.
 
         DiskMap clone les tenseurs CPU avant leur transfert. Rouvrir ses lecteurs
-        supprime les anciens mappings tout en gardant un lecteur fonctionnel ; le
-        conseil au noyau porte uniquement sur les fichiers de ces trois composants.
-        Aucune éviction n'est effectuée pendant les pas de diffusion.
+        supprime les anciens mappings tout en gardant un lecteur fonctionnel.
+        Les fichiers restent dans le cache de pages (20/11) : l'appel suivant les relit
+        depuis la RAM, et le noyau reprend ce cache s'il manque de mémoire. Le
+        POSIX_FADV_DONTNEED d'origine servait le conteneur plafonné à 16 Gio du studio.
         """
-        mappings, chemins = {}, set()
+        mappings = {}
         for modele in modeles:
             for module in modele.modules():
                 mapping = getattr(module, "disk_map", None)
                 if mapping is not None:
                     mappings[id(mapping)] = mapping
         for mapping in mappings.values():
-            chemins.update(mapping.path)
             mapping.files.clear()
             mapping.flush_files()
         gc.collect()
-        rendre_cache_fichiers(chemins)
 
     def _placer(self, modele, *, appareil=None, diffusion=False):
         """Diffuseur : blocs avant la coupure sur le principal, les suivants sur le secondaire ; VAE sur `appareil`."""

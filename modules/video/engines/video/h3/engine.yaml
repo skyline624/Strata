@@ -8,7 +8,7 @@
 # blob id, no sha256): their sha256 lines come from scripts/fetch-processor.sh, which checks them against the pinned blob ids.
 id: video-h3
 module: video
-version: 0.1.1
+version: 0.1.2
 runtime:
   kind: python-venv
   command:
