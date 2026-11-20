@@ -168,8 +168,21 @@ class Pixal3DResident:
         @contextmanager
         def on(pipe, stage):
             self._enter()
-            with original(pipe, stage) as device:
-                yield device
+            # The decoders' upscale and final decode need ~20 GB at 1536: the flow models sharing their card wait in host
+            # RAM meanwhile (23.6 GB used on GPU 1 with them resident, 2026-11-20).
+            parked = []
+            if stage == "dec":
+                for key, card in FLOW_STAGES.items():
+                    if engine.dev[card] == engine.dev["dec"]:
+                        pipe.models[key].to("cpu")
+                        parked.append((pipe.models[key], engine.dev[card]))
+                engine.torch.cuda.empty_cache()
+            try:
+                with original(pipe, stage) as device:
+                    yield device
+            finally:
+                for model, device in parked:
+                    model.to(device)
 
         engine.on = on
 
