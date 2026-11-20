@@ -54,7 +54,7 @@ public sealed class Pixal3dRulesTests
 
         Assert.Equal("pixal3d", settings.Engine);
         Assert.False(settings.Texturing);
-        Assert.Equal("1536_cascade", settings.Resolution);
+        Assert.Equal("1024_cascade", settings.Resolution);
         Assert.Equal(42, settings.Seed);
         Assert.Equal(1_000_000, settings.Faces);
         Assert.Equal(4096, settings.TextureSize);

@@ -77,8 +77,9 @@ class Job:
 
 
 def is_out_of_memory(error: BaseException) -> bool:
-    """torch.cuda.OutOfMemoryError (torch.OutOfMemoryError in recent versions), without importing torch."""
-    return any(cls.__name__ == "OutOfMemoryError" for cls in type(error).__mro__)
+    """torch.cuda.OutOfMemoryError (torch.OutOfMemoryError in recent versions), without importing torch, or a CUDA out of
+    memory raised outside the allocator (AcceleratorError "CUDA error: out of memory" in the decode, 2026-11-20)."""
+    return any(cls.__name__ == "OutOfMemoryError" for cls in type(error).__mro__) or "out of memory" in str(error)
 
 
 def opaque(image):
@@ -129,7 +130,15 @@ class Pixal3DResident:
         self._active = "mv"
         self._activate("single")
         self._hook_stages()
+        self._baseline = {d: torch.cuda.memory_allocated(d) for d in range(torch.cuda.device_count())}
         log.info("pixal3d loaded in %.0f s: %s", time.monotonic() - started, self._engine.load_stats)
+
+    def leaked_mib(self) -> int:
+        """GPU memory still allocated beyond what the loaded pipeline holds (tensors a failed generation left behind)."""
+        if not getattr(self, "_baseline", None):
+            return 0
+        torch = self._engine.torch
+        return max((torch.cuda.memory_allocated(d) - base) // 2**20 for d, base in self._baseline.items())
 
     def loaded_models(self) -> list[tuple[str, int]]:
         total = sum(self._engine.vram().values()) * 2**20 if self._engine else 0
@@ -168,7 +177,7 @@ class Pixal3DResident:
         @contextmanager
         def on(pipe, stage):
             self._enter()
-            # The decoders' upscale and final decode need ~20 GB at 1536: the flow models sharing their card wait in host
+            # The decoders' upscale and final decode need ~15-20 GB: the flow models sharing their card wait in host
             # RAM meanwhile (23.6 GB used on GPU 1 with them resident, 2026-11-20).
             parked = []
             if stage == "dec":

@@ -35,7 +35,7 @@ public sealed class Model3dTools(Model3dService models, ITaskService tasks, ICur
         [Description("Library id of an image of the left side of the object. Not for texturing.")] Guid? view_left_media_id = null,
         [Description("Library id of an image of the right side of the object. Not for texturing.")] Guid? view_right_media_id = null,
         [Description("trellis2 only: complete the missing side by mirroring the other: needs view_left_media_id or view_right_media_id. Default false.")] bool? symmetric = null,
-        [Description("Quality. trellis2: 512 (default), 1024, 1024_cascade or 1536_cascade; higher needs more GPU memory; texturing accepts 512 or 1024. pixal3d: 1024_cascade or 1536_cascade (default).")] string? resolution = null,
+        [Description("Quality. trellis2: 512 (default), 1024, 1024_cascade or 1536_cascade; higher needs more GPU memory; texturing accepts 512 or 1024. pixal3d: 1024_cascade only (1536 does not fit the GPUs).")] string? resolution = null,
         [Description("Seed for a repeatable result, 0 or more. Default 42.")] int? seed = null,
         [Description("Face count the mesh is reduced to, 10000 to 1000000. Default 100000 (trellis2) or 1000000 (pixal3d). Not for texturing.")] int? faces = null,
         [Description("Texture size in pixels: 1024, 2048 or 4096. Default 1024 (trellis2) or 4096 (pixal3d).")] int? texture_size = null,

@@ -11,7 +11,7 @@ from serveur_ia_model3d.plan import build_plan, check_files
 def request(tmp_path, **kw):
     kw.setdefault("image_path", str(tmp_path / "face.png"))
     kw.setdefault("output_path", str(tmp_path / "out" / "model.glb"))
-    kw.setdefault("pipeline_type", "1536_cascade")
+    kw.setdefault("pipeline_type", "1024_cascade")
     kw.setdefault("texture_size", 4096)
     kw.setdefault("faces", 1_000_000)
     kw.setdefault("seed", 42)
@@ -25,7 +25,7 @@ def test_a_bare_request_takes_the_defaults_of_pixal3d(tmp_path):
     assert plan.shape == {"steps": 12, "guidance_strength": 7.5}
     assert plan.texture == {"steps": 12, "guidance_strength": 1.0}
     assert plan.fov_radians is None
-    assert (plan.pipeline_type, plan.seed, plan.texture_size, plan.faces) == ("1536_cascade", 42, 4096, 1_000_000)
+    assert (plan.pipeline_type, plan.seed, plan.texture_size, plan.faces) == ("1024_cascade", 42, 4096, 1_000_000)
 
 
 def test_stage_settings_are_passed_as_the_sampler_takes_them(tmp_path):

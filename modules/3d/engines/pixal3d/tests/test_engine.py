@@ -86,7 +86,7 @@ def plan(tmp_path, views=(), **kw):
         Image.new("RGB", (4, 4), (200, 10, 10)).save(tmp_path / name)
     fields = dict(
         image_path=tmp_path / "face.png", views=tuple((name, tmp_path / FILES[name]) for name in views),
-        pipeline_type="1536_cascade", seed=7, structure={"steps": 12, "guidance_strength": 7.5},
+        pipeline_type="1024_cascade", seed=7, structure={"steps": 12, "guidance_strength": 7.5},
         shape={"steps": 12, "guidance_strength": 7.5}, texture={"steps": 12, "guidance_strength": 1.0},
         texture_size=4096, faces=1_000_000, fov_radians=None, remove_background=True, output_path=tmp_path / "model.glb")
     fields.update(kw)
@@ -120,7 +120,7 @@ def test_the_options_reach_the_engine_in_its_units(tmp_path):
     run(res, plan(tmp_path, texture_size=2048, faces=50_000, fov_radians=0.5))
     options = res._engine.calls[0][3]
     assert (options["seed"], options["pipeline_type"], options["texture_size"], options["decimation_target"], options["fov"]) == (
-        7, "1536_cascade", 2048, 50_000, 0.5)
+        7, "1024_cascade", 2048, 50_000, 0.5)
     assert options["ss"]["steps"] == 12 and options["tex"]["guidance_strength"] == 1.0
     assert options["glb_path"] == str(tmp_path / "model.glb")
 
@@ -172,12 +172,16 @@ def test_without_matting_a_plain_image_gets_one_almost_opaque_pixel_and_a_cutout
     assert opaque(cutout).getchannel("A").getextrema() == (0, 0)
 
 
-def test_a_cuda_out_of_memory_is_recognised_by_its_class_name():
+def test_a_cuda_out_of_memory_is_recognised_by_its_class_name_or_its_message():
     class OutOfMemoryError(RuntimeError):
         pass
 
-    assert is_out_of_memory(OutOfMemoryError("CUDA out of memory"))
-    assert not is_out_of_memory(RuntimeError("CUDA out of memory"))
+    class AcceleratorError(RuntimeError):
+        pass
+
+    assert is_out_of_memory(OutOfMemoryError("allocation failed"))
+    assert is_out_of_memory(AcceleratorError("CUDA error: out of memory"))
+    assert not is_out_of_memory(RuntimeError("CUDA error: an illegal memory access was encountered"))
 
 
 def test_the_config_defaults_to_the_import_folder_of_trellis2():

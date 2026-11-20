@@ -78,7 +78,7 @@ def served():
 
 def request(tmp_path, **kw):
     (tmp_path / "face.png").write_bytes(b"x")
-    kw.setdefault("pipeline_type", "1536_cascade")
+    kw.setdefault("pipeline_type", "1024_cascade")
     kw.setdefault("texture_size", 4096)
     kw.setdefault("faces", 1_000_000)
     kw.setdefault("seed", 7)
@@ -115,7 +115,7 @@ def test_a_bad_request_is_invalid_argument_and_never_reaches_the_engine(served, 
     assert error.value.code() == grpc.StatusCode.INVALID_ARGUMENT
     with pytest.raises(grpc.RpcError) as error:
         list(stub.Generate(model3d_pb2.GenerateRequest(image_path=str(tmp_path / "no.png"), output_path=str(tmp_path / "m.glb"),
-                                                       pipeline_type="1536_cascade", texture_size=4096, faces=1_000_000)))
+                                                       pipeline_type="1024_cascade", texture_size=4096, faces=1_000_000)))
     assert error.value.code() == grpc.StatusCode.INVALID_ARGUMENT and "image not found" in error.value.details()
     assert engine.plans == []
 
@@ -185,3 +185,34 @@ def test_cancelling_the_call_stops_the_engine_at_its_next_stage(served, tmp_path
     while state.state != engine_pb2.ENGINE_STATE_READY and time.time() < deadline:
         time.sleep(0.02)
     assert state.state == engine_pb2.ENGINE_STATE_READY
+
+
+def test_a_failure_that_leaves_gpu_memory_behind_exits_after_answering(served, tmp_path, monkeypatch):
+    from serveur_ia_model3d import service
+
+    exits = []
+    monkeypatch.setattr(service, "_exit", exits.append)
+    monkeypatch.setattr(service, "EXIT_DELAY_S", 0.0)
+    engine = StubEngine(fail=RuntimeError("CUDA error: out of memory"))
+    engine.leaked_mib = lambda: 7000
+    stub, _, _ = served(engine)
+    with pytest.raises(grpc.RpcError) as error:
+        list(stub.Generate(request(tmp_path)))
+    assert error.value.code() == grpc.StatusCode.RESOURCE_EXHAUSTED  # the caller still gets the answer
+    deadline = time.monotonic() + 5
+    while not exits and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert exits == [70]
+
+
+def test_a_clean_failure_keeps_the_engine(served, tmp_path, monkeypatch):
+    from serveur_ia_model3d import service
+
+    exits = []
+    monkeypatch.setattr(service, "_exit", exits.append)
+    engine = StubEngine(fail=ValueError("boom"))
+    engine.leaked_mib = lambda: 10
+    stub, state, _ = served(engine)
+    with pytest.raises(grpc.RpcError):
+        list(stub.Generate(request(tmp_path)))
+    assert state.state == engine_pb2.ENGINE_STATE_READY and exits == []

@@ -9,7 +9,7 @@ import math
 from dataclasses import dataclass
 from pathlib import Path
 
-PIPELINES = ("1024_cascade", "1536_cascade")
+PIPELINES = ("1024_cascade",)  # 1536: the final decode does not fit on a 3090
 # Public view name -> Pixal3D name of the fixed orbit (front 0 deg = the main image, left 90, back 180, right 270).
 PIXAL3D_VIEWS = {"gauche": "left", "arriere": "back", "droite": "right"}
 # Order of the views in the bundle: the main image stays first (it is the reference camera), then the orbit order.

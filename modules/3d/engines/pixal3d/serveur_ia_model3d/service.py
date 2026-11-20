@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import queue
 import threading
 from collections.abc import Iterator
@@ -18,6 +19,10 @@ from .plan import Plan, build_plan, check_files
 
 log = logging.getLogger("serveur_ia_model3d")
 _END = object()
+
+LEAK_LIMIT_MIB = 1024
+EXIT_DELAY_S = 2.0
+_exit = os._exit  # replaced in the tests
 
 OUT_OF_MEMORY = (
     "La carte graphique manque de mémoire pour cette demande : essayez la résolution 1024_cascade, "
@@ -35,6 +40,13 @@ def _release_gpu() -> None:
         torch.cuda.empty_cache()
     except Exception:  # noqa: BLE001 - best effort, and torch is absent from the unit tests
         pass
+
+
+def _leaked_mib(engine) -> int:
+    try:
+        return engine.leaked_mib() if hasattr(engine, "leaked_mib") else 0
+    except Exception:  # noqa: BLE001 - a broken CUDA context counts as a leak
+        return LEAK_LIMIT_MIB + 1
 
 
 class Model3dService(model3d_pb2_grpc.Model3dServicer):
@@ -79,6 +91,7 @@ class Model3dService(model3d_pb2_grpc.Model3dServicer):
 
         def work() -> None:
             # Owns the busy lock: after a cancel the handler returns at once, but the cards are free only when this ends.
+            failed = False
             try:
                 events.put(("result", self._engine.generate(job, plan)))
             except Cancelled:
@@ -86,10 +99,22 @@ class Model3dService(model3d_pb2_grpc.Model3dServicer):
                 events.put(("cancelled", None))
             except BaseException as error:  # noqa: BLE001
                 log.exception("generation failed")
-                error.__traceback__ = None  # its frames hold the pipeline tensors for as long as the event is queued
+                failed = True
+                link: BaseException | None = error
+                while link is not None:  # their frames hold the pipeline tensors for as long as the event is queued
+                    link.__traceback__ = None
+                    link = link.__cause__ or link.__context__
                 events.put(("error", error))
             finally:
                 _release_gpu()
+                if failed and (leaked := _leaked_mib(self._engine)) > LEAK_LIMIT_MIB:
+                    # Seen after an out of memory in the decode: ~7 GB stayed allocated and every later request failed. A
+                    # fresh process is the only clean state; the brain starts one for the next request.
+                    # The error reaches the caller first; the busy lock stays held so nothing else starts meanwhile.
+                    log.error("%d MiB still allocated after the failure, exiting", leaked)
+                    events.put((_END, None))
+                    threading.Timer(EXIT_DELAY_S, _exit, (70,)).start()
+                    return
                 try:
                     self._state.set_gpus(self._engine.gpu_usage())
                 except Exception:  # noqa: BLE001 - telemetry is best effort

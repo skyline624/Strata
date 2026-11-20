@@ -31,7 +31,7 @@ export const MODEL3D_OPTIONS: Model3dOptions = {
     {
       id: 'pixal3d',
       available: true,
-      resolutions: ['1024_cascade', '1536_cascade'],
+      resolutions: ['1024_cascade'],
       texturingResolutions: [],
       views: ['arriere', 'gauche', 'droite'],
       textureSizes: [1024, 2048, 4096],
@@ -40,7 +40,7 @@ export const MODEL3D_OPTIONS: Model3dOptions = {
       steps: { min: 4, max: 50, default: 12 },
       guidance: { min: 1, max: 15, defaults: { structure: 7.5, shape: 7.5, texture: 1 } },
       fov: { min: 10, max: 120 },
-      defaults: { resolution: '1536_cascade', textureSize: 4096, removeBackground: true, symmetric: false },
+      defaults: { resolution: '1024_cascade', textureSize: 4096, removeBackground: true, symmetric: false },
       supports: { texturing: false, symmetric: false, sampling: true, fov: true },
     },
   ],

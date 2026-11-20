@@ -51,7 +51,7 @@ test('Pixal3D: its own defaults, no mesh to texture, and only the advanced value
 
   expect(screen.queryByText(t('model3d.mesh.title'))).not.toBeInTheDocument()
   expect(screen.queryByLabelText(t('model3d.views.symmetric'))).not.toBeInTheDocument()
-  expect(screen.getByLabelText(t('model3d.resolution.label'))).toHaveValue('1536_cascade')
+  expect(screen.getByLabelText(t('model3d.resolution.label'))).toHaveValue('1024_cascade')
   expect(screen.getByLabelText(t('model3d.textureSize.label'))).toHaveValue('4096')
   expect(screen.getByLabelText(t('model3d.faces.label'))).toHaveAttribute('placeholder', '1000000')
   expect(within(screen.getByLabelText(t('model3d.resolution.label'))).queryByRole('option', { name: '512' })).not.toBeInTheDocument()
@@ -68,7 +68,7 @@ test('Pixal3D: its own defaults, no mesh to texture, and only the advanced value
 
   await screen.findByRole('progressbar', { name: t('model3d.run.progress') })
   const body = model3dMock().calls[0]
-  expect(body).toMatchObject({ engine: 'pixal3d', resolution: '1536_cascade', textureSize: 4096, faces: 1000000, steps: { shape: 20 }, guidance: { texture: 2.5 }, fov: 35 })
+  expect(body).toMatchObject({ engine: 'pixal3d', resolution: '1024_cascade', textureSize: 4096, faces: 1000000, steps: { shape: 20 }, guidance: { texture: 2.5 }, fov: 35 })
   expect(body?.steps).toEqual({ shape: 20 })
   expect(body).not.toHaveProperty('meshId')
   expect(body).not.toHaveProperty('symmetric')

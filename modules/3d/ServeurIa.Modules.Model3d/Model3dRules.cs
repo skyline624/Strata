@@ -61,7 +61,8 @@ public static class Model3dRules
     public static readonly string[] Engines = [Trellis2, Pixal3d];
     public static readonly string[] Resolutions = ["512", "1024", "1024_cascade", "1536_cascade"];
     public static readonly string[] TexturingResolutions = ["512", "1024"];
-    public static readonly string[] PixalResolutions = ["1024_cascade", "1536_cascade"];
+    // 1536_cascade is left out: on two 3090s the final decode runs out of memory (GPU 1 already peaks at 23.1 GB in 1024, 2026-11-20).
+    public static readonly string[] PixalResolutions = ["1024_cascade"];
     public static readonly string[] Views = ["arriere", "gauche", "droite"];
 
     // The pipeline sets no list: o_voxel bakes any size; these are the usual ones.
@@ -76,7 +77,7 @@ public static class Model3dRules
     public const int MinFaces = 10_000;
     public const int MaxFaces = 1_000_000;
 
-    public const string PixalDefaultResolution = "1536_cascade";
+    public const string PixalDefaultResolution = "1024_cascade";
     public const int PixalDefaultFaces = 1_000_000;
     public const int PixalDefaultTextureSize = 4096;
     public const int PixalDefaultSteps = 12;

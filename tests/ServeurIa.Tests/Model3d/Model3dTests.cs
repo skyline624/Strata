@@ -143,8 +143,8 @@ public sealed class Model3dApiTests : IDisposable
         Assert.Equal(42, trellis.GetProperty("seed").GetProperty("default").GetInt32());
         Assert.True(trellis.GetProperty("supports").GetProperty("texturing").GetBoolean());
         var pixal = engines["pixal3d"];
-        Assert.Equal(["1024_cascade", "1536_cascade"], pixal.GetProperty("resolutions").EnumerateArray().Select(r => r.GetString()));
-        Assert.Equal("1536_cascade", pixal.GetProperty("defaults").GetProperty("resolution").GetString());
+        Assert.Equal(["1024_cascade"], pixal.GetProperty("resolutions").EnumerateArray().Select(r => r.GetString()));
+        Assert.Equal("1024_cascade", pixal.GetProperty("defaults").GetProperty("resolution").GetString());
         Assert.Equal(1_000_000, pixal.GetProperty("faces").GetProperty("default").GetInt32());
         Assert.Equal(12, pixal.GetProperty("steps").GetProperty("default").GetInt32());
         Assert.Equal(7.5, pixal.GetProperty("guidance").GetProperty("defaults").GetProperty("shape").GetDouble());
