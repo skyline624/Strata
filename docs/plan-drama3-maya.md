@@ -364,6 +364,26 @@ Le fork et llama.cpp lisent **les mêmes GGUF**. Les écarts ne peuvent donc ven
   - Les wav sont dans `parite/clone/`. **Ils n'ont pas été écoutés.**
 - **Limite.** `maya-drama` ne tokenise pas encore : il lit des fichiers `.rows`. La tokenisation viendra avec le service, en J6.
 
+**Résultats de J5, pool d'experts (2026-11-21)**
+
+Pour réduire le budget, on garde moins de slots d'experts par couche en VRAM. Le reste vit dans un tier de RAM épinglée de 31,9 Gio par partie. La politique est un LFU vieillissant, avec un préchargement par le routeur de la couche suivante.
+
+- **P5 passe.**
+  - Les sorties de f3 sont identiques octet pour octet à 100 %, 75 % et 50 % des experts en VRAM.
+  - Les codes de la narration clonée sont identiques à tous les budgets, et identiques à ceux de J4.
+- **Coût du pool** sur la narration clonée (8 parties, 4999 trames) :
+
+  | Experts en VRAM | ms par trame | RTF | Experts trouvés en VRAM | Mio copiés par trame | VRAM carte 0 / 1 |
+  |---|---|---|---|---|---|
+  | 100 % | 22,4 | 0,48 | 100 % | 0 | 20,1 / 17,7 Gio |
+  | 75 % | 25,4 | 0,55 | 97,7 % | 38 | 16,1 / 13,8 Gio |
+  | 50 % | 29,0 | 0,62 | 91,0 % | 155 | 12,1 / 9,8 Gio |
+
+- **Limites.**
+  - Le profil d'usage et le préchargement aident peu, environ 0,2 à 0,4 ms par trame.
+  - La copie ne recouvre presque pas le calcul : il y a une synchro par couche.
+  - Charger avec un budget inférieur à 100 % prend environ 1 min, le temps d'allouer 32 Gio de mémoire épinglée.
+
 **Organisation.** Les fixtures (fichiers `.bin` et `.json`) sont rangées hors du dépôt, dans `/mnt/donnees/serveur-ia-dev/drama-3/parite/`. Les tests vivent dans `tests/drama/` et tournent **sur le serveur**, après avoir vérifié que les deux cartes sont libres.
 
 ---
