@@ -184,7 +184,7 @@ On reprend le pool GLM, copié dans `src/drama/expert_pool.*` :
   - `--fp8-as-q8` (`conversion/base.py:513-531`) met en Q8_0 les seuls poids qui étaient en FP8, c'est-à-dire les experts. Le reste est écrit en bf16, et les gammas reçoivent leur +1.
   - Le mmproj contient la tour, le décodeur DAC et l'encodeur DAC, lus dans `codec.pth`. Le convertisseur y force certains tenseurs en F32 ou F16 (`drama3.py:233-252`).
   - Taille attendue : environ 40 Go pour le backbone et environ 3,5 Go pour le mmproj. Ces fichiers sont **les mêmes que ceux de l'essai llama.cpp** : on les partage si l'autre session les a produits avec ces options, pour ménager les 119 Go libres du disque.
-- **Le pack** est produit par `tools/drama/drama_pack.py`, adapté de `tools/iq_pack.py`. Il écrit `index.txt`, `native_experts.txt` (offsets absolus des experts dans le GGUF) et `geometry.txt`, puis vérifie chaque offset contre le répertoire du GGUF. Les poids restent dans les GGUF, en lecture seule.
+- **Pas de pack** (changé en J1). `maya-drama` lit directement le répertoire des deux GGUF avec `strata::GgufFile` et vérifie chaque tenseur : nom, type, forme et position dans le fichier. Les poids restent dans les GGUF, en lecture seule.
 
 ---
 
@@ -407,6 +407,28 @@ Le fork n'utilise pas les GPU tant que ces résultats ne sont pas connus.
 | B. Fork Maya (J1-J6) | §3 à §12 | ~0,28-0,35 | 20-30 j | coût ; la parité reste à prouver |
 
 Si un RTF de 0,75 suffit à l'usage (narration hors ligne), aucune des deux voies n'est nécessaire : il suffit d'intégrer `llama-server` tel quel comme moteur audio.
+
+**Feu vert pour J1 (2026-11-21)**, en parallèle de l'essai des poids du 14 octobre sous llama.cpp. Les tests de parité partent des GGUF du 29 octobre.
+
+### Résultats de J1 (2026-11-21)
+
+- **Ce qui a été écrit** :
+  - le binaire `maya-drama --check`, avec `src/drama/` et `include/strata/drama/` ;
+  - une cible CMake exclue du build par défaut, qui ne lie ni ggml ni le moteur GLM ;
+  - `tools/drama/build.sh`, qui compile dans `maya-drama-toolchain:cuda13` (l'image CUDA 13 de base, plus cmake et ninja).
+- **Le chargement passe sur les 2× 3090** :
+  - géométrie lue et gardée ;
+  - tokens vérifiés : `<|im_end|>`, `<|semantic:0|>` à `<|semantic:4095|>` ;
+  - 36,89 Gio envoyés en 3,7 s avec les fichiers en cache ;
+  - `--verify` : 2154 zones relues, toutes identiques au fichier.
+- **VRAM** :
+
+  | Carte | Contenu | Arène | Libre après chargement |
+  |---|---|---|---|
+  | 0 | couches 0-19 et tour | 19,58 Gio | 3,77 Gio |
+  | 1 | couches 20-39 et tête | 17,31 Gio | 6,04 Gio |
+
+  Ces chiffres sont conformes au §3.3, avant le codec et les activations.
 
 **Écoute (2026-11-21).** Avec les poids du 29 octobre, l'utilisateur trouve llama.cpp un peu plus monotone et plus lent que le Space officiel, qui sert la révision du 14 octobre (`e0a9218`).
 - **Essai en cours** : la révision du 14 octobre sous llama.cpp. Ses fichiers seront `gguf/drama3-1014-q8.gguf` et `gguf/mmproj-drama3-1014-bf16.gguf`.
