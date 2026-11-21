@@ -384,6 +384,44 @@ Pour réduire le budget, on garde moins de slots d'experts par couche en VRAM. L
   - La copie ne recouvre presque pas le calcul : il y a une synchro par couche.
   - Charger avec un budget inférieur à 100 % prend environ 1 min, le temps d'allouer 32 Gio de mémoire épinglée.
 
+**Résultats de J6, service et banc final (2026-11-21)**
+
+- **Ce qui a été écrit.**
+  - `maya-drama --serve` (`src/drama/drama_serve.cpp`) : le modèle est chargé une fois, puis une requête JSON par ligne sur stdin, une réponse par ligne sur stdout. La requête donne les ids du prompt, l'endroit où insérer les trames de la référence et le fichier de leurs codes, la clé de la voix et la longueur du préfixe, la graine et la limite de trames. Le moteur écrit un `.codes` et répond avec les trames, la raison d'arrêt et les temps.
+  - Le cache du préfixe survit aux requêtes : LRU de 4 voix par défaut (`--voices`), 90 Mio de VRAM chacune.
+  - `maya-drama-codec serve` : un processus persistant (docker, carte 1) qui garde le contexte mtmd. `decode` et `encode` y sont des requêtes d'une ligne.
+  - `serve/drama_server.py` : HTTP sur `127.0.0.1:8000`, `POST /v1/audio/speech` comme le banc l'envoie. Il gère les deux processus, tokenise, met en cache les codes de la référence par sha256 du wav et rend un wav de 44,1 kHz.
+- **Tokenisation : en Python, sans llama.cpp.** Un BPE `tokenizers` est construit à partir du vocabulaire du GGUF lui-même (tokens, merges, tokens de contrôle) avec le pré-tokeniseur Qwen3.5 de llama.cpp. Il se construit en 17 s, une seule fois, dans un `tokenizer.json` gardé dans le dossier de travail. Les segments sont tokenisés un par un, comme `tokenize_segments`.
+  - **Identité contre `drama_ref make-rows`** : les 8 prompts clonés de `parite/clone` (392 à 421 lignes) et 3 prompts sans référence (dont un texte piégé : accents, œ, guillemets, chiffres, tabulation, emoji, balise de locuteur) donnent exactement les mêmes ids. `tools/drama/test_prompt.py` refait ce contrôle.
+  - **Lignes de la référence** : le moteur les calcule `(E_lm[c0] + E_cb1[c1]) / √2` avec la tour, qui les produit déjà pour la ligne suivante (écart de 1,2e-7 avec les lignes de l'encodeur). Même graine que J4 : mêmes nombres de trames (617 et 457).
+  - Le tag de locuteur de la cible, quand il manque, est `<|speaker:0|>` (officiel, §9.4). Les autres options de parité du §9.4 ne sont pas branchées dans le service.
+- **Graine.** Sans `seed` dans la requête, le service en tire une au hasard (les 3 tentatives du banc diffèrent donc). Elle revient dans `X-Seed`. Le moteur la mêle aux compteurs de tirage (`trame + 4096 × (graine − 1)`), la graine 1 redonne `--generate --seed 1`.
+- **Garde-fous du Space** (actifs par défaut, `--no-guards` ou `"guards": false`). Seuil de silence : **−50 dBFS** sur des fenêtres de 20 ms.
+  - **Calibrage** sur les 8 prises clonées de J4 : le silence est à −76 à −87 dBFS (5e et 10e centiles), la parole à −29 dBFS (médiane), les respirations et pauses entre −50 et −80. Le silence de début et de fin mesuré est le même à −60, −50, −45 et −40 dBFS.
+  - **Ouverture silencieuse** : si la parole commence après 1,5 s, on régénère une fois avec la graine suivante. Sur les prises de J4, le début silencieux vaut 20 à 80 ms.
+  - **Coupe** : début et fin gardent 60 ms de silence ; un silence interne de plus de 1 s est ramené à 0,5 s (les prises de J4 n'en ont aucun au-delà de 1,0 s).
+- **Banc final** (`tools/drama/bench_serve.sh`, `diag.py` non modifié, mode `official`, garde-fous actifs, 8 sections × 3 tentatives). Sorties dans `comparaison/maya-clone/` et `maya-sans-clone/`.
+
+  | Mode | Prises plausibles | Échecs | RTF client | llama.cpp (J0) | SGLang int4 |
+  |---|---|---|---|---|---|
+  | avec clonage | **24/24** | 0 | **0,594** | 24/24, 0,75 | 20/24, 0,38 |
+  | sans clonage | **24/24** | 0 | **0,563** | 24/24, 0,65 | 15/24, 0,38 |
+
+  Débits de 14,2 à 16,4 caractères/s avec clonage, de 12,3 à 17,2 sans, toutes les prises sur EOS. Le RTF est le temps de génération côté client sur la durée du wav rendu, garde-fous compris (la coupe retire environ 0,3 s par prise). La première requête de chaque mode paie l'encodeur et le préfixe (6 s) : sans elle, 0,584 et 0,562.
+- **Où va le temps** (RTF par poste, sur les 24 prises).
+
+  | Poste | avec clonage | sans clonage |
+  |---|---|---|
+  | préfixe de la voix (une fois) | 0,009 | 0,000 |
+  | préremplissage du texte, ligne par ligne | 0,078 | 0,071 |
+  | génération | 0,487 (backbone 0,318, tour 0,161) | 0,471 (0,311 ; 0,153) |
+  | codec, décodage de tout le wav | 0,020 | 0,019 |
+  | garde-fous, tokenisation | < 0,001 | < 0,001 |
+  | **total** | **0,594** | **0,563** |
+
+  22,4 ms par trame avec clonage (14,6 backbone, 7,4 tour) et 21,6 sans, soit les chiffres de J4 : **le service n'ajoute que le codec (0,02) et le préremplissage**. L'objectif du §3.4 (0,28 à 0,35) n'est pas atteint : il demande de gagner sur le backbone et la tour, pas sur le service.
+- **Limites.** Les wav du banc n'ont pas été écoutés. Le garde-fou d'ouverture silencieuse ne s'est pas déclenché sur les 48 prises : la fonction est testée sur un signal synthétique, pas de bout en bout. Le décodage du codec attend la fin de la génération (pas de flux). Les requêtes sont servies une à une. Le service n'a pas encore les options du pool (J5) : il charge tous les experts en VRAM.
+
 **Organisation.** Les fixtures (fichiers `.bin` et `.json`) sont rangées hors du dépôt, dans `/mnt/donnees/serveur-ia-dev/drama-3/parite/`. Les tests vivent dans `tests/drama/` et tournent **sur le serveur**, après avoir vérifié que les deux cartes sont libres.
 
 ---
