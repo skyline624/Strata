@@ -1,6 +1,6 @@
 # Plan : faire tourner Drama 3 sur un fork de Maya
 
-Statut : **proposition, à valider avant tout code**. Date : 2026-11-21.
+Statut : **accepté sur le principe le 2026-11-21, avec un point d'arrêt après J0** (décisions au §14). J0 est mené par l'essai llama.cpp en parallèle ; J1 attend ses résultats.
 
 Le but est de faire tourner le TTS Drama 3 de Fish Audio (`fishaudio/drama-3`, poids du 29 octobre) sur les 2× RTX 3090 du serveur, avec un fork du moteur LLM Maya (`modules/llm/engines/maya/`). Les experts MoE sont en int8, en majorité en VRAM ; le reste est en RAM et rapatrié par PCIe, comme Maya le fait pour GLM-5.3-Flash.
 
@@ -356,9 +356,16 @@ Les estimations sont en jours de travail. Les essais GPU demandent que les deux 
 
 ---
 
-## 14. Décisions demandées
+## 14. Décisions (2026-11-21)
 
-1. **Point d'arrêt après J0** : d'accord pour arrêter le fork si llama.cpp atteint les seuils du §0 ?
-2. **Format int8 = Q8_0** (blocs de 32, W8A8, même GGUF que llama.cpp), avec le FP8 brut comme simple repli ?
-3. **Fork dans l'arbre de Maya**, par ajout de fichiers et une cible exclue du build par défaut, plutôt qu'une copie du dossier ?
-4. **Valeurs par défaut** des écarts du §9.4 alignées sur l'officiel (SGLang et le Space), et non sur llama.cpp ?
+1. **Point d'arrêt après J0 : accepté.** Le fork s'arrête si llama.cpp atteint un RTF ≤ 0,5, au moins 20/24 prises plausibles avec clonage et au moins 15/24 sans.
+2. **Format int8 = Q8_0 : accepté** (blocs de 32, W8A8, même GGUF que llama.cpp). Le FP8 d'origine reste le repli.
+3. **Fork dans l'arbre de Maya : accepté.** Il est fait par ajout de fichiers, avec une cible `maya-drama` exclue du build par défaut.
+4. **Valeurs par défaut des écarts du §9.4 : alignées sur l'officiel** (SGLang et le Space).
+
+**Conduite de J0.** J0 est fait dans la session de l'essai llama.cpp :
+- llama.cpp `b019be0` est construit pour sm_86 dans `/mnt/donnees/serveur-ia-dev/drama-3/llama.cpp`, avec l'image `nvidia/cuda:13.0.0-devel` ;
+- le venv de conversion est `/mnt/donnees/serveur-ia-dev/drama-3/conv` ;
+- les GGUF, produits avec les options du §6, iront dans `/mnt/donnees/serveur-ia-dev/drama-3/gguf/`.
+
+Le fork n'utilise pas les GPU tant que ces résultats ne sont pas connus.
