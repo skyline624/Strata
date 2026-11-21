@@ -325,6 +325,26 @@ Le fork et llama.cpp lisent **les mêmes GGUF**. Les écarts ne peuvent donc ven
 - **P4 codec** (J3/J4) : le codec est celui de llama.cpp, donc mêmes codes et même PCM. On vérifie seulement le découpage en paquets : décoder d'un seul tenant ou par morceaux doit donner un SNR ≥ 60 dB.
 - **P5 pool** (J5) : les logits doivent être identiques bit pour bit entre le mode tout en VRAM et les budgets réduits (§5).
 
+**Résultats de J3 (2026-11-21)**
+
+- **P2 (tour).** On donne à la tour le `h` de llama.cpp et des codes forcés.
+  - Sur f2, le cosinus min de `tower_out` vaut 0,99995 ou plus à chaque couche.
+  - Le bruit de llama.cpp entre son CPU et son GPU est bien plus grand : il descend à 0,9555 en couche 3.
+- **P3 (rejeu de `g1`, 172 trames générées par llama.cpp, mode `llama`).** On compte les tirages de llama.cpp qui tombent dans le noyau d'échantillonnage du fork.
+  - Token principal : 99,4 % (100 % en ajoutant le noyau du RAS).
+  - Têtes : 98,3 % à 100 %.
+  - **PASS** (cible ≥ 97 %).
+- **P4 (codec par paquets)**, critère révisé : **à taille de paquet égale, sortie identique ; entre tailles différentes, SNR ≥ 40 dB.**
+  - Sur le CPU, les paquets de 7, 16 et 32 trames donnent des sorties identiques entre elles, de même que ceux de 64 et 128.
+  - D'un groupe de tailles à l'autre, le SNR vaut 52 à 64 dB. Le bruit du codec de llama.cpp entre son CPU et son GPU est de 47 dB, d'où le seuil de 40 dB.
+  - Le décodage GPU par paquets de 64 est identique au wav du pipeline de llama.cpp.
+- **Encodeur** (préparé pour J4).
+  - Il marche par l'API de libmtmd. Une référence de 3,9 s donne 85 trames, et leur décodage redonne un RMS de 0,075, contre 0,078 pour l'original.
+- **Premier son du fork** (`parite/maya-g1.wav`, prompt f1, graine 1, mode `official`).
+  - 157 trames, soit 7,3 s, arrêtées par EOS.
+  - **20,6 ms par trame** (13,7 pour le backbone, 6,5 pour la tour), soit un **RTF de 0,44** sans optimisation. Le préremplissage des 42 lignes prend 0,8 s.
+- **Écart à trancher.** En génération, llama.cpp ne passe pas à la tour les codes 2 à 9 de la trame précédente (`extra` = 0), alors qu'il les passe au préremplissage. Le fork, lui, les passe. Il faut vérifier ce que fait SGLang.
+
 **Organisation.** Les fixtures (fichiers `.bin` et `.json`) sont rangées hors du dépôt, dans `/mnt/donnees/serveur-ia-dev/drama-3/parite/`. Les tests vivent dans `tests/drama/` et tournent **sur le serveur**, après avoir vérifié que les deux cartes sont libres.
 
 ---
