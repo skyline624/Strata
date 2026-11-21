@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -14,7 +15,10 @@ using ServeurIa.Modules.Audio.Pipeline;
 
 namespace ServeurIa.Modules.Audio;
 
-/// <summary>OpenAI request: <c>voice</c> is a built-in id, or <c>ref:&lt;id&gt;</c> for one of the account's reference voices.</summary>
+/// <summary>
+/// OpenAI request: <c>model</c> is <c>qwen3-tts</c> (default, also for any unknown id) or <c>drama-3</c>; <c>voice</c> is a built-in id
+/// (Qwen3-TTS), or <c>ref:&lt;id&gt;</c> for one of the account's reference voices.
+/// </summary>
 public sealed record SpeechBody(
     string? Model,
     string? Input,
@@ -106,25 +110,25 @@ public static class OpenAiEndpoints
             throw new AudioException(400, $"response_format '{format}' is not supported. Use wav or pcm.");
         }
 
-        var request = await speech.BuildRequestAsync(body.Input, body.Voice, body.Language, body.Speed, ct);
-        var design = body.Voice == "qwen3-voice-design";
-        if (design != !string.IsNullOrWhiteSpace(body.Instructions) || body.Instructions?.Length > 2000)
-        {
-            throw new AudioException(400, "VoiceDesign requires a voice description of 1 to 2000 characters.");
-        }
-        request.Instructions = body.Instructions?.Trim() ?? "";
+        var plan = await speech.PlanAsync(body.Model, body.Input, body.Voice, body.Language, body.Speed, body.Instructions, ct);
         if (format == "pcm")
         {
+            // Raw PCM has no header: the rate goes in X-Sample-Rate, taken from the first chunk (what the engine really sent).
             http.Response.ContentType = "audio/pcm";
-            await foreach (var chunk in speech.StreamAsync(request, ct))
+            await foreach (var chunk in speech.StreamAsync(plan, ct))
             {
+                if (!http.Response.HasStarted)
+                {
+                    http.Response.Headers["X-Sample-Rate"] = (chunk.SampleRate > 0 ? chunk.SampleRate : plan.Request.SampleRate).ToString(CultureInfo.InvariantCulture);
+                }
+
                 await http.Response.Body.WriteAsync(chunk.PcmS16Le.Memory, ct);
             }
 
             return;
         }
 
-        var wav = await speech.WavAsync(request, ct);
+        var wav = await speech.WavAsync(plan, ct);
         http.Response.ContentType = "audio/wav";
         http.Response.ContentLength = wav.Length;
         await http.Response.Body.WriteAsync(wav, ct);

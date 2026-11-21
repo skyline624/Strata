@@ -340,7 +340,7 @@ test('generating speech posts to /v1/audio/speech and offers the result', async 
 
   expect(await screen.findByLabelText(t('audio.speech.result'))).toHaveAttribute('src', 'blob:speech')
   expect(audioMock().speechCalls[0]).toEqual({
-    model: 'qwen3-tts-1.7b-customvoice',
+    model: 'qwen3-tts',
     input: 'Bonjour le monde',
     voice: 'vivian',
     response_format: 'wav',
@@ -349,13 +349,60 @@ test('generating speech posts to /v1/audio/speech and offers the result', async 
   })
   expect(screen.getByRole('link', { name: t('audio.speech.download') })).toHaveAttribute('href', 'blob:speech')
 
-  // A reference voice is cloned by a model that can.
+  // A reference voice is cloned too.
   await user.selectOptions(voice, 'Narrator (en)')
   await user.click(screen.getByRole('button', { name: t('audio.speech.generate') }))
   await waitFor(() => {
     expect(audioMock().speechCalls).toHaveLength(2)
   })
-  expect(audioMock().speechCalls[1]).toMatchObject({ voice: 'ref:v-1', model: 'qwen3-tts-1.7b-base', language: 'en' })
+  expect(audioMock().speechCalls[1]).toMatchObject({ voice: 'ref:v-1', model: 'qwen3-tts', language: 'en' })
+})
+
+test('Drama 3 offers its default voice and the reference voices, takes no speed, and the choice is remembered', async () => {
+  signInAsAdmin()
+  Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:speech'), revokeObjectURL: vi.fn() })
+  audioMock().voices.push({
+    id: 'v-1',
+    name: 'Narrator',
+    text: 'Hi',
+    language: 'fr',
+    durationSeconds: 6,
+    consentAt: new Date().toISOString(),
+    createdAt: new Date().toISOString(),
+  })
+  const user = userEvent.setup()
+  const view = renderApp('/audio/speech')
+
+  // Qwen3-TTS is the default: built-in voices and a speed.
+  const model = await screen.findByLabelText(t('audio.speech.model'))
+  expect(model).toHaveValue('qwen3-tts')
+  await screen.findByRole('option', { name: 'vivian (auto)' })
+  expect(screen.getByLabelText(t('audio.speech.speed'))).toBeInTheDocument()
+
+  await user.selectOptions(model, 'Drama 3')
+  expect(screen.queryByRole('option', { name: 'vivian (auto)' })).not.toBeInTheDocument()
+  expect(screen.getByRole('option', { name: t('audio.speech.defaultVoice') })).toBeInTheDocument()
+  expect(screen.getByRole('option', { name: 'Narrator (fr)' })).toBeInTheDocument()
+  expect(screen.queryByLabelText(t('audio.speech.speed'))).not.toBeInTheDocument()
+
+  await user.type(screen.getByLabelText(t('audio.speech.text')), 'Bonjour')
+  await user.click(screen.getByRole('button', { name: t('audio.speech.generate') }))
+  await waitFor(() => {
+    expect(audioMock().speechCalls).toHaveLength(1)
+  })
+  expect(audioMock().speechCalls[0]).toEqual({ model: 'drama-3', input: 'Bonjour', voice: 'drama-3', response_format: 'wav' })
+
+  await user.selectOptions(screen.getByLabelText(t('audio.speech.voice')), 'Narrator (fr)')
+  await user.click(screen.getByRole('button', { name: t('audio.speech.generate') }))
+  await waitFor(() => {
+    expect(audioMock().speechCalls).toHaveLength(2)
+  })
+  expect(audioMock().speechCalls[1]).toEqual({ model: 'drama-3', input: 'Bonjour', voice: 'ref:v-1', response_format: 'wav', language: 'fr' })
+
+  // Back on the page later, the model is still Drama 3.
+  view.unmount()
+  renderApp('/audio/speech')
+  expect(await screen.findByLabelText(t('audio.speech.model'))).toHaveValue('drama-3')
 })
 
 test('/audio lands on the transcriptions tab', async () => {

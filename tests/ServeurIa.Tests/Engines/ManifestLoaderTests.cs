@@ -92,6 +92,65 @@ public class ManifestLoaderTests
         }
     }
 
+    [Fact]
+    public void EveryEngineManifestUnderModulesLoads()
+    {
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (root is not null && !File.Exists(Path.Combine(root.FullName, "ServeurIa.slnx")))
+        {
+            root = root.Parent;
+        }
+
+        var sep = Path.DirectorySeparatorChar;
+        var files = Directory.EnumerateFiles(Path.Combine(root!.FullName, "modules"), "engine.yaml", SearchOption.AllDirectories)
+            .Where(f => !f.Contains($"{sep}bin{sep}", StringComparison.Ordinal) && !f.Contains($"{sep}obj{sep}", StringComparison.Ordinal))
+            .ToList();
+
+        Assert.NotEmpty(files);
+        foreach (var file in files)
+        {
+            var result = ManifestLoader.LoadFile(file);
+            Assert.True(result.IsValid, $"{file}: {string.Join("; ", result.Errors)}");
+        }
+    }
+
+    [Fact]
+    public void AnAudioEngineThatNeedsTwoCardsLoads()
+    {
+        // The shape of a second audio engine (Drama 3): module audio, both cards, its model under the one id callers name.
+        var result = ManifestLoader.Parse("""
+            id: drama
+            module: audio
+            version: 0.1.0
+            runtime:
+              kind: native
+              command: ["/opt/venv-drama/bin/python", "{engineDir}/serve.py", "--socket", "{socket}"]
+              workingDir: "{engineDir}"
+            requirements:
+              gpus: { min: 2, max: 2 }
+              minComputeCapability: "8.0"
+              vramMibPerGpu: 20000
+              hostRamMib: 32768
+              startupTimeoutSeconds: 300
+              idleTimeoutSeconds: 300
+            profiles:
+              normal: { args: [] }
+            models:
+              - id: drama-3
+                repo: fishaudio/drama-3
+                revision: main
+                license: { id: mit }
+                files:
+                  - { path: model.safetensors, bytes: 1024, sha256: 4c1e4c1e4c1e4c1e4c1e4c1e4c1e4c1e4c1e4c1e4c1e4c1e4c1e4c1e4c1e4c1e }
+            """);
+
+        Assert.True(result.IsValid, string.Join("; ", result.Errors));
+        var m = result.Manifest!;
+        Assert.Equal("audio", m.Module);
+        Assert.Equal(new GpuRange(2, 2), m.Requirements.Gpus);
+        Assert.Equal("drama-3", Assert.Single(m.Models).Id);
+    }
+
     [Theory]
     [InlineData("id: strata", "id: Bad_Id", "id 'Bad_Id' must match")]
     [InlineData("id: strata\n", "", "id is required")]

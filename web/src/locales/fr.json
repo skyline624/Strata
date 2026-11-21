@@ -742,7 +742,14 @@
       "title": "Synthèse vocale",
       "intro": "Saisissez un texte, choisissez une voix et écoutez le résultat.",
       "text": "Texte à prononcer",
+      "model": "Modèle",
+      "modelHint": "Qwen3-TTS a des voix intégrées et règle la vitesse ; Drama 3 (44,1 kHz) clone une voix de référence, ou parle avec sa voix par défaut.",
+      "modelNames": {
+        "qwen3-tts": "Qwen3-TTS",
+        "drama-3": "Drama 3"
+      },
       "voice": "Voix",
+      "defaultVoice": "Voix par défaut",
       "builtinVoices": "Voix intégrées",
       "referenceVoices": "Voix de référence (clonées)",
       "speed": "Vitesse",

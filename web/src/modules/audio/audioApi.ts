@@ -5,6 +5,7 @@ import type {
   BuiltinVoice,
   Person,
   ReferenceVoice,
+  SpeechModel,
   SpeechRequest,
   Summary,
   SummaryLanguage,
@@ -22,6 +23,7 @@ export const audioKeys = {
   persons: ['audio', 'persons'] as const,
   voices: ['audio', 'voices'] as const,
   builtin: ['audio', 'builtin-voices'] as const,
+  models: ['audio', 'speech-models'] as const,
 }
 
 export const exportUrl = (id: string, format: string) =>
@@ -169,8 +171,12 @@ export const useDeletePrint = () =>
 export const useVoices = () =>
   useQuery({ queryKey: audioKeys.voices, queryFn: () => api<ReferenceVoice[]>(`${BASE}/voices`) })
 
-export const useBuiltinVoices = () =>
-  useQuery({ queryKey: audioKeys.builtin, queryFn: () => api<BuiltinVoice[]>(`${BASE}/voices/builtin`) })
+/** Asking for the built-in voices starts the voice engine: only do it when the chosen model has some. */
+export const useBuiltinVoices = (enabled = true) =>
+  useQuery({ queryKey: audioKeys.builtin, queryFn: () => api<BuiltinVoice[]>(`${BASE}/voices/builtin`), enabled })
+
+export const useSpeechModels = () =>
+  useQuery({ queryKey: audioKeys.models, queryFn: () => api<SpeechModel[]>(`${BASE}/models`) })
 
 export interface CreateVoiceRequest {
   name: string

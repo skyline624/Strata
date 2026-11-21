@@ -116,17 +116,18 @@ public sealed class AudioTools(
         });
 
     [McpServerTool(Name = "speak", Title = "Speak text", Destructive = false, OpenWorld = false)]
-    [Description("Turn text into speech and return it as a WAV audio resource (mono, 16-bit, 24 kHz). Use a built-in voice id, or 'ref:<id>' for a reference voice of the account to clone it. Up to 4096 characters.")]
+    [Description("Turn text into speech and return it as a WAV audio resource (mono, 16-bit; 24 kHz with qwen3-tts, 44.1 kHz with drama-3). Use a built-in voice id, or 'ref:<id>' for a reference voice of the account to clone it; drama-3 only clones ('ref:<id>') or uses its default voice. Up to 4096 characters.")]
     public Task<CallToolResult> Speak(
         [Description("The text to read aloud, 1 to 4096 characters.")] string text,
         [Description("Built-in voice id, or 'ref:<id>' for a cloned reference voice. Omit for the engine default.")] string? voice = null,
         [Description("Language code such as 'fr' or 'en'. Omit to let the engine decide.")] string? language = null,
-        [Description("Speaking speed, 1.0 is normal.")] float? speed = null,
+        [Description("Speaking speed, 1.0 is normal (qwen3-tts only).")] float? speed = null,
+        [Description("Speech model: 'qwen3-tts' (default) or 'drama-3'. Omit for the default.")] string? model = null,
         CancellationToken ct = default) =>
         ToolErrors.GuardAsync(async () =>
         {
-            var request = await speech.BuildRequestAsync(text, voice, language, speed, ct);
-            var wav = await speech.WavAsync(request, ct);
+            var plan = await speech.PlanAsync(model, text, voice, language, speed, null, ct);
+            var wav = await speech.WavAsync(plan, ct);
             return new CallToolResult
             {
                 Content =

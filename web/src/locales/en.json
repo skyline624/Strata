@@ -742,7 +742,14 @@
       "title": "Speech synthesis",
       "intro": "Type some text, pick a voice and listen to the result.",
       "text": "Text to speak",
+      "model": "Model",
+      "modelHint": "Qwen3-TTS has built-in voices and speed control; Drama 3 (44.1 kHz) clones a reference voice, or speaks with its default voice.",
+      "modelNames": {
+        "qwen3-tts": "Qwen3-TTS",
+        "drama-3": "Drama 3"
+      },
       "voice": "Voice",
+      "defaultVoice": "Default voice",
       "builtinVoices": "Built-in voices",
       "referenceVoices": "Reference voices (cloned)",
       "speed": "Speed",

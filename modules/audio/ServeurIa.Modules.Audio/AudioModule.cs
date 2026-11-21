@@ -26,6 +26,7 @@ public sealed class AudioModule : IBrainModule
         services.Configure<FormOptions>(o => o.MultipartBodyLengthLimit = TranscriptionEndpoints.MaxUploadBytes);
         services.AddSingleton<IModelContributor, AudioModel>();
         services.AddSingleton<AudioEngineClient>();
+        services.AddSingleton<SpeechModels>();
         services.AddSingleton<TranscriptionPipeline>();
         services.AddScoped<PersonRegistry>();
         services.AddScoped<VoiceImportService>();
@@ -44,6 +45,7 @@ public sealed class AudioModule : IBrainModule
         audio.MapPersonEndpoints();
         audio.MapVoiceImportEndpoints();
         audio.MapVoiceEndpoints();
+        audio.MapGet("/models", (SpeechModels models, CancellationToken ct) => models.ListAsync(ct));
         endpoints.MapOpenAiAudioEndpoints();
     }
 

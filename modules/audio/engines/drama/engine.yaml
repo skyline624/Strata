@@ -1,0 +1,42 @@
+# Drama 3 (Fish Audio, text to speech with voice cloning) on Maya's CUDA fork, behind the Audio gRPC service (Synthesize, ListVoices) of
+# modules/llm/engines/maya/serve/drama_grpc.py. Needs both cards: maya-drama (backbone + tower) is split over the two, the DAC codec runs on the second one.
+# python-venv rather than native: the adapter needs grpcio, numpy, tokenizers and gguf (requirements.txt, installed by the brain with the SDK), which no image supplies.
+# Artifact: deploy/engines/build-artifact-drama.sh (adapter, maya-drama, maya-drama-codec and their libraries in build/).
+# Weights: the two GGUF files are NOT on Hugging Face. They are converted locally from fishaudio/drama-3 (revision e0a9218, the 2026-10-14 weights the official Space serves)
+# with llama.cpp's converter (--fp8-as-q8) and imported with /api/models/import into {modelsDir}/drama-3/; the hashes below are those of the converted files.
+# Profile "game": 75 % of the experts stay in VRAM (the rest in pinned RAM, about 10 % slower), which frees about 4 GiB per card.
+id: drama
+module: audio
+version: 0.1.0
+runtime:
+  kind: python-venv
+  command:
+    - "{engineDir}/.venv/bin/python"
+    - "{engineDir}/serve/drama_grpc.py"
+    - "--socket"
+    - "{socket}"
+    - "--models-dir"
+    - "{modelsDir}"
+    - "--data-dir"
+    - "{dataDir}"
+  workingDir: "{engineDir}"
+requirements:
+  gpus: { min: 2, max: 2 }
+  vramMibPerGpu: 23700   # measured on 2x RTX 3090, normal profile: peak 23663 on card 1 (engine 18.2 GiB + codec 4.7 GiB, 32 s reference), 20888 on card 0 (game: 19200 and 16800)
+  hostRamMib: 40960   # measured: the engine maps both GGUF files (RSS 38.8 GiB, page cache, reclaimable) and has no anonymous memory to speak of; game adds 32 GiB of pinned RAM
+  minComputeCapability: "8.6"
+  startupTimeoutSeconds: 300   # measured 24 s normal and 74 s game with the files in the page cache; a cold start adds the 43 GB read (30 s at 1.5 GB/s) and, the first time, 17 s for the tokenizer
+  idleTimeoutSeconds: 300
+profiles:
+  normal:
+    args: []
+  game:
+    args: ["--expert-vram-mib", "12200"]
+models:
+  - id: drama-3
+    repo: fishaudio/drama-3
+    revision: e0a9218aa48888270f06ef1ed9ea67622c0e17d2
+    license: { id: other, url: "https://huggingface.co/fishaudio/drama-3/blob/main/LICENSE" }
+    files:
+      - { path: drama3-1014-q8.gguf, bytes: 39210270368, sha256: 5fe4bcd285eb44ecfa73ad9f868fda90ef26bc442b9dd44285c956317103528d }
+      - { path: mmproj-drama3-1014-bf16.gguf, bytes: 3444029984, sha256: 6861782ae925c6c8db1bf0d122e59f566c30d985cc35dc6a595ceb9afd14e6fa }

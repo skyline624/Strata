@@ -36,13 +36,13 @@ public sealed class AudioApiTests : IDisposable
             s.Configure<AudioOptions>(o => o.MinSpeechSeconds = 0.5);
         });
         // The host builds lazily on first use, after the manifests are in place.
-        WriteManifest("fake-audio", "audio");
+        WriteManifest("voice", "audio");
         WriteManifest("fake-llm", "llm");
     }
 
     public void Dispose() => _factory.Dispose();
 
-    private void WriteManifest(string id, string module)
+    private void WriteManifest(string id, string module, params (string Old, string New)[] edits)
     {
         var dir = Path.Combine(_factory.EnginesDir, id);
         Directory.CreateDirectory(dir);
@@ -51,8 +51,36 @@ public sealed class AudioApiTests : IDisposable
             .Replace("id: fake-engine", $"id: {id}", StringComparison.Ordinal)
             .Replace("module: llm", $"module: {module}", StringComparison.Ordinal)
             .Replace("{engineDir}", bin, StringComparison.Ordinal);
+        foreach (var (old, replacement) in edits)
+        {
+            yaml = yaml.Replace(old, replacement, StringComparison.Ordinal);
+        }
+
         File.WriteAllText(Path.Combine(dir, "engine.yaml"), yaml);
     }
+
+    /// <summary>A manifest model the fake engine never loads; it only has to be declared (the router reads the catalog).</summary>
+    private static (string, string) Model(string id) =>
+        ("models: []", $"models:\n  - id: {id}\n    repo: test/{id}\n    revision: main\n    license: {{ id: mit }}\n    files:\n      - {{ path: m.bin, bytes: 1, sha256: {new string('0', 64)} }}");
+
+    /// <summary>Declares the Drama 3 engine as the real one will be: module audio, both cards, model <c>drama-3</c>.</summary>
+    private void WriteDrama() =>
+        WriteManifest("drama", "audio", ("gpus: { min: 0, max: 1 }", "gpus: { min: 2, max: 2 }"), Model("drama-3"));
+
+    private static async Task<Guid> ReferenceVoiceAsync(HttpClient client)
+    {
+        using var voice = new MultipartFormDataContent
+        {
+            { new StringContent("Narrator"), "name" },
+            { new StringContent("Hello, this is me."), "text" },
+            { new StringContent("true"), "consent" },
+            { new ByteArrayContent(Encoding.ASCII.GetBytes("RIFFxxxx")), "file", "ref.wav" },
+        };
+        return (await Json(await client.PostAsync("/api/audio/voices", voice))).GetProperty("id").GetGuid();
+    }
+
+    private static async Task<string[]> EngineIdsAsync(HttpClient client) =>
+        [.. (await client.GetFromJsonAsync<JsonElement>("/api/scheduler")).GetProperty("instances").EnumerateArray().Select(i => i.GetProperty("engineId").GetString()!).Order()];
 
     private static MultipartFormDataContent Form(string fileName = "meeting.wav", params (string Key, string Value)[] fields)
     {
@@ -130,10 +158,10 @@ public sealed class AudioApiTests : IDisposable
 
         // the engine ran under the scheduler and its lease is back
         var scheduler = await admin.GetFromJsonAsync<JsonElement>("/api/scheduler");
-        var instance = scheduler.GetProperty("instances").EnumerateArray().Single(i => i.GetProperty("engineId").GetString() == "fake-audio");
+        var instance = scheduler.GetProperty("instances").EnumerateArray().Single(i => i.GetProperty("engineId").GetString() == "voice");
         Assert.True(await BrainFactory.WaitUntil(async () =>
             (await admin.GetFromJsonAsync<JsonElement>("/api/scheduler")).GetProperty("instances").EnumerateArray()
-                .Single(i => i.GetProperty("engineId").GetString() == "fake-audio").GetProperty("activeLeases").GetInt32() == 0));
+                .Single(i => i.GetProperty("engineId").GetString() == "voice").GetProperty("activeLeases").GetInt32() == 0));
         Assert.NotEqual(0, instance.GetProperty("processId").GetInt32());
 
         var media = await admin.GetAsync($"/api/audio/transcriptions/{id}/media");
@@ -377,7 +405,7 @@ public sealed class AudioApiTests : IDisposable
     public async Task AFailedEngineLeavesAFailedTranscription()
     {
         // The only audio engine is missing: nothing can run the request, so the transcription fails with the reason.
-        Directory.Delete(Path.Combine(_factory.EnginesDir, "fake-audio"), recursive: true);
+        Directory.Delete(Path.Combine(_factory.EnginesDir, "voice"), recursive: true);
         using var admin = await _factory.AdminAsync();
 
         var (id, taskId) = await UploadAsync(admin);
@@ -456,6 +484,121 @@ public sealed class AudioApiTests : IDisposable
         Assert.Contains("mp3", error.GetProperty("error").GetProperty("message").GetString());
         Assert.Equal("invalid_request_error", error.GetProperty("error").GetProperty("type").GetString());
         Assert.Equal(HttpStatusCode.BadRequest, (await key.PostAsJsonAsync("/v1/audio/speech", new { model = "kokoro", input = "", voice = "x" })).StatusCode);
+    }
+
+    [Fact]
+    public async Task Drama3SpeechRunsOnTheDramaEngineAt44kHzAndQwenStaysOnVoice()
+    {
+        WriteDrama();
+        using var admin = await _factory.AdminAsync();
+        var reference = await ReferenceVoiceAsync(admin);
+
+        // Cloning a reference voice, and the default voice (empty, or the model's own name).
+        foreach (var voice in new[] { $"ref:{reference}", "", "drama-3" })
+        {
+            var wav = await admin.PostAsJsonAsync("/v1/audio/speech", new { model = "drama-3", input = "Bonjour", voice });
+            var bytes = await wav.Content.ReadAsByteArrayAsync();
+            Assert.True(wav.IsSuccessStatusCode, Encoding.UTF8.GetString(bytes));
+            Assert.Equal(44100, BitConverter.ToInt32(bytes, 24));
+            Assert.Equal(44 + (3 * 4410 * 2), bytes.Length); // 3 chunks of 100 ms
+        }
+
+        Assert.Equal(["drama"], await EngineIdsAsync(admin));
+
+        var pcm = await admin.PostAsJsonAsync("/v1/audio/speech", new { model = "drama-3", input = "Bonjour", response_format = "pcm" });
+        Assert.Equal("44100", Assert.Single(pcm.Headers.GetValues("X-Sample-Rate")));
+        Assert.Equal(3 * 4410 * 2, (await pcm.Content.ReadAsByteArrayAsync()).Length);
+
+        // Qwen3-TTS: the named model, its model ids and an absent model all go to the voice engine at 24 kHz, with the same header.
+        foreach (var model in new[] { "qwen3-tts", "qwen3-tts-1.7b-base", null })
+        {
+            var wav = await (await admin.PostAsJsonAsync("/v1/audio/speech", new { model, input = "Hello", voice = "fake-voice" })).Content.ReadAsByteArrayAsync();
+            Assert.Equal(24000, BitConverter.ToInt32(wav, 24));
+        }
+
+        var qwenPcm = await admin.PostAsJsonAsync("/v1/audio/speech", new { model = "qwen3-tts", input = "Hello", voice = "fake-voice", response_format = "pcm" });
+        Assert.Equal("24000", Assert.Single(qwenPcm.Headers.GetValues("X-Sample-Rate")));
+        Assert.Contains("voice", await EngineIdsAsync(admin));
+    }
+
+    [Fact]
+    public async Task Drama3RefusesWhatItCannotDoWithAnError400()
+    {
+        WriteDrama();
+        using var admin = await _factory.AdminAsync();
+
+        async Task<string> Refused(object body)
+        {
+            var response = await admin.PostAsJsonAsync("/v1/audio/speech", body);
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            return (await Json2(response)).GetProperty("error").GetProperty("message").GetString()!;
+        }
+
+        // Built-in Qwen voices do not exist on Drama: the error says what is valid.
+        var builtin = await Refused(new { model = "drama-3", input = "Hi", voice = "fake-voice" });
+        Assert.Contains("ref:<id>", builtin);
+        Assert.Contains("drama-3", builtin);
+        Assert.Contains("ref:", await Refused(new { model = "drama-3", input = "Hi", voice = "qwen3-voice-design" }));
+        Assert.Contains("speed", await Refused(new { model = "drama-3", input = "Hi", speed = 1.2 }));
+        Assert.Contains("instructions", await Refused(new { model = "drama-3", input = "Hi", instructions = "calm" }));
+        Assert.Contains("1 to 4096", await Refused(new { model = "drama-3", input = "" }));
+        Assert.Equal(HttpStatusCode.NotFound, (await admin.PostAsJsonAsync("/v1/audio/speech", new { model = "drama-3", input = "Hi", voice = $"ref:{Guid.NewGuid()}" })).StatusCode);
+        // speed 1 is the same as no speed
+        Assert.Equal(HttpStatusCode.OK, (await admin.PostAsJsonAsync("/v1/audio/speech", new { model = "drama-3", input = "Hi", speed = 1 })).StatusCode);
+
+        // The Qwen rules are unchanged: VoiceDesign needs a description, and only VoiceDesign takes one.
+        Assert.Contains("VoiceDesign", await Refused(new { model = "qwen3-tts", input = "Hi", voice = "qwen3-voice-design" }));
+        Assert.Contains("VoiceDesign", await Refused(new { input = "Hi", voice = "fake-voice", instructions = "calm" }));
+        Assert.Equal(HttpStatusCode.OK, (await admin.PostAsJsonAsync("/v1/audio/speech", new { input = "Hi", voice = "qwen3-voice-design", instructions = "calm" })).StatusCode);
+    }
+
+    [Fact]
+    public async Task Drama3IsUnavailableWithoutItsEngine()
+    {
+        using var admin = await _factory.AdminAsync();
+
+        var response = await admin.PostAsJsonAsync("/v1/audio/speech", new { model = "drama-3", input = "Hi" });
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        Assert.Contains("drama-3", (await Json2(response)).GetProperty("error").GetProperty("message").GetString());
+    }
+
+    [Fact]
+    public async Task TheSpeechModelsListTheDeclaredFamiliesWithTheirCapabilities()
+    {
+        WriteManifest("voice", "audio", Model("qwen3-tts-1.7b-base"));
+        WriteDrama();
+        using var admin = await _factory.AdminAsync();
+
+        var models = await admin.GetFromJsonAsync<JsonElement[]>("/api/audio/models") ?? [];
+
+        Assert.Equal(["qwen3-tts", "drama-3"], models.Select(m => m.GetProperty("id").GetString()));
+        var drama = models[1];
+        Assert.Equal("drama", drama.GetProperty("engineId").GetString());
+        Assert.Equal(44100, drama.GetProperty("sampleRate").GetInt32());
+        Assert.True(drama.GetProperty("cloning").GetBoolean());
+        Assert.False(drama.GetProperty("builtinVoices").GetBoolean());
+        Assert.False(drama.GetProperty("instructions").GetBoolean());
+        var qwen = models[0];
+        Assert.Equal("voice", qwen.GetProperty("engineId").GetString());
+        Assert.Equal(24000, qwen.GetProperty("sampleRate").GetInt32());
+        Assert.True(qwen.GetProperty("builtinVoices").GetBoolean());
+        Assert.True(qwen.GetProperty("instructions").GetBoolean());
+    }
+
+    [Fact]
+    public async Task TranscriptionAndVoiceListsStayOnTheVoiceEngineWithDramaInTheCatalog()
+    {
+        // "drama" sorts before "voice": a request that names no engine would have taken it.
+        WriteDrama();
+        using var admin = await _factory.AdminAsync();
+
+        var (id, _) = await UploadAsync(admin);
+        await WaitTranscriptionAsync(admin, id);
+        var builtin = await admin.GetFromJsonAsync<JsonElement[]>("/api/audio/voices/builtin") ?? [];
+
+        Assert.Equal("fake-voice", Assert.Single(builtin).GetProperty("id").GetString());
+        Assert.Equal(["voice"], await EngineIdsAsync(admin));
     }
 
     [Fact]

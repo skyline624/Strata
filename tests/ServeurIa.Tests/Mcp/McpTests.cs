@@ -32,7 +32,7 @@ public sealed class McpTests : IDisposable
     public McpTests()
     {
         _factory = new BrainFactory(configure: s => s.AddSingleton<IHostProbe>(new FakeHostProbe(2)));
-        WriteManifest("fake-audio", "audio");
+        WriteManifest("voice", "audio");
         WriteManifest("fake-llm", "llm");
     }
 
@@ -42,7 +42,7 @@ public sealed class McpTests : IDisposable
         File.Delete(_outside);
     }
 
-    private void WriteManifest(string id, string module)
+    private void WriteManifest(string id, string module, params (string Old, string New)[] edits)
     {
         var dir = Path.Combine(_factory.EnginesDir, id);
         Directory.CreateDirectory(dir);
@@ -51,6 +51,11 @@ public sealed class McpTests : IDisposable
             .Replace("id: fake-engine", $"id: {id}", StringComparison.Ordinal)
             .Replace("module: llm", $"module: {module}", StringComparison.Ordinal)
             .Replace("{engineDir}", bin, StringComparison.Ordinal);
+        foreach (var (old, replacement) in edits)
+        {
+            yaml = yaml.Replace(old, replacement, StringComparison.Ordinal);
+        }
+
         File.WriteAllText(Path.Combine(dir, "engine.yaml"), yaml);
     }
 
@@ -206,7 +211,7 @@ public sealed class McpTests : IDisposable
         // llm tools and the host tools are open to this key; audio tools are hidden from it and refused, and nothing was started
         Assert.Equal(["chat", "list_models", "list_profiles", "scheduler_status"], tools);
         Assert.NotEmpty(refusal);
-        Assert.DoesNotContain(Instances(), i => i.EngineId == "fake-audio");
+        Assert.DoesNotContain(Instances(), i => i.EngineId == "voice");
         Assert.NotEmpty(await RefusalAsync(client, "speak", Args(("text", "hi"))));
         Assert.NotEmpty(await RefusalAsync(client, "list_persons", Args()));
     }
@@ -237,6 +242,25 @@ public sealed class McpTests : IDisposable
         var switched = await allowed.CallToolAsync("switch_profile", Args(("name", "normal")));
         Assert.Equal("normal", switched.StructuredContent!.Value.GetProperty("active").GetString());
         Assert.Contains("nope", await RefusalAsync(allowed, "switch_profile", Args(("name", "nope"))), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task SpeakTakesTheSpeechModelLikeTheHttpRoute()
+    {
+        // The host builds lazily, after the manifests are in place.
+        WriteManifest(
+            "drama",
+            "audio",
+            ("gpus: { min: 0, max: 1 }", "gpus: { min: 2, max: 2 }"),
+            ("models: []", $"models:\n  - id: drama-3\n    repo: test/drama-3\n    revision: main\n    license: {{ id: mit }}\n    files:\n      - {{ path: m.bin, bytes: 1, sha256: {new string('0', 64)} }}"));
+        await using var client = await ConnectAsync(await AdminKeyAsync("mcp", "audio"));
+
+        var spoken = await client.CallToolAsync("speak", Args(("text", "Bonjour"), ("model", "drama-3")));
+        var wav = Assert.Single(spoken.Content.OfType<AudioContentBlock>()).DecodedData;
+        Assert.Equal(44100, BitConverter.ToInt32(wav.Span.Slice(24, 4)));
+        Assert.Equal(44 + (3 * 4410 * 2), wav.Length);
+        Assert.Contains("speed", await RefusalAsync(client, "speak", Args(("text", "Bonjour"), ("model", "drama-3"), ("speed", 1.5))), StringComparison.Ordinal);
+        Assert.Contains("fake-voice", await RefusalAsync(client, "speak", Args(("text", "Bonjour"), ("model", "drama-3"), ("voice", "fake-voice"))), StringComparison.Ordinal);
     }
 
     [Fact]

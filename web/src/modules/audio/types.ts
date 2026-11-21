@@ -88,6 +88,21 @@ export interface BuiltinVoice {
   cloning: boolean
 }
 
+/** A speech model of GET /api/audio/models, with what it can do. */
+export interface SpeechModel {
+  id: string
+  engineId: string
+  sampleRate: number
+  /** Clones a reference voice (an audio clip and its transcript). */
+  cloning: boolean
+  /** Has built-in voices (listed by /voices/builtin). Without them, only reference voices and the default voice. */
+  builtinVoices: boolean
+  /** Takes a voice description (VoiceDesign). */
+  instructions: boolean
+  /** Honors a speaking speed. */
+  speed: boolean
+}
+
 export const EXPORT_FORMATS = ['json', 'text', 'srt', 'vtt', 'dialogue'] as const
 export type ExportFormat = (typeof EXPORT_FORMATS)[number]
 

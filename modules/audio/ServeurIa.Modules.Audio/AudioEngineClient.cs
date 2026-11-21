@@ -16,10 +16,11 @@ public sealed class AudioEngineClient(IScheduler scheduler)
     private static readonly TimeSpan VoicesTtl = TimeSpan.FromMinutes(10);
 
     private readonly Lock _voicesGate = new();
-    private (DateTimeOffset At, IReadOnlyList<Voice> Voices)? _voices;
+    private readonly Dictionary<string, (DateTimeOffset At, IReadOnlyList<Voice> Voices)> _voices = [];
 
-    private Task<Lease> LeaseAsync(Guid accountId, WorkPriority priority, CancellationToken ct) =>
-        scheduler.AcquireAsync(new WorkRequest(Guid.NewGuid(), "audio", null, null, priority, accountId), ct);
+    // The engine is always named: with several audio engines, "any engine of the module" would be the first of the catalog.
+    private Task<Lease> LeaseAsync(Guid accountId, WorkPriority priority, string engineId, string? modelId, CancellationToken ct) =>
+        scheduler.AcquireAsync(new WorkRequest(Guid.NewGuid(), SpeechModels.ModuleId, engineId, modelId, priority, accountId), ct);
 
     /// <summary>Transcribe, then Diarize when asked, in one lease. <paramref name="progress"/> gets (fraction 0..1, stage).</summary>
     public async Task<EngineAnalysis> AnalyzeAsync(
@@ -34,7 +35,7 @@ public sealed class AudioEngineClient(IScheduler scheduler)
         uint? minSpeakers = null,
         uint? maxSpeakers = null, bool splitChannels = false)
     {
-        await using var lease = await LeaseAsync(accountId, priority, ct);
+        await using var lease = await LeaseAsync(accountId, priority, SpeechModels.VoiceEngineId, null, ct);
         using var channel = UdsChannelFactory.Create(lease.Instance.SocketPath);
         var client = new AudioGrpc.AudioClient(channel);
         var weight = diarize ? 0.75 : 1.0;
@@ -119,20 +120,21 @@ public sealed class AudioEngineClient(IScheduler scheduler)
 
     public async Task<EmbedVoiceReply> EmbedAsync(Guid accountId, string path, CancellationToken ct)
     {
-        await using var lease = await LeaseAsync(accountId, WorkPriority.Interactive, ct);
+        await using var lease = await LeaseAsync(accountId, WorkPriority.Interactive, SpeechModels.VoiceEngineId, null, ct);
         using var channel = UdsChannelFactory.Create(lease.Instance.SocketPath);
         return await new AudioGrpc.AudioClient(channel).EmbedVoiceAsync(
             new EmbedVoiceRequest { Audio = new AudioInput { Path = path } },
             cancellationToken: ct);
     }
 
-    /// <summary>Streams chunks; the lease lives as long as the enumeration.</summary>
+    /// <summary>Streams chunks from the routed engine; the lease lives as long as the enumeration.</summary>
     public async IAsyncEnumerable<AudioChunk> SynthesizeAsync(
         Guid accountId,
+        SpeechRoute route,
         SynthesizeRequest request,
         [EnumeratorCancellation] CancellationToken ct)
     {
-        await using var lease = await LeaseAsync(accountId, WorkPriority.Interactive, ct);
+        await using var lease = await LeaseAsync(accountId, WorkPriority.Interactive, route.Model.EngineId, route.ModelId, ct);
         using var channel = UdsChannelFactory.Create(lease.Instance.SocketPath);
         using var call = new AudioGrpc.AudioClient(channel).Synthesize(request, cancellationToken: ct);
         await foreach (var chunk in call.ResponseStream.ReadAllAsync(ct))
@@ -141,24 +143,24 @@ public sealed class AudioEngineClient(IScheduler scheduler)
         }
     }
 
-    /// <summary>Built-in voices of the engine; cached because asking starts the engine.</summary>
-    public async Task<IReadOnlyList<Voice>> ListVoicesAsync(Guid accountId, CancellationToken ct)
+    /// <summary>Built-in voices of an engine; cached per engine because asking starts it.</summary>
+    public async Task<IReadOnlyList<Voice>> ListVoicesAsync(Guid accountId, CancellationToken ct, string engineId = SpeechModels.VoiceEngineId)
     {
         lock (_voicesGate)
         {
-            if (_voices is { } cached && DateTimeOffset.UtcNow - cached.At < VoicesTtl)
+            if (_voices.TryGetValue(engineId, out var cached) && DateTimeOffset.UtcNow - cached.At < VoicesTtl)
             {
                 return cached.Voices;
             }
         }
 
-        await using var lease = await LeaseAsync(accountId, WorkPriority.Interactive, ct);
+        await using var lease = await LeaseAsync(accountId, WorkPriority.Interactive, engineId, null, ct);
         using var channel = UdsChannelFactory.Create(lease.Instance.SocketPath);
         var reply = await new AudioGrpc.AudioClient(channel).ListVoicesAsync(new ListVoicesRequest(), cancellationToken: ct);
         var voices = reply.Voices.ToList();
         lock (_voicesGate)
         {
-            _voices = (DateTimeOffset.UtcNow, voices);
+            _voices[engineId] = (DateTimeOffset.UtcNow, voices);
         }
 
         return voices;

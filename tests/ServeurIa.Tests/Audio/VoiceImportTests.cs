@@ -25,10 +25,10 @@ public sealed class VoiceImportTests : IDisposable
     public VoiceImportTests()
     {
         _factory = new BrainFactory(configure: s => s.AddSingleton<IHostProbe>(new FakeHostProbe(2)));
-        var dir = Path.Combine(_factory.EnginesDir, "fake-audio");
+        var dir = Path.Combine(_factory.EnginesDir, "voice");
         Directory.CreateDirectory(dir);
         var yaml = File.ReadAllText(Path.Combine(FakeEngineProcess.BinDir, "engine.yaml"))
-            .Replace("id: fake-engine", "id: fake-audio", StringComparison.Ordinal)
+            .Replace("id: fake-engine", "id: voice", StringComparison.Ordinal)
             .Replace("module: llm", "module: audio", StringComparison.Ordinal)
             .Replace("{engineDir}", FakeEngineProcess.BinDir.Replace('\\', '/'), StringComparison.Ordinal);
         File.WriteAllText(Path.Combine(dir, "engine.yaml"), yaml);

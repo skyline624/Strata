@@ -6,6 +6,7 @@ import type {
   BuiltinVoice,
   Person,
   ReferenceVoice,
+  SpeechModel,
   SpeechRequest,
   Summary,
   Transcription,
@@ -65,6 +66,8 @@ export interface AudioMockState {
   pendingSummaries: PendingSummary[]
   voices: ReferenceVoice[]
   builtin: BuiltinVoice[]
+  /** Answer of GET /api/audio/models, the default model first. */
+  models: SpeechModel[]
   /** Bodies received by POST /v1/audio/speech. */
   speechCalls: SpeechRequest[]
   /** Text fields received by POST /api/audio/transcriptions. */
@@ -88,6 +91,10 @@ export function audioMock(): AudioMockState {
         { id: 'vivian', language: 'auto', model: 'qwen3-tts-1.7b-customvoice', cloning: false },
         { id: 'ryan', language: 'auto', model: 'qwen3-tts-1.7b-customvoice', cloning: false },
         { id: 'qwen3-clone', language: 'auto', model: 'qwen3-tts-1.7b-base', cloning: true },
+      ],
+      models: [
+        { id: 'qwen3-tts', engineId: 'voice', sampleRate: 24000, cloning: true, builtinVoices: true, instructions: true, speed: true },
+        { id: 'drama-3', engineId: 'drama', sampleRate: 44100, cloning: true, builtinVoices: false, instructions: false, speed: false },
       ],
       speechCalls: [],
       uploads: [],
@@ -388,6 +395,7 @@ export const audioHandlers: HttpHandler[] = [
 
   // ---- voices ----
   // Registered before /voices/:id/audio so "builtin" is never taken for an id.
+  http.get('/api/audio/models', () => HttpResponse.json(audioMock().models)),
   http.get('/api/audio/voices/builtin', () => HttpResponse.json(audioMock().builtin)),
   http.get('/api/audio/voices', () => HttpResponse.json(audioMock().voices)),
   http.post('/api/audio/voices', async ({ request }) => {
