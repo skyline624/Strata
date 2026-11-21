@@ -557,3 +557,19 @@ Si un RTF de 0,75 suffit à l'usage (narration hors ligne), aucune des deux voie
 - **Essai en cours** : la révision du 14 octobre sous llama.cpp. Ses fichiers seront `gguf/drama3-1014-q8.gguf` et `gguf/mmproj-drama3-1014-bf16.gguf`.
 - **Les poids source ont été supprimés** : `weights/drama-3-src` (29 octobre) n'existe plus. Le fork n'en dépend pas, puisqu'il lit les GGUF. La révision qu'il servira reste à choisir.
 - **Si la révision du 14 octobre reste plus plate que le Space sous llama.cpp**, il faut aussi soupçonner les écarts d'échantillonnage du §9.4, figés dans `draw()` et `mtmd_gen_inp_default`. Les essayer aux valeurs de SGLang coûte un patch de quelques lignes.
+
+### Clôture de J6 : test HTTP de bout en bout après le correctif de `--serve` (2026-11-21)
+
+Le test porte sur le binaire du commit `167cdf31e`, recompilé, avec le codec. Une requête clonée (`ouverture`) et une sans clonage (`bilan`) sont envoyées avec la graine 42, d'abord avec 100 % des experts en VRAM, puis avec environ 75 %.
+
+| Experts en VRAM | Requête | HTTP | Durée | caractères/s | Arrêt | RTF client |
+|---|---|---|---|---|---|---|
+| 100 % | clonée | 200 | 28,7 s | 15,9 | EOS | 0,81 |
+| 100 % | sans clonage | 200 | 33,6 s | 14,1 | EOS | 0,57 |
+| ~75 % | clonée | 200 | 28,7 s | 15,9 | EOS | 0,94 |
+| ~75 % | sans clonage | 200 | 33,6 s | 14,1 | EOS | 0,65 |
+
+- **Identité** : les wav sont identiques octet pour octet d'un budget à l'autre.
+- **RTF des requêtes clonées** : il comprend, à la première requête, l'encodage de la référence et le préremplissage du préfixe (aucun cache encore). Au banc, le RTF moyen avec clonage était de 0,59.
+- **Non vérifié par ce test** : le cache du préfixe sur plusieurs requêtes et les garde-fous.
+- **Fichiers** : `parite/http-e2e/`.
