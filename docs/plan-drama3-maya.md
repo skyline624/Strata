@@ -343,7 +343,10 @@ Le fork et llama.cpp lisent **les mêmes GGUF**. Les écarts ne peuvent donc ven
 - **Premier son du fork** (`parite/maya-g1.wav`, prompt f1, graine 1, mode `official`).
   - 157 trames, soit 7,3 s, arrêtées par EOS.
   - **20,6 ms par trame** (13,7 pour le backbone, 6,5 pour la tour), soit un **RTF de 0,44** sans optimisation. Le préremplissage des 42 lignes prend 0,8 s.
-- **Écart à trancher.** En génération, llama.cpp ne passe pas à la tour les codes 2 à 9 de la trame précédente (`extra` = 0), alors qu'il les passe au préremplissage. Le fork, lui, les passe. Il faut vérifier ce que fait SGLang.
+- **Pas d'écart sur `extra`.** On soupçonnait un écart en génération ; il n'existe pas. Le fork, SGLang et llama.cpp passent tous à la couche 0 de la tour les codes 2 à 9 de la trame précédente.
+  - SGLang : `sglang_model.py:229-255`, `audio_decoder.py:289-310` et `:375`.
+  - llama.cpp : `run_tower` envoie le membre `frame` (`mtmd-helper-gen.cpp:3145-3159`).
+  - À la première trame, `extra` vaut 0 dans le fork comme dans llama.cpp.
 
 **Organisation.** Les fixtures (fichiers `.bin` et `.json`) sont rangées hors du dépôt, dans `/mnt/donnees/serveur-ia-dev/drama-3/parite/`. Les tests vivent dans `tests/drama/` et tournent **sur le serveur**, après avoir vérifié que les deux cartes sont libres.
 
