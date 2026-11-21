@@ -348,6 +348,22 @@ Le fork et llama.cpp lisent **les mêmes GGUF**. Les écarts ne peuvent donc ven
   - llama.cpp : `run_tower` envoie le membre `frame` (`mtmd-helper-gen.cpp:3145-3159`).
   - À la première trame, `extra` vaut 0 dans le fork comme dans llama.cpp.
 
+**Résultats de J4, clonage (2026-11-21)**
+
+- **Prompt cloné identique à celui de llama.cpp.** Sur la partie 0, le prompt fait 418 lignes : 183 de texte et 235 de trames de la référence, soit 10,9 s. Toutes les lignes sont identiques à celles que le pipeline de llama.cpp décode.
+- **Cache du préfixe.** Le préfixe fait 301 lignes et occupe 90 Mio de VRAM.
+  - Le préremplissage du préfixe prend 5,95 s, une seule fois par voix. La sauvegarde prend 6 ms et la restauration 1 ms.
+  - Le reste du prompt prend ensuite environ 2 s par texte, contre environ 8 s sans cache.
+  - Après restauration, les logits, `h` et les codes des 3 premières trames sont **identiques bit pour bit** à ceux d'un préremplissage complet.
+- **P3 avec clonage.** Le rejeu porte sur `g2`, 512 trames générées par llama.cpp en mode `llama`.
+  - Token principal : 99,4 %. Têtes : 99,2 à 99,8 %.
+  - **PASS**.
+- **Narration clonée par le fork** (première partie de chacune des 8 sections, mode `official`, graine 1).
+  - Les 8 parties s'arrêtent sur EOS et sont toutes plausibles : 14,3 à 15,9 caractères/s, de 21 à 33 s.
+  - 22,3 ms par trame (14,5 backbone, 7,4 tour), soit un **RTF de 0,48**, préremplissage non compris.
+  - Les wav sont dans `parite/clone/`. **Ils n'ont pas été écoutés.**
+- **Limite.** `maya-drama` ne tokenise pas encore : il lit des fichiers `.rows`. La tokenisation viendra avec le service, en J6.
+
 **Organisation.** Les fixtures (fichiers `.bin` et `.json`) sont rangées hors du dépôt, dans `/mnt/donnees/serveur-ia-dev/drama-3/parite/`. Les tests vivent dans `tests/drama/` et tournent **sur le serveur**, après avoir vérifié que les deux cartes sont libres.
 
 ---
