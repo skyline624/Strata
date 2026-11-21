@@ -369,3 +369,25 @@ Les estimations sont en jours de travail. Les essais GPU demandent que les deux 
 - les GGUF, produits avec les options du §6, iront dans `/mnt/donnees/serveur-ia-dev/drama-3/gguf/`.
 
 Le fork n'utilise pas les GPU tant que ces résultats ne sont pas connus.
+
+### Résultats de J0 (llama.cpp `b019be0` tel quel, 2026-11-21)
+
+- **Fichiers** dans `/mnt/donnees/serveur-ia-dev/drama-3/gguf/` : `drama3-q8.gguf` (39,2 Go) et `mmproj-drama3-bf16.gguf` (3,44 Go).
+- **Lancement** : `llama-server -ngl 99 --split-mode layer --tensor-split 1,1 -c 4096`. VRAM : 23,8 Go sur la carte 0 (mmproj compris) et 18,8 Go sur la carte 1.
+- **Banc** :
+
+  | Mode | Prises plausibles | RTF |
+  |---|---|---|
+  | sans clonage | 24/24 | 0,65 |
+  | avec clonage | 24/24 | 0,75 |
+  | narration complète clonée | 25/25 au premier essai | 0,76 |
+
+- **Verdict au regard du §0** : la fiabilité est acquise, pas la vitesse. **J1 reste en attente** de deux choses : l'écoute de l'utilisateur, et des essais de réglages bon marché de llama.cpp.
+
+**Où llama.cpp perd probablement du temps.** Cette analyse vient de la lecture du code, rien n'a été mesuré.
+- Une trame prend 30 à 35 ms, contre 10 à 14 ms estimées au §3.4.
+- **La tour est un graphe ggml reconstruit et réalloué à chaque ligne.** Le scheduler fait reset, alloc puis compute, sur environ 500 nœuds pour les 13 couches. Le graphe change de forme à chaque ligne, parce que le KV est concaténé sur `pos` lignes : les graphes CUDA ne peuvent donc pas servir.
+- **La position est relue sur le GPU de façon synchrone** à chaque ligne (`ggml_backend_tensor_get(slots[0])`, `mtmd-subcontext.cpp` vers la ligne 2034).
+- **Le token principal est tiré sur le CPU**, après avoir rapatrié les logits.
+- **Avec clonage**, la tour repasse probablement sur toutes les lignes de la référence à chaque requête (`run_prompt_tower`), ce qui expliquerait l'écart de 0,10 entre les deux RTF.
+- **La mesure qui tranche.** `llama-bench -m drama3-q8.gguf -ngl 99 -sm layer -ts 1,1 -p 0 -n 128` donne le temps du backbone seul par token. Si ce temps reste loin des 30 à 35 ms par trame, l'essentiel de l'écart vient de la tour, de l'échantillonnage et du codec. C'est précisément ce que le fork, ou un patch local de la tour dans llama.cpp, peut corriger.
