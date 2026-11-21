@@ -391,3 +391,19 @@ Le fork n'utilise pas les GPU tant que ces résultats ne sont pas connus.
 - **Le token principal est tiré sur le CPU**, après avoir rapatrié les logits.
 - **Avec clonage**, la tour repasse probablement sur toutes les lignes de la référence à chaque requête (`run_prompt_tower`), ce qui expliquerait l'écart de 0,10 entre les deux RTF.
 - **La mesure qui tranche.** `llama-bench -m drama3-q8.gguf -ngl 99 -sm layer -ts 1,1 -p 0 -n 128` donne le temps du backbone seul par token. Si ce temps reste loin des 30 à 35 ms par trame, l'essentiel de l'écart vient de la tour, de l'échantillonnage et du codec. C'est précisément ce que le fork, ou un patch local de la tour dans llama.cpp, peut corriger.
+
+**Mesure (2026-11-21).** `llama-bench ... -sm layer -ts 1/1 -p 0 -n 128 -r 3` donne tg128 = 67,67 t/s, soit **14,8 ms par token pour le cœur du modèle seul**.
+- Sur les environ 35 ms d'une trame, **environ 20 ms** vont donc à la tour, à l'échantillonnage, au codec et aux synchronisations.
+- Avec le seul cœur du modèle, le RTF plancher de llama.cpp serait d'environ 0,32.
+- Les réglages de répartition et flash-attn ne jouent que sur les 14,8 ms : ils sont écartés.
+
+**Estimation du §3.4 revue à la hausse.** Elle supposait 5,6 ms pour le cœur, c'est-à-dire la bande passante pure. Le chiffre de llama.cpp montre que le surcoût des lancements de noyaux et des 30 couches GDN pèse lourd. Une estimation réaliste pour le fork est de **8 à 10 ms pour le cœur et 4 à 5 ms pour la tour**, soit 13 à 16 ms par trame et un **RTF d'environ 0,28 à 0,35**, préremplissage non compris.
+
+**Deux voies si la vitesse compte après l'écoute.**
+
+| Voie | Contenu | RTF visé | Effort | Revers |
+|---|---|---|---|---|
+| A. Patch local de la tour dans llama.cpp | KV de forme fixe avec masque (pour que les graphes CUDA servent), position gardée sur le GPU, tirage du token principal et des codes sur le GPU, cache de la tour sur le préfixe de la voix | ~0,45-0,5 (cœur 14,8 ms + tour ~6-8 ms) | 3-5 j | patchs à reporter sur chaque mise à jour de llama.cpp ; experts tous en VRAM, sans pagination |
+| B. Fork Maya (J1-J6) | §3 à §12 | ~0,28-0,35 | 20-30 j | coût ; la parité reste à prouver |
+
+Si un RTF de 0,75 suffit à l'usage (narration hors ligne), aucune des deux voies n'est nécessaire : il suffit d'intégrer `llama-server` tel quel comme moteur audio.
