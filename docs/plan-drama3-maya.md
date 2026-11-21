@@ -573,3 +573,7 @@ Le test porte sur le binaire du commit `167cdf31e`, recompilé, avec le codec. U
 - **RTF des requêtes clonées** : il comprend, à la première requête, l'encodage de la référence et le préremplissage du préfixe (aucun cache encore). Au banc, le RTF moyen avec clonage était de 0,59.
 - **Non vérifié par ce test** : le cache du préfixe sur plusieurs requêtes et les garde-fous.
 - **Fichiers** : `parite/http-e2e/`.
+
+**Révision servie (2026-11-21).** Maya sert par défaut les poids du **14/10**, ceux du Space officiel (`drama3-1014-q8.gguf` et `mmproj-drama3-1014-bf16.gguf`).
+- **Pourquoi** : à l'écoute, ceux du 29/10 donnaient une voix plus lente et plus monotone que le Space. Avec ceux du 14/10, sur les 3 passages A/B, le débit monte à 20-24 caractères/s, proche du Space.
+- **Tests de parité** : les fixtures P1 à P4 restent celles du 29/10.
