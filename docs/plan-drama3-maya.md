@@ -407,3 +407,8 @@ Le fork n'utilise pas les GPU tant que ces résultats ne sont pas connus.
 | B. Fork Maya (J1-J6) | §3 à §12 | ~0,28-0,35 | 20-30 j | coût ; la parité reste à prouver |
 
 Si un RTF de 0,75 suffit à l'usage (narration hors ligne), aucune des deux voies n'est nécessaire : il suffit d'intégrer `llama-server` tel quel comme moteur audio.
+
+**Écoute (2026-11-21).** Avec les poids du 29 octobre, l'utilisateur trouve llama.cpp un peu plus monotone et plus lent que le Space officiel, qui sert la révision du 14 octobre (`e0a9218`).
+- **Essai en cours** : la révision du 14 octobre sous llama.cpp. Ses fichiers seront `gguf/drama3-1014-q8.gguf` et `gguf/mmproj-drama3-1014-bf16.gguf`.
+- **Les poids source ont été supprimés** : `weights/drama-3-src` (29 octobre) n'existe plus. Le fork n'en dépend pas, puisqu'il lit les GGUF. La révision qu'il servira reste à choisir.
+- **Si la révision du 14 octobre reste plus plate que le Space sous llama.cpp**, il faut aussi soupçonner les écarts d'échantillonnage du §9.4, figés dans `draw()` et `mtmd_gen_inp_default`. Les essayer aux valeurs de SGLang coûte un patch de quelques lignes.
