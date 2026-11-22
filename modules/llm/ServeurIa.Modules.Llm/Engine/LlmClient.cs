@@ -1,8 +1,10 @@
 using System.Runtime.CompilerServices;
+using Google.Protobuf;
 using ServeurIa.Contracts.Llm.V1;
 using ServeurIa.Core.Access;
 using ServeurIa.Core.Llm;
 using ServeurIa.Core.Scheduling;
+using ServeurIa.Modules.Llm.Http;
 
 namespace ServeurIa.Modules.Llm.Engine;
 
@@ -11,7 +13,7 @@ namespace ServeurIa.Modules.Llm.Engine;
 /// Scoped because the account-less overload reads the current request's account. The lease is Interactive: callers are
 /// short requests somebody waits for, and the lease is released as soon as the answer is read.
 /// </summary>
-internal sealed class LlmClient(LlmGateway gateway, ICurrentAccount current) : ILlmClient
+internal sealed class LlmClient(LlmGateway gateway, ModelRouter router, ICurrentAccount current) : ILlmClient
 {
     public IAsyncEnumerable<string> CompleteAsync(string? model, IReadOnlyList<(string role, string text)> messages, int? maxTokens = null, LlmOptions? options = null, CancellationToken ct = default) =>
         CompleteAsync(current.AccountId ?? Guid.Empty, model, messages, maxTokens, options, ct);
@@ -54,6 +56,18 @@ internal sealed class LlmClient(LlmGateway gateway, ICurrentAccount current) : I
         CancellationToken ct = default)
     {
         var request = Build([], maxTokens, options is null ? null : options with { Json = false });
+        if (model is null && messages.Any(m => m.Images is { Count: > 0 }))
+        {
+            try
+            {
+                model = await router.VisionModelAsync(ct);
+            }
+            catch (LlmApiException e)
+            {
+                throw new LlmUnavailableException(e.Message);
+            }
+        }
+
         // JSON mode: the instruction goes to the leading system message, like in CompleteAsync.
         var turns = options?.Json == true
             ? messages.Count > 0 && messages[0].Role == "system"
@@ -63,6 +77,11 @@ internal sealed class LlmClient(LlmGateway gateway, ICurrentAccount current) : I
         foreach (var turn in turns)
         {
             var message = Message(turn.Role, turn.Text);
+            foreach (var image in turn.Images ?? [])
+            {
+                message.Content.Add(new ContentPart { Image = new Image { Data = ByteString.CopyFrom(image.Data), MimeType = image.MimeType } });
+            }
+
             message.ToolCallId = turn.ToolCallId ?? "";
             foreach (var call in turn.ToolCalls ?? [])
             {

@@ -12,6 +12,7 @@ using ServeurIa.Core.Access;
 using ServeurIa.Core.Configuration;
 using ServeurIa.Core.Domain;
 using ServeurIa.Core.Engines;
+using ServeurIa.Core.Llm;
 using ServeurIa.Core.Media;
 using ServeurIa.Core.Scheduling;
 using ServeurIa.Core.Tasks;
@@ -21,6 +22,7 @@ namespace ServeurIa.Modules.Image;
 
 internal sealed record Candidate(Guid Id, string Caption);
 internal sealed record PrepareBody(Guid[] Sources, Guid[]? References);
+internal sealed record CaptionBody(Guid Id, string? Identity);
 internal sealed record TrainBody(string Identity, Candidate[] Candidates, int Steps = 16, string Model = "qwen-image-2.1");
 
 internal sealed class CreativeJobs(IMediaStore media, ITaskService tasks, IScheduler scheduler, IEngineCatalog catalog,
@@ -40,6 +42,33 @@ internal sealed class CreativeJobs(IMediaStore media, ITaskService tasks, ISched
             jobs.Prepare(current.AccountId!.Value, body, ct));
         image.MapPost("/characters/train", (TrainBody body, ICurrentAccount current, CreativeJobs jobs, CancellationToken ct) =>
             jobs.Train(current.AccountId!.Value, body, ct));
+        image.MapPost("/characters/caption", (CaptionBody body, ICurrentAccount current, ILlmClient llm, CreativeJobs jobs, CancellationToken ct) =>
+            jobs.Caption(current.AccountId!.Value, body, llm, ct));
+    }
+
+    private const string CaptionSystem = """
+        You write captions for LoRA training images. Describe only what changes from one picture to the next: the pose, the facial expression, the framing and shot size, the camera angle and the background. Do not describe the character's fixed appearance (face, hair, skin, body, usual outfit): a trigger word stands for it, and you must never write that word or any name. Answer with one short sentence in English, with no quotation marks and nothing else.
+        """;
+
+    // Légende d'une image du dataset par un modèle vision du serveur ; l'utilisateur attend, donc synchrone.
+    private async Task<IResult> Caption(Guid owner, CaptionBody body, ILlmClient llm, CancellationToken ct)
+    {
+        var item = await Input(owner, body.Id, MediaKind.Image, ct);
+        var identity = body.Identity?.Trim();
+        var text = string.IsNullOrEmpty(identity) || identity.Length > 128
+            ? "Caption this image."
+            : $"Caption this image. Trigger word, never to be written: {identity}";
+        LlmReply reply;
+        try
+        {
+            reply = await llm.ChatAsync(owner, null,
+                [new LlmMessage("system", CaptionSystem), new LlmMessage("user", text, Images: [new LlmImage(await File.ReadAllBytesAsync(media.PathOf(item), ct), item.MimeType)])],
+                [], maxTokens: 200, options: new LlmOptions { Temperature = 0.3f, ReasoningOff = true }, ct: ct);
+        }
+        catch (LlmUnavailableException ex) { throw new ImageException(409, ex.Message); }
+        var caption = reply.Text.Trim().Trim('"', '\'', '«', '»', '“', '”').Trim();
+        if (caption.Length == 0) throw new ImageException(502, "Le modèle n’a rien répondu.");
+        return Results.Ok(new { caption = caption.Length > 4000 ? caption[..4000] : caption });
     }
 
     private async Task<MediaAsset> Input(Guid owner, Guid id, MediaKind kind, CancellationToken ct)

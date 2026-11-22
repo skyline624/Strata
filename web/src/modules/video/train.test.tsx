@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { expect, test } from 'vitest'
@@ -54,4 +54,40 @@ test('several images of the computer are imported at once into the dataset', asy
   expect(await screen.findByLabelText(t('video.train.caption', { name: 'axi-1.png' }))).toBeInTheDocument()
   expect(await screen.findByLabelText(t('video.train.caption', { name: 'axi-2.png' }))).toBeInTheDocument()
   expect(uploads).toBe(2)
+})
+
+test('the AI caption fills the field, and an error is shown without touching it', async () => {
+  signInAsAdmin()
+  addMedia('image', { id: 'img-1', originalName: 'renard.png' })
+  const bodies: unknown[] = []
+  let fail = false
+  server.use(
+    http.post('/api/image/characters/caption', async ({ request }) => {
+      bodies.push(await request.json())
+      return fail
+        ? HttpResponse.json({ title: 'No installed language model can read images.' }, { status: 409 })
+        : HttpResponse.json({ caption: 'standing in a forest, looking left' })
+    }),
+  )
+  const user = userEvent.setup()
+  renderApp('/video/train')
+
+  await user.type(await screen.findByLabelText(t('video.train.name')), 'Maya')
+  await user.click(screen.getByRole('button', { name: t('video.train.add') }))
+  await user.click(await screen.findByRole('button', { name: /renard\.png/ }))
+  const field = await screen.findByLabelText(t('video.train.caption', { name: 'renard.png' }))
+  const ai = screen.getByRole('button', { name: t('video.train.captionAi', { name: 'renard.png' }) })
+
+  await user.click(ai)
+  await waitFor(() => { expect(field).toHaveValue('standing in a forest, looking left') })
+  expect(bodies[0]).toEqual({ id: 'img-1', identity: 'Maya' })
+
+  // the bulk button only concerns empty captions: nothing left to do now
+  expect(screen.getByRole('button', { name: t('video.train.captionEmpty') })).toBeDisabled()
+
+  fail = true
+  await user.clear(field)
+  await user.click(screen.getByRole('button', { name: t('video.train.captionEmpty') }))
+  expect(await screen.findByText('No installed language model can read images.')).toBeInTheDocument()
+  expect(field).toHaveValue('')
 })

@@ -11,7 +11,7 @@ namespace ServeurIa.FakeEngine;
 /// <summary>
 /// Deterministic LLM: echoes the last user message word by word. Two directives in the last user message change that:
 /// <c>&lt;reply&gt;text&lt;/reply&gt;</c> answers with <c>text</c> instead of the echo, and <c>[fake:request]</c> answers with a JSON
-/// description of the request received (temperature, stop, reasoning effort, system text).
+/// description of the request received (temperature, stop, reasoning effort, system text, images).
 /// </summary>
 internal sealed partial class FakeLlmService(EngineStateTracker state) : LlmGrpc.LlmBase
 {
@@ -89,6 +89,7 @@ internal sealed partial class FakeLlmService(EngineStateTracker state) : LlmGrpc
                 temperature = request.Sampling is { HasTemperature: true } sampling ? (float?)sampling.Temperature : null,
                 stop = request.Stop,
                 reasoning = request.ReasoningEffort,
+                images = request.Messages.SelectMany(m => m.Content).Where(c => c.PartCase == ContentPart.PartOneofCase.Image).Select(c => new { c.Image.MimeType, c.Image.Data.Length }),
                 system = string.Concat(request.Messages.Where(m => m.Role == Role.System).SelectMany(m => m.Content).Select(c => c.Text)),
             });
         }

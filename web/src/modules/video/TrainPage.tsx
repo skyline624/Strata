@@ -25,6 +25,7 @@ export function TrainPage() {
   const [picking, setPicking] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [captioning, setCaptioning] = useState('') // id of the image being captioned by the AI ('' = none)
   const run = useTaskRun(form.taskId || null, [], 0)
   const cancel = useCancelTask()
   const upload = useUploadMedia()
@@ -35,6 +36,25 @@ export function TrainPage() {
     && form.images.every((i) => i.caption.trim() && i.caption.length <= 4000)
   const change = (id: string, caption: string) => {
     set((d) => ({ ...d, images: d.images.map((i) => (i.id === id ? { ...i, caption } : i)) }))
+  }
+
+  // The server's vision model writes the caption; a failure stops here with its message (no vision model installed, engine down…).
+  async function captionWithAi(list: Image[]) {
+    setError('')
+    try {
+      for (const i of list) {
+        setCaptioning(i.id)
+        const r = await api<{ caption: string }>('/api/image/characters/caption', {
+          method: 'POST',
+          body: { id: i.id, identity: form.identity.trim() || undefined },
+        })
+        change(i.id, r.caption)
+      }
+    } catch (e) {
+      setError(errorMessage(e, t('video.train.captionFailed')))
+    } finally {
+      setCaptioning('')
+    }
   }
 
   // One upload after another: the library deduplicates by content and the order of the dataset stays the order chosen.
@@ -103,6 +123,9 @@ export function TrainPage() {
             <label htmlFor={`cap-${i.id}`}>{t('video.train.caption', { name: i.name })}</label>
             <textarea id={`cap-${i.id}`} className={s.input} maxLength={4000} value={i.caption} onChange={(e) => { change(i.id, e.target.value) }} />
           </div>
+          <Button variant="secondary" loading={captioning === i.id} disabled={!!captioning} onClick={() => void captionWithAi([i])}>
+            {t('video.train.captionAi', { name: i.name })}
+          </Button>
           <Button variant="ghost" onClick={() => { set((d) => ({ ...d, images: d.images.filter((x) => x.id !== i.id) })) }}>
             {t('video.train.remove', { name: i.name })}
           </Button>
@@ -114,6 +137,10 @@ export function TrainPage() {
         </Button>
         <Button variant="secondary" loading={upload.isPending} disabled={form.images.length >= MAX_IMAGES} onClick={() => files.current?.click()}>
           {t('video.train.import')}
+        </Button>
+        <Button variant="secondary" disabled={!!captioning || !form.images.some((i) => !i.caption.trim())}
+          onClick={() => void captionWithAi(form.images.filter((i) => !i.caption.trim()))}>
+          {t('video.train.captionEmpty')}
         </Button>
         <input ref={files} type="file" accept=".png,.jpg,.jpeg,.webp" multiple hidden aria-label={t('video.train.import')}
           onChange={(e) => { const list = [...(e.target.files ?? [])]; e.target.value = ''; void importFiles(list) }} />

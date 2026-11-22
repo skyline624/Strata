@@ -36,7 +36,8 @@ internal sealed class ImageBrain : IDisposable
 
     public void Dispose() => Factory.Dispose();
 
-    private void Write(string id, string module)
+    /// <summary>Declares an engine of <paramref name="module"/> with one model (<paramref name="model"/>, else the engine id).</summary>
+    internal void Write(string id, string module, string? model = null)
     {
         var bin = FakeEngineProcess.BinDir.Replace('\\', '/');
         var dir = Path.Combine(Factory.EnginesDir, id);
@@ -59,7 +60,7 @@ internal sealed class ImageBrain : IDisposable
             profiles:
               normal: { args: [] }
             models:
-              - id: {{id}}
+              - id: {{model ?? id}}
                 repo: test/{{id}}
                 revision: main
                 license: { id: mit }

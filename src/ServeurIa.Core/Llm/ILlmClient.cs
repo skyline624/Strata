@@ -26,11 +26,19 @@ public sealed record LlmTool(string Name, string Description, string ParametersJ
 /// <summary>A call the model made: <see cref="ArgumentsJson"/> is the JSON object of its arguments.</summary>
 public sealed record LlmToolCall(string Id, string Name, string ArgumentsJson);
 
+/// <summary>An image sent to a model that can read images (<see cref="MimeType"/> is <c>image/png</c>, <c>image/jpeg</c>…).</summary>
+public sealed record LlmImage(byte[] Data, string MimeType);
+
+/// <summary>No installed language model can serve the request (for example an image to read and no vision model).</summary>
+public sealed class LlmUnavailableException(string message) : Exception(message);
+
 /// <summary>
 /// One turn of a conversation that may carry tool calls. An assistant turn lists the calls it made (<see cref="ToolCalls"/>);
 /// a tool turn (<c>role</c> = <c>tool</c>) answers one of them (<see cref="ToolCallId"/>) with its result as <see cref="Text"/>.
+/// <see cref="Images"/> go after the text of a user turn; with <c>model</c> null, <see cref="ILlmClient.ChatAsync"/> then picks a model that reads images
+/// (<see cref="LlmUnavailableException"/> when there is none).
 /// </summary>
-public sealed record LlmMessage(string Role, string Text, IReadOnlyList<LlmToolCall>? ToolCalls = null, string? ToolCallId = null);
+public sealed record LlmMessage(string Role, string Text, IReadOnlyList<LlmToolCall>? ToolCalls = null, string? ToolCallId = null, IReadOnlyList<LlmImage>? Images = null);
 
 /// <summary>What a tool-capable completion produced once it is finished.</summary>
 public sealed record LlmReply(string Text, IReadOnlyList<LlmToolCall> ToolCalls, string FinishReason);

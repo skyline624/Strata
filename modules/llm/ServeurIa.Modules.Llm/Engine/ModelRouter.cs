@@ -103,6 +103,17 @@ public sealed class ModelRouter(
     }
 
     /// <summary>
+    /// A model that reads images: one a running engine reports with vision, else the first one whose capabilities are not known yet
+    /// (its engine is not running; it refuses the image if it cannot read it). 409 when every known model is text only.
+    /// </summary>
+    public async Task<string> VisionModelAsync(CancellationToken ct)
+    {
+        var models = await ListAsync(ct);
+        return (models.FirstOrDefault(m => m.Vision == true) ?? models.FirstOrDefault(m => m.Vision is null))?.Id
+            ?? throw new LlmApiException(StatusCodes.Status409Conflict, "No installed language model can read images.");
+    }
+
+    /// <summary>
     /// The model that translates (LibreTranslate routes): the <c>llm.translationModel</c> setting, else the model an LLM engine runs now
     /// (no switch for a translation), else the first model of Strata. Null leaves the choice to <see cref="ResolveAsync"/>.
     /// </summary>
