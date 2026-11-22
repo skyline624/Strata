@@ -408,6 +408,9 @@ class TensorielH3(RepartitionH3):
                         a, b = couper_lora(lora_a, lora_b, coupe, part, couche.out_features, couche.in_features)
                         moitie.loras.append((a.to(moitie.appareil, torch.bfloat16),
                                              b.to(moitie.appareil, torch.bfloat16)))
+                if paires:
+                    couche.lora_A_weights.clear()
+                    couche.lora_B_weights.clear()
         for module in dit.modules():
             if id(module) in coupees:
                 continue
@@ -444,7 +447,8 @@ class TensorielH3(RepartitionH3):
         if self._bornes is None:
             self._bornes = cu_seqlens.tolist()  # une synchronisation par passage du DiT, pas par bloc
         modulations = [bloc.adaln_proj(t_emb)]
-        modulations.append(tuple(self._copier(m, secondaire) for m in modulations[0]))
+        # Les modulations sont propres au bloc : le cache les retiendrait pendant tout le pas.
+        modulations.append(tuple(m.to(secondaire) for m in modulations[0]))
         indices = [combined_indices, self._copier(combined_indices, secondaire)]
         frequences = [rope_freqs, self._copier(rope_freqs, secondaire)]
         if self._sortie is not None and x is self._sortie[0]:
@@ -481,7 +485,9 @@ class TensorielH3(RepartitionH3):
                         continue
                     morceaux = [t[debut:fin].transpose(0, 1).unsqueeze(0) for t in (q, k, v)]
                     sortie[debut:fin] = h3.attention_forward(*morceaux, scale=attn.softmax_scale).squeeze(0).transpose(0, 1)
+                    del morceaux
                 partiels[part] = moities["attn.out_proj"][part](sortie.reshape(total, tetes * dim))
+                del h, qkv, q, k, v, sortie
         partiels = self.echangeur.sommer(partiels)
         for part, appareil in enumerate(self.appareils):
             with torch.cuda.device(appareil):
@@ -490,7 +496,11 @@ class TensorielH3(RepartitionH3):
                 h = h3._modulate_scale_shift(norme(part, "norm2", flux[part]), modulations[part][3],
                                              modulations[part][4], indices[part])
                 porte_mlp, valeur = moities["mlp.fc1"][part](h).chunk(2, dim=-1)
-                partiels[part] = moities["mlp.fc2"][part](torch.nn.functional.silu(porte_mlp) * valeur)
+                activation = torch.nn.functional.silu(porte_mlp)
+                activation.mul_(valeur)
+                del h, porte_mlp, valeur
+                partiels[part] = moities["mlp.fc2"][part](activation)
+                del activation
         partiels = self.echangeur.sommer(partiels)
         for part, appareil in enumerate(self.appareils):
             with torch.cuda.device(appareil):
