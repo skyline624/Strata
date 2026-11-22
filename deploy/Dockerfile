@@ -71,8 +71,9 @@ RUN userdel -r ubuntu 2>/dev/null || true; \
  && chown sia:sia /data /models /engines /import
 
 COPY --from=brain /out/app /opt/serveur-ia/app
-# The NuGet driver ships owner-only execution; the brain runs as sia.
-RUN chmod 755 /opt/serveur-ia/app/.playwright/node/linux-x64/node
+# The NuGet driver ships owner-only execution, and a checkout with owner-only files (umask 077) would copy them as
+# root 600: the brain runs as sia, so everything is made readable.
+RUN chmod -R a+rX /opt/serveur-ia/app && chmod 755 /opt/serveur-ia/app/.playwright/node/linux-x64/node
 COPY --from=web /src/web/dist /opt/serveur-ia/app/wwwroot
 COPY deploy/modules/client.py deploy/modules/worker.py /opt/serveur-ia/app/module-workers/
 COPY --from=sdk /wheels /opt/serveur-ia/app/sdk
