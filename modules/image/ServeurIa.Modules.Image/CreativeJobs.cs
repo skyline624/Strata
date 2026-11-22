@@ -28,6 +28,10 @@ internal sealed class CreativeJobs(IMediaStore media, ITaskService tasks, ISched
 {
     private static string Scripts => Path.Combine(AppContext.BaseDirectory, "creative");
 
+    // Moteurs fictifs qui ne servent qu'à réserver des cartes (engine.py est vide) : une carte, ou les deux (modules/image/creative-dual).
+    private const string OneGpu = "image-creative";
+    private const string TwoGpus = "image-creative-dual";
+
     internal static void Map(RouteGroupBuilder image)
     {
         image.MapPost("/scenes/{id:guid}/render", (Guid id, ICurrentAccount current, CreativeJobs jobs, CancellationToken ct) =>
@@ -143,7 +147,9 @@ internal sealed class CreativeJobs(IMediaStore media, ITaskService tasks, ISched
             _ => throw new ImageException(400, "Modèle d’entraînement inconnu.")
         };
         var engine = catalog.Find(engineId) ?? throw new ImageException(503, "Moteur d’entraînement indisponible.");
-        return await Start(owner, "lora-training", async (work, start, token) =>
+        // L'entraînement H3 tient sur les deux cartes (torchrun) ; LTX et Qwen restent sur une seule, le minimum du manifeste
+        // étant ce que l'ordonnanceur réserve (le maximum ne sert qu'à partir de 0).
+        return await Start(owner, "lora-training", engineId == "video-h3" ? TwoGpus : OneGpu, async (work, start, token) =>
         {
             await File.WriteAllTextAsync(Path.Combine(work, "dataset.json"), JsonSerializer.Serialize(dataset), token);
             start.FileName = Path.Combine(engine.EngineDir, ".venv", "bin", "python");
@@ -185,19 +191,19 @@ internal sealed class CreativeJobs(IMediaStore media, ITaskService tasks, ISched
         }, ct);
     }
 
-    private async Task<IResult> Start(Guid owner, string kind, Func<string, ProcessStartInfo, CancellationToken, Task<string>> execute, CancellationToken ct)
+    private async Task<IResult> Start(Guid owner, string kind, string reservation, Func<string, ProcessStartInfo, CancellationToken, Task<string>> execute, CancellationToken ct)
     {
         var task = await tasks.CreateAsync(owner, ImageModels.Module, kind, TaskPriority.Batch, ct);
         tasks.Run(task.Id, async (progress, token) =>
         {
             await progress.ReportAsync(0, 1, "En attente du GPU");
-            await using var lease = await scheduler.AcquireAsync(new WorkRequest(task.Id, ImageModels.Module, "image-creative", null, WorkPriority.Batch, owner), token);
+            await using var lease = await scheduler.AcquireAsync(new WorkRequest(task.Id, ImageModels.Module, reservation, null, WorkPriority.Batch, owner), token);
             var work = media.NewScratchPath(".creative");
             Directory.CreateDirectory(work);
             try
             {
                 var start = new ProcessStartInfo { UseShellExecute = false, WorkingDirectory = work };
-                start.Environment["CUDA_VISIBLE_DEVICES"] = lease.Gpus.Single().ToString(CultureInfo.InvariantCulture);
+                start.Environment["CUDA_VISIBLE_DEVICES"] = string.Join(',', lease.Gpus.Select(g => g.ToString(CultureInfo.InvariantCulture)));
                 start.Environment["HF_HUB_OFFLINE"] = "1";
                 start.Environment["TRANSFORMERS_OFFLINE"] = "1";
                 await progress.ReportAsync(0, 1, kind);

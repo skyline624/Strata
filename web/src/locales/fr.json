@@ -1193,10 +1193,32 @@
         "title": "Montage",
         "lead": "Assemblez vos plans, choisissez les transitions et la musique, puis lancez le rendu."
       },
+      "train": {
+        "title": "Entraînement",
+        "lead": "Entraînez une LoRA MiniMax H3 ou LTX 2.5 à partir de vos images légendées."
+      },
       "guided": {
         "title": "Réalisation",
         "lead": "Découpez le scénario, réalisez les plans et assemblez les prises choisies."
       }
+    },
+    "train": {
+      "help": "La LoRA entraînée sera ensuite disponible dans l’onglet Créer.",
+      "name": "Nom de la LoRA",
+      "model": "Modèle",
+      "steps": "Nombre de pas",
+      "stepsRange": "Entre 1 et 2000.",
+      "dataset": "Images du dataset ({{count}})",
+      "caption": "Légende de {{name}}",
+      "remove": "Retirer {{name}}",
+      "add": "Ajouter une image",
+      "pick": "Choisir une image",
+      "go": "Entraîner",
+      "progress": "Entraînement",
+      "done": "LoRA « {{name}} » créée.",
+      "toCreate": "Ouvrir Créer",
+      "cancelled": "Entraînement annulé.",
+      "failed": "L’entraînement a échoué."
     },
     "activity": {
       "running": "Génération · {{pct}} %",

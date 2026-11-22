@@ -50,6 +50,7 @@ export function VideoPage() {
         { key: 'guided', icon: 'folder' },
         { key: 'library', icon: 'folder', count: library.items.length },
         { key: 'montage', icon: 'scissors' },
+        { key: 'train', icon: 'sliders' },
       ]}
     />
   )

@@ -1,6 +1,7 @@
 """Prépare les exemples vidéo puis entraîne un adaptateur avec le moteur sélectionné."""
 import csv
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -48,17 +49,22 @@ def train(work, model, steps):
                 with Image.open(row["image"]) as source:
                     ImageOps.fit(source.convert("RGB"), (512, 512), method=Image.Resampling.LANCZOS).save(media)
                 writer.writerow(dict(video=media.name, prompt=row["prompt"]))
-    base = [sys.executable, str(Path(__file__).with_name(f"lanceur_entrainement_{family}.py")), "--lora_base_model", "dit",
+    base = [str(Path(__file__).with_name(f"lanceur_entrainement_{family}.py")), "--lora_base_model", "dit",
             "--lora_target_modules", targets, "--lora_rank", "8", "--remove_prefix_in_ckpt", "pipe.dit.",
             "--use_gradient_checkpointing", "--height", "512", "--width", "512", "--num_frames", "5" if h3 else "1",
             "--data_file_keys", "video,input_audio" if h3 else "video", *options]
     cache = work / "cache"
-    subprocess.run(base + ["--task", "sft:data_process", "--dataset_base_path", str(work), "--dataset_metadata_path",
+    # Plusieurs cartes réservées : l'entraînement passe sous torchrun, un processus par carte (les lanceurs gardent à chacun
+    # sa carte). Le calcul des caches reste sur la première carte, en un seul processus.
+    cartes = [c for c in os.environ.get("CUDA_VISIBLE_DEVICES", "").split(",") if c.strip()]
+    lancement = [sys.executable, "-m", "torch.distributed.run", "--standalone", "--nproc_per_node", str(len(cartes))] if len(cartes) > 1 else [sys.executable]
+    une_carte = {**os.environ, "CUDA_VISIBLE_DEVICES": cartes[0]} if len(cartes) > 1 else None
+    subprocess.run([sys.executable] + base + ["--task", "sft:data_process", "--dataset_base_path", str(work), "--dataset_metadata_path",
                            str(work / "metadata.csv"), "--model_paths", json.dumps(list(map(str, weights))),
-                           "--offload_models", f"{encoder},{dit}", "--output_path", str(cache)], check=True)
+                           "--offload_models", f"{encoder},{dit}", "--output_path", str(cache)], check=True, env=une_carte)
     repeat = (steps + len(rows) - 1) // len(rows)
     output = work / "sortie"
-    subprocess.run(base + ["--task", "sft:train", "--dataset_base_path", str(cache), "--dataset_repeat", str(repeat),
+    subprocess.run(lancement + base + ["--task", "sft:train", "--dataset_base_path", str(cache), "--dataset_repeat", str(repeat),
                            "--num_epochs", "1", "--model_paths", json.dumps([str(dit)]), "--learning_rate", "0.0001",
                            "--save_steps", str(repeat * len(rows)), "--use_gradient_checkpointing_offload",
                            "--find_unused_parameters", "--output_path", str(output)], check=True)

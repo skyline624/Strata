@@ -1193,10 +1193,32 @@
         "title": "Montage",
         "lead": "Assemble your shots, choose transitions and music, then start the render."
       },
+      "train": {
+        "title": "Training",
+        "lead": "Train a MiniMax H3 or LTX 2.5 LoRA from your captioned images."
+      },
       "guided": {
         "title": "Direction",
         "lead": "Break down the script, direct shots and assemble selected takes."
       }
+    },
+    "train": {
+      "help": "The trained LoRA will then be available in the Create tab.",
+      "name": "LoRA name",
+      "model": "Model",
+      "steps": "Training steps",
+      "stepsRange": "Between 1 and 2000.",
+      "dataset": "Dataset images ({{count}})",
+      "caption": "Caption of {{name}}",
+      "remove": "Remove {{name}}",
+      "add": "Add an image",
+      "pick": "Choose an image",
+      "go": "Train",
+      "progress": "Training",
+      "done": "LoRA “{{name}}” created.",
+      "toCreate": "Open Create",
+      "cancelled": "Training cancelled.",
+      "failed": "Training failed."
     },
     "activity": {
       "running": "Generating · {{pct}} %",

@@ -2,6 +2,9 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
+using ServeurIa.Tests.Brain;
+using ServeurIa.Tests.Engines;
+using ServeurIa.Tests.Image;
 
 namespace ServeurIa.Tests.Video;
 
@@ -44,5 +47,45 @@ public sealed class CreativeApiTests : IDisposable
         var response = await admin.PostAsync("/api/media", form);
         if (external) Assert.Equal(HttpStatusCode.UnsupportedMediaType, response.StatusCode);
         else Assert.Equal("model", (await VideoBrain.Json(response)).GetProperty("kind").GetString());
+    }
+
+    [Fact]
+    public async Task H3TrainingReservesBothCardsAndLtxOnlyOne()
+    {
+        // Les moteurs sont de faux moteurs ; l'entraînement lui-même échoue (pas de venv) mais le bail est pris avant.
+        var bin = FakeEngineProcess.BinDir.Replace('\\', '/');
+        foreach (var (id, module, gpus) in new[] { ("video-h3", "video", 0), ("video-ltx", "video", 0), ("image-creative-dual", "image", 2), ("image-creative", "image", 1) })
+        {
+            var dir = Path.Combine(brain.Factory.EnginesDir, id);
+            Directory.CreateDirectory(dir);
+            File.WriteAllText(Path.Combine(dir, "engine.yaml"), $$"""
+                id: {{id}}
+                module: {{module}}
+                version: 0.1.0
+                runtime:
+                  kind: dotnet
+                  command: ["dotnet", "{{bin}}/ServeurIa.FakeEngine.dll", "--socket", "{socket}"]
+                  workingDir: "{{bin}}"
+                requirements:
+                  gpus: { min: {{gpus}}, max: {{gpus}} }
+                  vramMibPerGpu: 0
+                  hostRamMib: 256
+                  startupTimeoutSeconds: 30
+                profiles:
+                  normal: { args: [] }
+                models: []
+                """);
+        }
+
+        using var admin = await brain.Factory.AdminAsync();
+        var image = await VideoBrain.ImportAsync(admin, await ImageBrain.TempPngAsync());
+        foreach (var (model, engine, cards) in new[] { ("minimax-h3", "image-creative-dual", 2), ("ltx-2.5", "image-creative", 1) })
+        {
+            var body = new { identity = "perso", candidates = new[] { new { id = image, caption = "portrait" } }, steps = 1, model };
+            Assert.Equal(HttpStatusCode.Accepted, (await admin.PostAsJsonAsync("/api/image/characters/train", body)).StatusCode);
+            Assert.True(await BrainFactory.WaitUntil(() => Task.FromResult(
+                brain.Scheduler.Snapshot.Instances.Any(i => i.EngineId == engine && i.Gpus.Count == cards))), $"{model}: no {engine} instance on {cards} card(s)");
+            Assert.True(await brain.WaitUntilLeasesAreFreeAsync());
+        }
     }
 }
