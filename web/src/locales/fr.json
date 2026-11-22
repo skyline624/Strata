@@ -1213,6 +1213,8 @@
       "remove": "Retirer {{name}}",
       "add": "Ajouter une image",
       "pick": "Choisir une image",
+      "import": "Importer des images du PC",
+      "importFailed": "Import de {{name}} impossible.",
       "go": "Entraîner",
       "progress": "Entraînement",
       "done": "LoRA « {{name}} » créée.",

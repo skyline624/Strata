@@ -36,3 +36,22 @@ test('training sends the identity, model, steps and captioned images', async () 
   await screen.findByRole('status')
   expect(body).toEqual({ model: 'ltx-2.5', identity: 'Maya', candidates: [{ id: 'img-1', caption: 'un renard roux' }], steps: 16 })
 })
+
+test('several images of the computer are imported at once into the dataset', async () => {
+  signInAsAdmin()
+  // jsdom loses the file name in multipart bodies, so each upload gets its own name here.
+  let uploads = 0
+  server.use(http.post('/api/media', () => {
+    uploads += 1
+    return HttpResponse.json(addMedia('image', { originalName: `axi-${uploads}.png` }), { status: 201 })
+  }))
+  const user = userEvent.setup()
+  renderApp('/video/train')
+
+  const input = await screen.findByLabelText(t('video.train.import'), { selector: 'input' })
+  await user.upload(input, [new File(['a'], 'axi-1.png', { type: 'image/png' }), new File(['b'], 'axi-2.png', { type: 'image/png' })])
+
+  expect(await screen.findByLabelText(t('video.train.caption', { name: 'axi-1.png' }))).toBeInTheDocument()
+  expect(await screen.findByLabelText(t('video.train.caption', { name: 'axi-2.png' }))).toBeInTheDocument()
+  expect(uploads).toBe(2)
+})

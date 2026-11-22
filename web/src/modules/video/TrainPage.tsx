@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { api, errorMessage } from '../../api/client'
@@ -7,7 +7,7 @@ import { Button } from '../../ui/Button'
 import { SelectField, TextField } from '../../ui/Fields'
 import { Notice } from '../../ui/Notice'
 import { Progress } from '../../ui/Progress'
-import { mediaName } from '../media/api'
+import { mediaName, useUploadMedia } from '../media/api'
 import { useDraft } from '../media/draft'
 import { MediaPicker } from '../media/MediaPicker'
 import { MediaThumb } from '../media/MediaThumb'
@@ -27,12 +27,28 @@ export function TrainPage() {
   const [error, setError] = useState('')
   const run = useTaskRun(form.taskId || null, [], 0)
   const cancel = useCancelTask()
+  const upload = useUploadMedia()
+  const files = useRef<HTMLInputElement>(null)
   const result = run.task?.resultJson ? (JSON.parse(run.task.resultJson) as { name?: string }) : null
   const stepsOk = Number.isInteger(form.steps) && form.steps >= 1 && form.steps <= 2000
   const valid = !!form.identity.trim() && form.identity.length <= 128 && stepsOk && form.images.length > 0
     && form.images.every((i) => i.caption.trim() && i.caption.length <= 4000)
   const change = (id: string, caption: string) => {
     set((d) => ({ ...d, images: d.images.map((i) => (i.id === id ? { ...i, caption } : i)) }))
+  }
+
+  // One upload after another: the library deduplicates by content and the order of the dataset stays the order chosen.
+  async function importFiles(list: File[]) {
+    setError('')
+    for (const file of list) {
+      try {
+        const m = await upload.mutateAsync(file)
+        set((d) => (d.images.some((i) => i.id === m.id) || d.images.length >= MAX_IMAGES
+          ? d : { ...d, images: [...d.images, { id: m.id, name: mediaName(m), caption: '' }] }))
+      } catch (e) {
+        setError(errorMessage(e, t('video.train.importFailed', { name: file.name })))
+      }
+    }
   }
 
   async function train() {
@@ -96,6 +112,11 @@ export function TrainPage() {
         <Button icon="plus" variant="secondary" disabled={form.images.length >= MAX_IMAGES} onClick={() => { setPicking(true) }}>
           {t('video.train.add')}
         </Button>
+        <Button variant="secondary" loading={upload.isPending} disabled={form.images.length >= MAX_IMAGES} onClick={() => files.current?.click()}>
+          {t('video.train.import')}
+        </Button>
+        <input ref={files} type="file" accept=".png,.jpg,.jpeg,.webp" multiple hidden aria-label={t('video.train.import')}
+          onChange={(e) => { const list = [...(e.target.files ?? [])]; e.target.value = ''; void importFiles(list) }} />
       </div>
       <MediaPicker
         open={picking}
