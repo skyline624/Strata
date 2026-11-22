@@ -22,10 +22,11 @@ runtime:
   workingDir: "{engineDir}"
   env:
     PYTORCH_CUDA_ALLOC_CONF: "expandable_segments:True"
+    SERVEURIA_VIDEO_PLACEMENT: "reparti"
     HF_HUB_OFFLINE: "1"
     TOKENIZERS_PARALLELISM: "false"
 requirements:
-  gpus: { min: 1, max: 2 }
+  gpus: { min: 2, max: 2 }
   vramMibPerGpu: 22000
   hostRamMib: 16000
   minComputeCapability: "8.0"

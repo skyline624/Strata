@@ -125,7 +125,7 @@ class LtxEngine:
     def load(self) -> None:
         media.require_ffmpeg()
         self._files = check_weights(self._paths, LTX_FILES)
-        require_cuda(1)
+        require_cuda(2 if self._placement == "reparti" else 1)
         install_patches()
         self._tokenizer_dir = self._paths.resolve_dir((LTX_TOKENIZER, LTX_TOKENIZER_CONFIG))
         order = [LTX_DIT, LTX_TEXT_ENCODER, LTX_POST_MODULES, LTX_VIDEO_VAE, LTX_UPSAMPLER, LTX_AUDIO_VAE]
@@ -158,7 +158,7 @@ class LtxEngine:
         return GenerationOutput(plan.width, plan.height, plan.output_frames, FPS, plan.seed, job.metrics)
 
     def _staged(self, job: Job, name: str, run):
-        """Run a stage; if a split placement runs out of memory, free everything and redo it on one card."""
+        """Run a stage, allowing a one-card retry only in auto placement."""
         import torch
 
         self._used_split = False
@@ -166,7 +166,7 @@ class LtxEngine:
             return run(self._placement == "mono")
         except (torch.OutOfMemoryError, RepartitionIndisponible) as error:
             failure = error
-        if not self._used_split:
+        if self._placement != "auto" or not self._used_split:
             raise failure
         log.warning("%s: split placement failed (%s); retrying on one card", name, type(failure).__name__)
         job.metrics.setdefault("fallbacks", []).append({"stage": name, "reason": f"{type(failure).__name__}: {failure}"})
