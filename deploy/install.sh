@@ -62,14 +62,14 @@ if [ "$fail" = 0 ]; then
 fi
 
 ram_gib=$(awk '/MemTotal/ {printf "%d", $2/1048576}' /proc/meminfo)
-if [ "$ram_gib" -ge 80 ]; then ok "RAM ${ram_gib} GiB (enough for Strata and Maya)"
-elif [ "$ram_gib" -ge 16 ]; then warn "RAM ${ram_gib} GiB: fine for the Audio module; Strata needs about 72 GiB and Maya 64 GiB"
+if [ "$ram_gib" -ge 80 ]; then ok "RAM ${ram_gib} GiB (enough for Maya and Inkling)"
+elif [ "$ram_gib" -ge 16 ]; then warn "RAM ${ram_gib} GiB: fine for the Audio module; Maya needs about 64 GiB"
 else bad "RAM ${ram_gib} GiB: not enough, the voice engine alone wants 8 GiB"; fi
 
 mkdir -p "$home"
 free_gib=$(df -BG --output=avail "$home" | tail -n 1 | tr -dc '0-9')
 if [ "$free_gib" -ge 150 ]; then ok "disk: ${free_gib} GiB free in $home"
-elif [ "$free_gib" -ge 30 ]; then warn "disk: ${free_gib} GiB free in $home (Strata's weights alone are 83 GB; the voice models 2.7 GB)"
+elif [ "$free_gib" -ge 30 ]; then warn "disk: ${free_gib} GiB free in $home (allow room for Maya or Inkling weights and their runtimes)"
 else bad "disk: only ${free_gib} GiB free in $home"; fi
 
 [ "$fail" = 0 ] || { echo "Fix the failures above and run this script again."; exit 1; }

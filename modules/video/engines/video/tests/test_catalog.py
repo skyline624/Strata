@@ -1,4 +1,4 @@
-"""Model file lookup, and the catalog against the two engine.yaml (no yaml library needed)."""
+"""Model file lookup and the H3 model catalog against its manifest."""
 
 import json
 import re
@@ -25,42 +25,35 @@ def manifest_files(family: str) -> dict[tuple[str, str], int]:
     return files
 
 
-@pytest.mark.parametrize(("family", "table"), [("h3", catalog.H3_FILES), ("ltx", catalog.LTX_FILES)])
-def test_catalog_files_are_in_the_manifest_with_the_same_size(family, table):
-    manifest = manifest_files(family)
-    for file in table:
+def test_catalog_files_are_in_the_manifest_with_the_same_size():
+    manifest = manifest_files("h3")
+    for file in catalog.H3_FILES:
         assert manifest.get((file.model, file.path)) == file.bytes, file
 
 
 def test_every_manifest_file_is_known_to_the_catalog():
-    known = {(f.model, f.path) for f in (*catalog.H3_FILES, *catalog.LTX_FILES, catalog.H3_TURBO_LORA)}
-    for family in ("h3", "ltx"):
-        assert set(manifest_files(family)) <= known
+    known = {(f.model, f.path) for f in (*catalog.H3_FILES, catalog.H3_TURBO_LORA)}
+    assert set(manifest_files("h3")) <= known
 
 
 def test_manifest_models_have_one_repo_and_revision_each():
-    for family in ("h3", "ltx"):
-        text = (ROOT / family / "engine.yaml").read_text(encoding="utf-8")
-        assert text.count("  - id: ") == text.count("    repo: ") == text.count("    revision: ")
-        assert re.search(r"^id: video-" + family + r"$", text, re.M)
-        assert re.search(r"^module: video$", text, re.M)
+    text = (ROOT / "h3" / "engine.yaml").read_text(encoding="utf-8")
+    assert text.count("  - id: ") == text.count("    repo: ") == text.count("    revision: ")
+    assert re.search(r"^id: video-h3$", text, re.M)
+    assert re.search(r"^module: video$", text, re.M)
 
 
 def test_manifest_requirements_match_the_spec():
     h3 = (ROOT / "h3" / "engine.yaml").read_text(encoding="utf-8")
-    ltx = (ROOT / "ltx" / "engine.yaml").read_text(encoding="utf-8")
-    assert "gpus: { min: 2, max: 2 }" in h3 and "gpus: { min: 1, max: 2 }" in ltx
-    assert "hostRamMib: 32000" in h3 and "hostRamMib: 16000" in ltx  # measured on the server, see the manifests
-    for text in (h3, ltx):
-        assert "vramMibPerGpu: 22000" in text
-        assert "maxConcurrency: 1" in text and "startupTimeoutSeconds: 600" in text
-        assert "kind: python-venv" in text
+    assert "gpus: { min: 2, max: 2 }" in h3
+    assert "hostRamMib: 32000" in h3  # measured on the server, see the manifest
+    assert "vramMibPerGpu: 22000" in h3
+    assert "maxConcurrency: 1" in h3 and "startupTimeoutSeconds: 600" in h3
+    assert "kind: python-venv" in h3
 
 
-def test_ltx_manifest_uses_the_official_dit_not_the_remix():
-    text = (ROOT / "ltx" / "engine.yaml").read_text(encoding="utf-8")
-    assert "ltx-2.5-22b-distilled-transformer-comfy-int8-convrot.safetensors" in text
-    assert "Stuubs/" not in text and "repo: Lightricks/LTX-2.5" in text
+def test_only_h3_is_published_as_a_video_engine():
+    assert list(ROOT.glob("*/engine.yaml")) == [ROOT / "h3" / "engine.yaml"]
 
 
 def test_requirements_pin_the_studio_sequences_stack():

@@ -231,7 +231,7 @@ function createSearchMock(): SearchMock {
       searxng: { configured: true, reachable: true, error: null, engines: ENGINES },
       browser: { configured: true, reachable: true, state: 'Ready' },
       recentUnresponsiveEngines: [],
-      llm: { model: 'ista-iq3s', state: 'Ready' },
+      llm: { model: 'glm-5.3-flash', state: 'Ready' },
     },
     settings: { respectRobots: true, requestsPerMinute: 120, hostIntervalMs: 1000, retentionDays: 90, browserEnabled: true },
     calls: { research: [], query: [], fetch: [] },
@@ -272,7 +272,7 @@ export function setBrowser(state: 'ok' | 'down' | 'absent'): void {
 }
 
 export function setLlm(state: SearchHealth['llm']['state']): void {
-  searchMock().health.llm = { model: state === 'Unavailable' ? null : 'ista-iq3s', state }
+  searchMock().health.llm = { model: state === 'Unavailable' ? null : 'glm-5.3-flash', state }
 }
 
 const citedIn = (answer: string) => new Set([...answer.matchAll(/\[(\d{1,4}(?:\s*[,;]\s*\d{1,4})*)\]/g)].flatMap((m) => (m[1] ?? '').split(/[,;]/).map(Number)))

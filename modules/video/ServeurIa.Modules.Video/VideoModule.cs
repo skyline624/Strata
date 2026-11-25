@@ -16,7 +16,7 @@ using ServeurIa.Modules.Video.Domain;
 namespace ServeurIa.Modules.Video;
 
 /// <summary>
-/// Video: sequences (MiniMax H3, LTX), montages and the ref2va prompt helper. Files live in the shared media library
+/// Video: sequences (MiniMax H3), montages and the ref2va prompt helper. Files live in the shared media library
 /// (<c>/api/media</c>). Generation reaches engines only through the scheduler; montages are ffmpeg on the CPU.
 /// </summary>
 public sealed class VideoModule : IBrainModule

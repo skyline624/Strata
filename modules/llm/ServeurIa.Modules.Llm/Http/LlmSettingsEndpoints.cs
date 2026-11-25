@@ -6,7 +6,7 @@ namespace ServeurIa.Modules.Llm.Http;
 
 public sealed record LlmSettingsView(string? TranslationModel, int ResponsesRetentionDays);
 
-/// <summary>Null leaves a value as it is; an empty <see cref="TranslationModel"/> clears it (translation then uses the running model, else Strata).</summary>
+/// <summary>Null leaves a value as it is; an empty <see cref="TranslationModel"/> restores selection from the running engine or active catalog.</summary>
 public sealed record UpdateLlmSettings(string? TranslationModel, int? ResponsesRetentionDays);
 
 /// <summary><c>/api/llm/settings</c> (admin): the model that translates for the LibreTranslate routes, and how long stored Responses are kept.</summary>

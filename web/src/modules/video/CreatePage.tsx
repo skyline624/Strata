@@ -73,7 +73,7 @@ export function CreatePage() {
   const presets = presetsFor(model?.id ?? '')
   const p = plan(model?.id ?? '', caps, { w: d.w, h: d.h, seconds: d.seconds, steps: d.steps })
   const busy = start.isPending || (run !== null && runView.active)
-  const blocked = !model || gate.blocked
+  const blocked = !model || gate.blocked || (locked && model.id !== d.model)
   const refCount = Object.values(d.refs).filter(Boolean).length
 
   const videos = useMedia('video')

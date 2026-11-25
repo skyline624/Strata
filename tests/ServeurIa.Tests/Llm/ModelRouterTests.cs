@@ -134,4 +134,12 @@ public class ModelRouterTests
         var (empty, _, _) = NewRouter();
         Assert.Equal(503, (await Assert.ThrowsAsync<LlmApiException>(() => empty.ResolveAsync(" ", default))).Status);
     }
+
+    [Fact]
+    public async Task TranslationUsesTheCatalogWhenNeitherEngineIsRunning()
+    {
+        var (router, _, _) = NewRouter(Engine("inkling", 2, "inkling-2-mini"), Engine("maya", 2, "glm-5.3-flash"));
+
+        Assert.Equal("glm-5.3-flash", await router.TranslationModelAsync(default));
+    }
 }

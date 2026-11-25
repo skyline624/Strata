@@ -49,9 +49,9 @@ describe('dashboard', () => {
     const vram = screen.getAllByRole('progressbar', { name: t('dashboard.vramOf', { name: 'NVIDIA GeForce RTX 3090' }) })
     expect(vram[0]).toHaveAttribute('aria-valuenow', '21200')
     expect(screen.getByText('67 °C')).toBeInTheDocument()
-    // card 0 is held by the strata engine, card 1 is free
+    // card 0 is held by the inkling engine, card 1 is free
     const engines = await screen.findByRole('region', { name: t('dashboard.engines') })
-    expect(within(engines).getByText('strata')).toBeInTheDocument()
+    expect(within(engines).getByText('inkling')).toBeInTheDocument()
     expect(screen.getByText(t('dashboard.free'))).toBeInTheDocument()
     expect(await screen.findByText(t('dashboard.priority.Batch'), { exact: false })).toBeInTheDocument()
     expect(screen.getByRole('radio', { name: 'normal' })).toBeChecked()
@@ -86,12 +86,12 @@ describe('dashboard', () => {
     signInAsAdmin()
     const user = userEvent.setup()
     renderApp('/')
-    await user.click(await screen.findByRole('button', { name: t('dashboard.unloadAria', { engine: 'strata' }) }))
+    await user.click(await screen.findByRole('button', { name: t('dashboard.unloadAria', { engine: 'inkling' }) }))
     const dialog = await screen.findByRole('dialog')
     expect(db.scheduler.instances[0]?.state).toBe('Ready') // nothing sent before the confirmation
     await user.click(within(dialog).getByRole('button', { name: t('dashboard.unload') }))
 
-    expect(await screen.findByText(t('dashboard.unloadRequested', { engine: 'strata' }))).toBeInTheDocument()
+    expect(await screen.findByText(t('dashboard.unloadRequested', { engine: 'inkling' }))).toBeInTheDocument()
     expect(db.scheduler.instances[0]).toMatchObject({ state: 'Stopping', stopReason: 'Manual' })
   })
 
@@ -99,7 +99,7 @@ describe('dashboard', () => {
     signInAsAdmin()
     const user = userEvent.setup()
     renderApp('/')
-    const unload = t('dashboard.unloadAria', { engine: 'strata' })
+    const unload = t('dashboard.unloadAria', { engine: 'inkling' })
     await user.click(await screen.findByRole('button', { name: unload }))
     db.scheduler.instances[0] = { ...(db.scheduler.instances[0] as EngineInstanceInfo), activeLeases: 1 } // a request arrived since
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: t('dashboard.unload') }))
@@ -126,15 +126,15 @@ describe('dashboard', () => {
     emitSse('/api/scheduler/events', { ...db.scheduler, instances: [stopping] })
 
     expect(await screen.findByText(`(${t('dashboard.stopReason.Idle')})`)).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: t('dashboard.unloadAria', { engine: 'strata' }) })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: t('dashboard.unloadAria', { engine: 'inkling' }) })).not.toBeInTheDocument()
   })
 
   test('a plain user sees the engines but cannot unload them', async () => {
     db.accounts.push({ id: 'u1', userName: 'bob', password: 'x', role: 'User', createdAt: new Date().toISOString() })
     db.session = { id: 'u1', userName: 'bob', role: 'User', createdAt: new Date().toISOString() }
     renderApp('/')
-    expect(await within(await screen.findByRole('region', { name: t('dashboard.engines') })).findByText('strata')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: t('dashboard.unloadAria', { engine: 'strata' }) })).not.toBeInTheDocument()
+    expect(await within(await screen.findByRole('region', { name: t('dashboard.engines') })).findByText('inkling')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: t('dashboard.unloadAria', { engine: 'inkling' }) })).not.toBeInTheDocument()
   })
 
   test('points back to an unfinished setup', async () => {

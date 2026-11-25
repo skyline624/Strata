@@ -8,7 +8,7 @@ Importing files you already have does not ask again: the terms still apply to yo
 
 | Engine | Model | Licence | What to know |
 |---|---|---|---|
-| strata | Qwen3.8-Flash-Next, IQ3_S (ISTA-DASLab GGUF) | Apache-2.0 | Qwen community terms may apply to derived weights: read the model card |
+| inkling | Inkling 2 Mini, official NVFP4/MXFP8 checkpoint | Apache-2.0 | See the Thinking Machines model card for use terms |
 | maya | GLM-5.3-Flash, Maya-S24 | MIT | Check the model card of the quantised release |
 | voice | Parakeet TDT 0.6b v3 (NeMo ASR) | CC-BY-4.0 | Attribution required |
 | voice | pyannote Speaker Diarization Community-1 | CC-BY-4.0 | Hugging Face access requires accepting the model card's terms |
@@ -19,9 +19,9 @@ Other models the engines can run (Maya also ships licence files for DeepSeek V4.
 
 ## Software
 
-Strata and Maya are MIT, derived from llama.cpp and ggml (MIT). Their notices and the libraries they carry are in
+Maya is MIT and derives from llama.cpp and ggml (MIT). Its notices and the libraries it carries are in
 [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md). The voice engine uses PyTorch with the NVIDIA CUDA and cuDNN runtimes.
-Strata and Maya also carry CUDA 13 libraries under NVIDIA's CUDA EULA.
+Maya carries CUDA 13 libraries under NVIDIA's CUDA EULA. Inkling uses vLLM under Apache-2.0.
 
 ## Services (separate processes)
 

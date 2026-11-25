@@ -161,24 +161,31 @@ test('a failed generation explains itself and can be retried', async () => {
 
 test('the licence gate keeps Generate off until the licence is accepted', async () => {
   setup()
+  db.models.find((m) => m.modelId === 'minimax-h3')!.licenseAccepted = false
   const user = userEvent.setup()
   renderApp('/video/create')
 
-  await user.click(await screen.findByRole('radio', { name: /LTX-2\.5/ }))
   await user.type(await promptBox(), 'a drone shot')
   const go = await generate()
-  const licence = await screen.findByRole('checkbox', { name: new RegExp(t('studio.gate.accept', { license: 'ltx-2-community' })) })
+  const licence = await screen.findByRole('checkbox', { name: new RegExp(t('studio.gate.accept', { license: 'minimax-h3-community' })) })
   expect(go).toBeDisabled()
-  // LTX has no references nor LoRA.
-  expect(screen.getAllByText(new RegExp(t('video.refs.locked', { model: 'LTX-2.5' }))).length).toBeGreaterThan(0)
 
   await user.click(licence)
   await waitFor(() => {
-    expect(db.models.find((m) => m.modelId === 'ltx-2.5')?.licenseAccepted).toBe(true)
+    expect(db.models.find((m) => m.modelId === 'minimax-h3')?.licenseAccepted).toBe(true)
   })
   await waitFor(() => {
     expect(go).toBeEnabled()
   })
+})
+
+test('a retired video model remains in history without a continuation action', async () => {
+  setup()
+  seedSequence('ltx-shot', 'An old shot', { engineId: 'video-ltx', modelId: 'ltx-2.5' })
+  renderApp('/video/library?sel=ltx-shot')
+
+  expect(await screen.findByRole('button', { name: t('video.panel.reuse') })).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: t('video.panel.continue') })).not.toBeInTheDocument()
 })
 
 test('the guided scene asks the brain to compose the prompt, and inserts it', async () => {

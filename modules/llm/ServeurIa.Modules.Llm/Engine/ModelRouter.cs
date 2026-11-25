@@ -115,7 +115,7 @@ public sealed class ModelRouter(
 
     /// <summary>
     /// The model that translates (LibreTranslate routes): the <c>llm.translationModel</c> setting, else the model an LLM engine runs now
-    /// (no switch for a translation), else the first model of Strata. Null leaves the choice to <see cref="ResolveAsync"/>.
+    /// (no switch for a translation), else the first model in the active catalog.
     /// </summary>
     public async Task<string?> TranslationModelAsync(CancellationToken ct)
     {
@@ -130,7 +130,8 @@ public sealed class ModelRouter(
             return running[0].Id;
         }
 
-        return (await ListAsync(ct)).FirstOrDefault(m => m.EngineId == "strata")?.Id;
+        var models = await ListAsync(ct);
+        return models.Count > 0 ? models[0].Id : null;
     }
 
     private async Task<IReadOnlyList<EngineManifest>> AllowedEnginesAsync(CancellationToken ct)

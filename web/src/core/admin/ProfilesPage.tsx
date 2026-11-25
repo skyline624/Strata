@@ -105,7 +105,7 @@ export function ProfilesPage() {
         <p className={s.muted}>{t('profiles.intro')}</p>
         {profiles.data && !profiles.data.some(p => p.name === 'jeu') && (
           <Button loading={game.isPending} onClick={() => game.mutate({
-            name: 'jeu', engineArgsProfile: 'game', allowedEngines: { any: ['maya', 'strata', 'voice'] },
+            name: 'jeu', engineArgsProfile: 'game', allowedEngines: { any: ['maya', 'voice'] },
           }, { onError: fail })}>{t('profiles.addGame')}</Button>
         )}
         <Button

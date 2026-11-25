@@ -1,7 +1,7 @@
-"""gRPC adapter tests for Strata and Maya, with the engines' own mock engine (no GPU, no model).
+"""gRPC adapter tests for Maya with its mock engine.
 
 Run (Linux, Unix sockets needed):
-    pip install -r modules/llm/engines/strata/requirements.txt -e engines/python-sdk pytest tokenizers
+    pip install -r modules/llm/engines/maya/requirements.txt -e engines/python-sdk pytest tokenizers
     pytest modules/llm/engines/tests
 """
 from __future__ import annotations
@@ -28,20 +28,14 @@ TOOL_SCRIPT = (
 LONG_SCRIPT = "Thinking.</think>\n\n" + "word " * 400
 
 
-def _slow_args(engine: str) -> tuple[list[str], dict[str, str]]:
-    if engine == "strata":
-        return ["--script-delay", "0.05"], {}
-    return [], {"MAYA_MOCK_TOK_S": "20"}
-
-
 class Adapter:
     def __init__(self, engine: str, script: str, slow: bool) -> None:
         self.dir = Path(tempfile.mkdtemp())
         self.path = str(self.dir / "e.sock")
-        extra, env = _slow_args(engine) if slow else ([], {})
+        env = {"MAYA_MOCK_TOK_S": "20"} if slow else {}
         self.proc = subprocess.Popen(
             [sys.executable, "-m", "serve.grpc_adapter", "--socket", self.path, "--engine-id", f"{engine}-test",
-             "--profile", "normal", "--engine", "mock", "--script", script, *extra],
+             "--profile", "normal", "--engine", "mock", "--script", script],
             cwd=ENGINES / engine, env={**os.environ, **env}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         self.channel = grpc.insecure_channel(f"unix:{self.path}")
         self.engine = engine_pb2_grpc.EngineStub(self.channel)
@@ -73,9 +67,9 @@ def _request(text: str = "Say hello", **kw) -> llm_pb2.GenerateRequest:
     return llm_pb2.GenerateRequest(model="mock", messages=[msg], **kw)
 
 
-@pytest.fixture(params=["strata", "maya"])
-def engine_name(request) -> str:
-    return request.param
+@pytest.fixture
+def engine_name() -> str:
+    return "maya"
 
 
 @pytest.fixture

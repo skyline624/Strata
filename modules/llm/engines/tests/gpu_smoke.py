@@ -1,9 +1,9 @@
-"""GPU smoke test of an LLM engine adapter (Strata or Maya) over its gRPC socket. NOT part of the pytest run: it needs
+"""GPU smoke test of an LLM engine adapter over its gRPC socket. It needs
 the GPUs, the model weights and a running adapter. Start the adapter as the brain does, then point this script at it:
 
-    CUDA_VISIBLE_DEVICES=0,1 <venv>/bin/python -m serve.grpc_adapter --socket /tmp/sia-strata.sock --engine-id strata \
-        --profile normal --config config/ista-iq3_s.json --models-dir <models> --data-dir <data>      # cwd = engine dir
-    <venv>/bin/python modules/llm/engines/tests/gpu_smoke.py --socket /tmp/sia-strata.sock [--vision] [--shutdown]
+    CUDA_VISIBLE_DEVICES=0,1 <venv>/bin/python -m serve.grpc_adapter --socket /tmp/sia-maya.sock --engine-id maya \
+        --profile normal --config config/maya-s24.json --models-dir <models> --data-dir <data>      # cwd = engine dir
+    <venv>/bin/python modules/llm/engines/tests/gpu_smoke.py --socket /tmp/sia-maya.sock [--vision] [--shutdown]
 
 Checks (each prints OK/FAIL, the exit code is the number of failures): Health until READY (startup time, VRAM),
 Describe, ListModels, CountTokens, plain Generate (tokens/s), Generate with a tool, reasoning_effort=high, cancellation

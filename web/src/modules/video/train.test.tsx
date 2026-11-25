@@ -24,7 +24,6 @@ test('training sends the identity, model, steps and captioned images', async () 
   expect(go).toBeDisabled()
 
   await user.type(screen.getByLabelText(t('video.train.name')), 'Maya')
-  await user.selectOptions(screen.getByLabelText(t('video.train.model')), 'ltx-2.5')
   await user.click(screen.getByRole('button', { name: t('video.train.add') }))
   await user.click(await screen.findByRole('button', { name: /renard\.png/ }))
   expect(go).toBeDisabled() // no caption yet
@@ -34,7 +33,7 @@ test('training sends the identity, model, steps and captioned images', async () 
   await user.click(go)
 
   await screen.findByRole('status')
-  expect(body).toEqual({ model: 'ltx-2.5', identity: 'Maya', candidates: [{ id: 'img-1', caption: 'un renard roux' }], steps: 16 })
+  expect(body).toEqual({ model: 'minimax-h3', identity: 'Maya', candidates: [{ id: 'img-1', caption: 'un renard roux' }], steps: 16 })
 })
 
 test('several images of the computer are imported at once into the dataset', async () => {

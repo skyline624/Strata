@@ -1195,7 +1195,7 @@
       },
       "train": {
         "title": "Entraînement",
-        "lead": "Entraînez une LoRA MiniMax H3 ou LTX 2.5 à partir de vos images légendées."
+        "lead": "Entraînez une LoRA MiniMax H3 à partir de vos images légendées."
       },
       "guided": {
         "title": "Réalisation",

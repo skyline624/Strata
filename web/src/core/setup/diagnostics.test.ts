@@ -43,7 +43,7 @@ describe('fitModule', () => {
     host.gpus = host.gpus.map((g) => ({ ...g, vramTotalMib: 18000 }))
     const fit = fitModule(host, llm)
     expect(fit.status).toBe('partial')
-    expect(fit.engines.find((f) => f.engine.id === 'strata')?.issues).toEqual(['vram'])
+    expect(fit.engines.find((f) => f.engine.id === 'inkling')?.issues).toEqual(['vram'])
   })
 
   test('none without any card; unknown without engines', () => {

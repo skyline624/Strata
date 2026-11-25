@@ -1,7 +1,7 @@
 name: Release
 
-# Push a tag v* to publish the image and the voice engine artifact. The Strata and Maya artifacts need a CUDA toolchain
-# and a GPU host: build them there and attach them by hand (docs/guide/quickstart.md, "Engine artifacts").
+# Push a tag v* to publish the image and the voice engine artifact. Build the Maya and Inkling artifacts separately
+# and attach them by hand (docs/guide/quickstart.md, "Engine artifacts").
 on:
   push:
     tags: ["v*"]
@@ -45,6 +45,6 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          notes="Image: \`${IMAGE}:${GITHUB_REF_NAME}\`. The voice engine artifact is attached. Strata and Maya artifacts are built on a GPU host and attached by hand (see docs/guide/quickstart.md)."
+          notes="Image: \`${IMAGE}:${GITHUB_REF_NAME}\`. The voice engine artifact is attached. Maya and Inkling artifacts are built separately and attached by hand (see docs/guide/quickstart.md)."
           gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes "$notes"
           gh release upload "$GITHUB_REF_NAME" out/artifacts/* --clobber

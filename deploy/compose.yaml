@@ -10,7 +10,7 @@ services:
       dockerfile: deploy/Dockerfile
     restart: unless-stopped
     gpus: all
-    # Strata and Maya lock their weights in RAM (mlock) and share memory with the brain.
+    # Maya locks its weights in RAM; vLLM workers use shared memory for parallel inference.
     ipc: host
     ulimits:
       memlock: -1

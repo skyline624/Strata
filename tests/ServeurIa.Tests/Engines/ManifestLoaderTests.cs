@@ -68,9 +68,9 @@ public class ManifestLoaderTests
     }
 
     [Theory]
-    [InlineData("strata")]
-    [InlineData("maya")]
-    public void ParsesTheShippedLlmEngineManifests(string engine)
+    [InlineData("maya", "game", 5)]
+    [InlineData("inkling", "long", 12)]
+    public void ParsesTheShippedLlmEngineManifests(string engine, string profile, int modelFiles)
     {
         var dir = Path.Combine(Directory.GetParent(FakeEngineProcess.SourceDir)!.Parent!.FullName, "modules", "llm", "engines", engine);
         var result = ManifestLoader.LoadFile(Path.Combine(dir, "engine.yaml"));
@@ -80,9 +80,8 @@ public class ManifestLoaderTests
         Assert.Equal(engine, m.Id);
         Assert.Equal("llm", m.Module);
         Assert.Equal(RuntimeKind.PythonVenv, m.Runtime.Kind);
-        Assert.Equal(["game", "normal"], m.Profiles.Keys.Order());
-        // Strata: 2 GGUF shards + mmproj; Maya: 3 GGUF + the vision mmproj and vocab.
-        Assert.Equal(engine == "maya" ? 5 : 3, Assert.Single(m.Models).Files.Count);
+        Assert.Equal([profile, "normal"], m.Profiles.Keys.Order());
+        Assert.Equal(modelFiles, Assert.Single(m.Models).Files.Count);
 
         // Every config template the command or a profile points at is in the tree.
         var templates = m.Runtime.Command.Concat(m.Profiles.Values.SelectMany(p => p.Args)).Where(a => a.StartsWith("{engineDir}/config/", StringComparison.Ordinal));

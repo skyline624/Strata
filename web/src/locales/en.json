@@ -1195,7 +1195,7 @@
       },
       "train": {
         "title": "Training",
-        "lead": "Train a MiniMax H3 or LTX 2.5 LoRA from your captioned images."
+        "lead": "Train a MiniMax H3 LoRA from your captioned images."
       },
       "guided": {
         "title": "Direction",

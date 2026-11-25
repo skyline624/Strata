@@ -67,12 +67,12 @@ export function createDb(): MockDb {
     },
     engines: [
       {
-        id: 'strata',
+        id: 'inkling',
         module: 'llm',
         version: '0.1.0',
         requirements: { gpus: { min: 1, max: 2 }, vramMibPerGpu: 20000, hostRamMib: 8192, minComputeCapability: '8.0', startupTimeoutSeconds: 180, maxConcurrency: 1 },
         profiles: ['normal', 'jeu'],
-        models: ['ista-iq3s'],
+        models: ['inkling-2-mini'],
         installed: true,
       },
       {
@@ -99,7 +99,7 @@ export function createDb(): MockDb {
       { id: 'audio', enabled: false },
     ],
     models: [
-      { engineId: 'strata', modelId: 'ista-iq3s', module: 'llm', licenseId: 'apache-2.0', licenseUrl: 'https://www.apache.org/licenses/LICENSE-2.0', licenseAccepted: false, state: 'None', bytes: 13.4 * GIB, downloadedBytes: 0, repo: 'acme/ista-iq3s', revision: 'main' },
+      { engineId: 'inkling', modelId: 'inkling-2-mini', module: 'llm', licenseId: 'apache-2.0', licenseUrl: 'https://www.apache.org/licenses/LICENSE-2.0', licenseAccepted: false, state: 'None', bytes: 13.4 * GIB, downloadedBytes: 0, repo: 'thinkingmachines/Inkling-2-Mini', revision: 'main' },
       { engineId: 'maya', modelId: 'glm-huihui', module: 'llm', licenseId: 'mit', licenseUrl: 'https://opensource.org/license/mit', licenseAccepted: true, state: 'Ready', bytes: 9.1 * GIB, downloadedBytes: 9.1 * GIB, repo: 'acme/glm-huihui', revision: 'main' },
       { engineId: 'voice', modelId: 'kokoro-82m', module: 'audio', licenseId: 'apache-2.0', licenseUrl: 'https://www.apache.org/licenses/LICENSE-2.0', licenseAccepted: false, state: 'None', bytes: 0.33 * GIB, downloadedBytes: 0, repo: 'hexgrad/Kokoro-82M', revision: 'main' },
     ],
@@ -111,17 +111,17 @@ export function createDb(): MockDb {
       { id: 'k1', name: 'SillyTavern', prefix: 'sia_Zk3q', scopes: ['llm'], createdAt: ago(60 * 24 * 3), lastUsedAt: ago(12) },
     ],
     tasks: [
-      { id: 't1', module: 'llm', kind: 'model-download', priority: 'Batch', state: 'Running', progressDone: 42, progressTotal: 100, stage: 'strata/ista-iq3s', createdAt: ago(8), startedAt: ago(8) },
+      { id: 't1', module: 'llm', kind: 'model-download', priority: 'Batch', state: 'Running', progressDone: 42, progressTotal: 100, stage: 'inkling/inkling-2-mini', createdAt: ago(8), startedAt: ago(8) },
       { id: 't2', module: 'audio', kind: 'speech', priority: 'Interactive', state: 'Succeeded', progressDone: 1, progressTotal: 1, resultJson: '{"seconds":4.2}', createdAt: ago(90), startedAt: ago(90), endedAt: ago(89) },
     ],
     scheduler: {
       at: ago(0),
       activeProfile: 'normal',
-      queue: [{ id: 'q1', module: 'llm', engineId: 'strata', priority: 'Batch', waitingSince: ago(2), reason: 'VRAM' }],
+      queue: [{ id: 'q1', module: 'llm', engineId: 'inkling', priority: 'Batch', waitingSince: ago(2), reason: 'VRAM' }],
       instances: [
         {
           id: 'i1',
-          engineId: 'strata',
+          engineId: 'inkling',
           state: 'Ready',
           gpuIndexes: [0],
           activeLeases: 0,

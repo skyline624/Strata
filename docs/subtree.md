@@ -1,13 +1,12 @@
-# Strata and Maya subtrees
+# Maya subtree
 
-Both engines live in this repository as squashed `git subtree` imports (decision: [ADR 0003](adr/0003-strata-et-maya-integres-sans-vllm.md)).
+Maya lives in this repository as a squashed `git subtree` import (decision: [ADR 0003](adr/0003-strata-et-maya-integres-sans-vllm.md)).
 
 | Prefix | Upstream | Imported commit |
 |---|---|---|
-| `modules/llm/engines/strata` | `https://github.com/Niko1221/Strata.git` | `146df3c468739147f520ac3816de806f71232571` |
 | `modules/llm/engines/maya` | `https://github.com/mw00/project-maya.git` | `22fc101f2c109b7e7174c975ff3c2d8e9ce0a867` |
 
-A second commit after each import removes heavy folders that are not needed to build or serve: `bench/`, `ref/`, `apps/` (Strata), `docs/media`, `docs/terminal-previews`, Maya synthetic dumps and wheels. After a pull, delete them again (`git rm -r`) if they come back.
+A second commit trims build and documentation material such as `ref/`, `docs/media`, `docs/terminal-previews`, synthetic dumps and wheels. After a pull, delete those folders again if they return.
 
 ## Local patches
 
@@ -20,7 +19,6 @@ Everything local is marked `serveur-ia patch` or lives in a separate file, to ke
 ## Updating
 
 ```sh
-git subtree pull --prefix=modules/llm/engines/strata https://github.com/Niko1221/Strata.git <ref> --squash
 git subtree pull --prefix=modules/llm/engines/maya   https://github.com/mw00/project-maya.git <ref> --squash
 ```
 
@@ -38,7 +36,7 @@ If a commit is not reachable by `subtree` (not a branch tip), fetch it first: `g
 Each engine runs from its own venv (`runtime.kind: python-venv`, `{engineDir}/.venv`). The adapter needs `grpcio` and the repository SDK there (the SDK pulls `grpcio` and `protobuf`):
 
 ```sh
-cd modules/llm/engines/strata            # or maya
+cd modules/llm/engines/maya
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt -e ../../../../engines/python-sdk   # Maya: see the comment in maya/engine.yaml
 ```
@@ -50,6 +48,6 @@ The launch command is `python -m serve.grpc_adapter --socket S --config <json te
 No GPU needed (the engines' mock engine), Unix sockets required (Linux, WSL or Docker):
 
 ```sh
-pip install -r modules/llm/engines/strata/requirements.txt -e engines/python-sdk pytest
+pip install -r modules/llm/engines/maya/requirements.txt -e engines/python-sdk pytest
 pytest engines/python-sdk/tests modules/llm/engines/tests
 ```

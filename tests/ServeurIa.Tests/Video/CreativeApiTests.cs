@@ -50,11 +50,11 @@ public sealed class CreativeApiTests : IDisposable
     }
 
     [Fact]
-    public async Task H3TrainingReservesBothCardsAndLtxOnlyOne()
+    public async Task TrainingReservesBothCardsForH3AndOneForQwen()
     {
         // Les moteurs sont de faux moteurs ; l'entraînement lui-même échoue (pas de venv) mais le bail est pris avant.
         var bin = FakeEngineProcess.BinDir.Replace('\\', '/');
-        foreach (var (id, module, gpus) in new[] { ("video-h3", "video", 0), ("video-ltx", "video", 0), ("image-creative-dual", "image", 2), ("image-creative", "image", 1) })
+        foreach (var (id, module, gpus) in new[] { ("video-h3", "video", 0), ("image-qwen", "image", 0), ("image-creative-dual", "image", 2), ("image-creative", "image", 1) })
         {
             var dir = Path.Combine(brain.Factory.EnginesDir, id);
             Directory.CreateDirectory(dir);
@@ -79,7 +79,7 @@ public sealed class CreativeApiTests : IDisposable
 
         using var admin = await brain.Factory.AdminAsync();
         var image = await VideoBrain.ImportAsync(admin, await ImageBrain.TempPngAsync());
-        foreach (var (model, engine, cards) in new[] { ("minimax-h3", "image-creative-dual", 2), ("ltx-2.5", "image-creative", 1) })
+        foreach (var (model, engine, cards) in new[] { ("minimax-h3", "image-creative-dual", 2), ("qwen-image-2.1", "image-creative", 1) })
         {
             var body = new { identity = "perso", candidates = new[] { new { id = image, caption = "portrait" } }, steps = 1, model };
             Assert.Equal(HttpStatusCode.Accepted, (await admin.PostAsJsonAsync("/api/image/characters/train", body)).StatusCode);
@@ -87,5 +87,14 @@ public sealed class CreativeApiTests : IDisposable
                 brain.Scheduler.Snapshot.Instances.Any(i => i.EngineId == engine && i.Gpus.Count == cards))), $"{model}: no {engine} instance on {cards} card(s)");
             Assert.True(await brain.WaitUntilLeasesAreFreeAsync());
         }
+    }
+
+    [Fact]
+    public async Task TrainingRejectsTheRetiredLtxModel()
+    {
+        using var admin = await brain.Factory.AdminAsync();
+        var image = await VideoBrain.ImportAsync(admin, await ImageBrain.TempPngAsync());
+        var body = new { identity = "perso", candidates = new[] { new { id = image, caption = "portrait" } }, steps = 1, model = "ltx-2.5" };
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync("/api/image/characters/train", body)).StatusCode);
     }
 }

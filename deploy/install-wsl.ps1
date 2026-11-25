@@ -11,7 +11,7 @@
   WSL distribution to use (default: the default one).
 
 .PARAMETER SetWslMemory
-  Gives WSL this many GiB of memory in .wslconfig (Strata needs about 72, Maya 64). WSL is restarted by you:
+  Gives WSL this many GiB of memory in .wslconfig (Maya needs about 64). WSL is restarted by you:
   run 'wsl --shutdown' afterwards.
 
 .PARAMETER Search
@@ -76,8 +76,8 @@ Write-Host 'Checking the memory given to WSL'
 $memKb = [int64](((& wsl.exe @wslArgs -- sh -c "awk '/MemTotal/ {print `$2}' /proc/meminfo" 2>$null | Out-String) -replace "`0", '').Trim() -as [int64])
 $memGiB = [math]::Round($memKb / 1048576)
 $config = Join-Path $env:UserProfile '.wslconfig'
-if ($memGiB -ge 80) { Ok "WSL has $memGiB GiB of RAM (enough for Strata and Maya)" }
-elseif ($memGiB -ge 16) { Warn "WSL has $memGiB GiB of RAM: fine for the Audio module; Strata needs about 72, Maya 64. Use -SetWslMemory <GiB> to raise it" }
+if ($memGiB -ge 80) { Ok "WSL has $memGiB GiB of RAM (enough for Maya and Inkling)" }
+elseif ($memGiB -ge 16) { Warn "WSL has $memGiB GiB of RAM: fine for the Audio module; Maya needs about 64. Use -SetWslMemory <GiB> to raise it" }
 else { Warn "WSL has only $memGiB GiB of RAM (default is half of the machine). Use -SetWslMemory <GiB> to raise it" }
 
 if ($SetWslMemory -gt 0) {

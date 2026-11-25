@@ -32,6 +32,7 @@ export function CharactersPage() {
   const [sourcePicker, chooseSource] = useState<'image' | 'video' | 'reference' | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const model = dataset.model === 'minimax-h3' ? dataset.model : initial.model
   const selected = dataset.candidates.filter(c => c.selected)
   const change = (id: string, patch: Partial<Candidate>) => set(d => ({ ...d, candidates: d.candidates.map(c => c.id === id ? { ...c, ...patch } : c) }))
   async function download() {
@@ -91,8 +92,8 @@ export function CharactersPage() {
       <label className={s.field}>Légende<textarea className={s.input} value={c.caption} onChange={e => change(c.id, { caption: e.target.value })} /></label>
       <Button onClick={() => set(d => ({ ...d, candidates: d.candidates.filter(v => v.id !== c.id) }))}>Retirer de la planche</Button></fieldset>)}
     <Button loading={busy} disabled={!dataset.identity.trim() || !selected.length || selected.some(c => !c.caption.trim())} onClick={() => void download()}>Exporter le dataset ({selected.length} images)</Button>
-    <label>Modèle de base <select value={dataset.model ?? initial.model} onChange={e => set({ ...dataset, model: e.target.value })}>
-      <option value="qwen-image-2.1">Qwen-Image 2.1</option><option value="minimax-h3">MiniMax H3</option><option value="ltx-2.5">LTX 2.5</option>
+    <label>Modèle de base <select value={model} onChange={e => set({ ...dataset, model: e.target.value })}>
+      <option value="qwen-image-2.1">Qwen-Image 2.1</option><option value="minimax-h3">MiniMax H3</option>
     </select></label>
     <label>Pas d’entraînement <input type="number" min="1" max="2000" value={dataset.steps} onChange={e => set({ ...dataset, steps: e.target.valueAsNumber || 1 })} /></label>
     <Button loading={busy} disabled={!dataset.identity.trim() || !selected.length || selected.some(c => !c.caption.trim())}
@@ -100,7 +101,7 @@ export function CharactersPage() {
         setBusy(true); setError('')
         try {
           const r = await api<{ taskId: string }>('/api/image/characters/train', { method: 'POST',
-            body: { model: dataset.model ?? initial.model, identity: dataset.identity, candidates: selected.map(({ id, caption }) => ({ id, caption })), steps: dataset.steps } })
+            body: { model, identity: dataset.identity, candidates: selected.map(({ id, caption }) => ({ id, caption })), steps: dataset.steps } })
           set(d => ({ ...d, taskId: r.taskId }))
         } catch (e) { setError(String(e)) } finally { setBusy(false) }
       })()}>Entraîner et publier le LoRA</Button>

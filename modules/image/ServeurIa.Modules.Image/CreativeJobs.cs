@@ -172,11 +172,10 @@ internal sealed class CreativeJobs(IMediaStore media, ITaskService tasks, ISched
         {
             "qwen-image-2.1" => "image-qwen",
             "minimax-h3" => "video-h3",
-            "ltx-2.5" => "video-ltx",
             _ => throw new ImageException(400, "Modèle d’entraînement inconnu.")
         };
         var engine = catalog.Find(engineId) ?? throw new ImageException(503, "Moteur d’entraînement indisponible.");
-        // L'entraînement H3 tient sur les deux cartes (torchrun) ; LTX et Qwen restent sur une seule, le minimum du manifeste
+        // L'entraînement H3 tient sur les deux cartes (torchrun) ; Qwen reste sur une seule, le minimum du manifeste
         // étant ce que l'ordonnanceur réserve (le maximum ne sert qu'à partir de 0).
         return await Start(owner, "lora-training", engineId == "video-h3" ? TwoGpus : OneGpu, async (work, start, token) =>
         {

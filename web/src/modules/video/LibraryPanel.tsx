@@ -208,7 +208,7 @@ export function LibraryPanel({ item, items, titleRef, names, audio, models, onOp
             >
               {lost ? t('video.panel.openSettings') : t('video.panel.reuse')}
             </Button>
-            {!lost && !running && capabilities(model).modes.includes('continuation') && (
+            {!lost && !running && model && capabilities(model).modes.includes('continuation') && (
               <Button
                 icon="arrow"
                 onClick={() => {

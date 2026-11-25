@@ -4,7 +4,7 @@ import { Link } from 'react-router'
 import { api, errorMessage } from '../../api/client'
 import { useCancelTask } from '../../api/queries'
 import { Button } from '../../ui/Button'
-import { SelectField, TextField } from '../../ui/Fields'
+import { TextField } from '../../ui/Fields'
 import { Notice } from '../../ui/Notice'
 import { Progress } from '../../ui/Progress'
 import { mediaName, useUploadMedia } from '../media/api'
@@ -15,10 +15,10 @@ import { useTaskRun } from '../media/run'
 import s from '../media/Studio.module.css'
 
 interface Image { id: string; name: string; caption: string }
-const INITIAL = { identity: '', model: 'minimax-h3', steps: 16, images: [] as Image[], taskId: '' }
+const INITIAL = { identity: '', steps: 16, images: [] as Image[], taskId: '' }
 const MAX_IMAGES = 128
 
-/** Train a LoRA (MiniMax H3 or LTX 2.5) from captioned images of the library. */
+/** Train a MiniMax H3 LoRA from captioned images in the library. */
 export function TrainPage() {
   const { t } = useTranslation()
   const [form, set] = useDraft('sia.video.train', INITIAL)
@@ -78,7 +78,7 @@ export function TrainPage() {
       const r = await api<{ taskId: string }>('/api/image/characters/train', {
         method: 'POST',
         body: {
-          model: form.model,
+          model: 'minimax-h3',
           identity: form.identity.trim(),
           candidates: form.images.map((i) => ({ id: i.id, caption: i.caption.trim() })),
           steps: form.steps,
@@ -101,10 +101,6 @@ export function TrainPage() {
         maxLength={128}
         onChange={(e) => { set((d) => ({ ...d, identity: e.target.value })) }}
       />
-      <SelectField label={t('video.train.model')} value={form.model} onChange={(e) => { set((d) => ({ ...d, model: e.target.value })) }}>
-        <option value="minimax-h3">MiniMax H3</option>
-        <option value="ltx-2.5">LTX 2.5</option>
-      </SelectField>
       <TextField
         label={t('video.train.steps')}
         type="number"

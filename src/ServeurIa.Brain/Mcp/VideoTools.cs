@@ -47,7 +47,7 @@ public sealed class VideoTools(SequenceService sequences, MontageService montage
     [Description("Start the generation of a video sequence (picture and sound) from a text prompt, optionally from a first and last frame or as the continuation of a previous sequence. It returns at once: a sequence takes minutes. Poll video_list_sequences until the state is Succeeded; the video is then at its media_url.")]
     public Task<StartedJob> GenerateVideo(
         [Description("What the sequence shows and sounds like.")] string prompt,
-        [Description("Video model id (for example minimax-h3 or ltx-2.5). Omit for the first available one.")] string? model = null,
+        [Description("Video model id (for example minimax-h3). Omit for the first available one.")] string? model = null,
         [Description("What to avoid.")] string? negative_prompt = null,
         [Description("Id of a succeeded sequence this one continues without a cut.")] Guid? continue_from_sequence_id = null,
         [Description("Library id of an image used as the first frame.")] Guid? first_frame_media_id = null,

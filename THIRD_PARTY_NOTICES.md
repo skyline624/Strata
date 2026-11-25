@@ -2,24 +2,14 @@
 
 This repository includes code from third-party projects. Each keeps its own licence file, listed below. The full licence texts stay next to the code; do not remove them.
 
-## LLM engines (imported with `git subtree`, see [docs/subtree.md](docs/subtree.md))
+## LLM engines
 
 | Component | Path | Licence | Copyright |
 |---|---|---|---|
-| Strata | `modules/llm/engines/strata` (`LICENSE`) | MIT | 2026 Niko1221 and the Strata contributors |
 | Project Maya | `modules/llm/engines/maya` (`LICENSE`) | MIT | 2026 Peasant Smith and the Project Maya contributors; 2026 Niko1221 and the Strata contributors |
+| vLLM | Official wheel patched for the Inkling artifact | Apache-2.0 | The vLLM contributors; see the notices in the wheel |
 
-Both are derived from llama.cpp and ggml (MIT, "The ggml authors", 2023-2026).
-
-### Third-party code inside Strata (`modules/llm/engines/strata/third_party/`)
-
-| Directory | Origin | Licence | Notes |
-|---|---|---|---|
-| `ggml` | ggml / llama.cpp | MIT, 2023-2026 The ggml authors | `LICENSE` |
-| `antirez-ds4` | github.com/antirez/ds4 | MIT, 2026 The ds4.c authors; 2023-2026 The ggml authors; 2023 DeepSeek | `LICENSE`, `NOTICE.md` |
-| `libstrix` | github.com/asf0/libstrix | MIT, asf0 and the libstrix contributors | `NOTICE.md` only (licence text is upstream) |
-| `project-maya` | github.com/mw00/project-maya | MIT, 2026 Peasant Smith and the Project Maya contributors | `LICENSE`, `NOTICE.md` |
-| `sfnx` | github.com/johnfink8/sfnx | MIT, 2026 John Fink | `LICENSE`, `NOTICE.md` |
+Maya is imported with [git subtree](docs/subtree.md) and derives from llama.cpp and ggml (MIT, "The ggml authors", 2023-2026).
 
 ### Third-party code inside Maya (`modules/llm/engines/maya/third_party/`)
 

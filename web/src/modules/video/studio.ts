@@ -11,7 +11,7 @@ export type PresetId = 'draft' | 'std' | 'hq'
 
 // ---- Model knowledge kept on the client ----
 // The brain only reports what a running engine says about its models (and nothing before it started),
-// so the known models carry defaults here. shortcut: unknown models get the LTX defaults, add a row when one ships.
+// so the known model carries defaults here.
 
 export interface Preset {
   w: number
@@ -21,27 +21,19 @@ export interface Preset {
   turbo?: boolean
 }
 
-const LTX_PRESETS: Record<PresetId, Preset> = {
-  draft: { w: 640, h: 352, seconds: 3, steps: 8 },
-  std: { w: 1024, h: 576, seconds: 5, steps: 8 },
-  hq: { w: 1280, h: 704, seconds: 5, steps: 12 },
+const H3_PRESETS: Record<PresetId, Preset> = {
+  draft: { w: 768, h: 432, seconds: 4, steps: 6, turbo: true },
+  std: { w: 1024, h: 576, seconds: 8, steps: 6, turbo: true },
+  hq: { w: 1024, h: 576, seconds: 8, steps: 20, turbo: false },
 }
-const PRESETS: Record<string, Record<PresetId, Preset>> = {
-  'minimax-h3': {
-    draft: { w: 768, h: 432, seconds: 4, steps: 6, turbo: true },
-    std: { w: 1024, h: 576, seconds: 8, steps: 6, turbo: true },
-    hq: { w: 1024, h: 576, seconds: 8, steps: 20, turbo: false },
-  },
-  'ltx-2.5': LTX_PRESETS,
-}
-export const presetsFor = (modelId: string) => PRESETS[modelId] ?? LTX_PRESETS
+const PRESETS: Record<string, Record<PresetId, Preset>> = { 'minimax-h3': H3_PRESETS }
+export const presetsFor = (modelId: string) => PRESETS[modelId] ?? H3_PRESETS
 
 /** Minutes of compute per second of video, per diffusion step, at 768 x 432. */
-const SPEED: Record<string, number> = { 'minimax-h3': 0.19, 'ltx-2.5': 0.04 }
+const SPEED: Record<string, number> = { 'minimax-h3': 0.19 }
 
 const KNOWN: Record<string, Required<Omit<VideoModel, 'id' | 'engineId' | 'state' | 'licenseAccepted'>>> = {
   'minimax-h3': { modes: ['text', 'frames', 'references', 'continuation'], frameGrid: '17n+5', defaultFps: 24, turbo: true, loras: true },
-  'ltx-2.5': { modes: ['text', 'frames', 'continuation'], frameGrid: '8n+1', defaultFps: 24, turbo: false, loras: false },
 }
 
 export interface Capabilities {
@@ -56,12 +48,12 @@ export interface Capabilities {
 }
 
 export function capabilities(model: VideoModel | undefined): Capabilities {
-  const known = KNOWN[model?.id ?? ''] ?? KNOWN['ltx-2.5']
+  const known = KNOWN[model?.id ?? ''] ?? KNOWN['minimax-h3']
   const modes = model?.modes ?? known?.modes ?? []
-  const m = /^(\d+)n\+(\d+)$/.exec(model?.frameGrid ?? known?.frameGrid ?? '8n+1')
+  const m = /^(\d+)n\+(\d+)$/.exec(model?.frameGrid ?? known?.frameGrid ?? '17n+5')
   return {
     modes,
-    grid: [Number(m?.[1] ?? 8), Number(m?.[2] ?? 1)],
+    grid: [Number(m?.[1] ?? 17), Number(m?.[2] ?? 5)],
     fps: model?.defaultFps ?? known?.defaultFps ?? 24,
     turbo: model?.turbo ?? known?.turbo ?? false,
     loras: model?.loras ?? known?.loras ?? false,

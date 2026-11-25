@@ -3,7 +3,7 @@
 serveur-ia runs as one container. It owns your GPUs: it starts the engines that run the models, stops them to free the
 cards, and serves a web console, an OpenAI/Anthropic compatible API and an MCP endpoint.
 
-Engines (Strata, Maya, voice) are **not** in the image. The setup wizard installs the ones you enable from the release
+Engines (Maya, Inkling with vLLM, voice) are **not** in the image. The setup wizard installs the ones you enable from the release
 artifacts, then fetches or imports their models.
 
 ## Requirements
@@ -11,7 +11,7 @@ artifacts, then fetches or imports their models.
 | | |
 |---|---|
 | OS | Linux with Docker 24+ and the Compose plugin, or Windows 11 with WSL2 and Docker Desktop |
-| GPU | NVIDIA driver 580 or newer (the Strata and Maya binaries carry CUDA 13 libraries; the voice engine uses CUDA 12.9 from the image), compute capability 8.6 (RTX 30 series) or newer |
+| GPU | NVIDIA driver 580 or newer for the CUDA 13 LLM engines, compute capability 8.6 (RTX 30 series) or newer |
 | Container GPU access | [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html) |
 | RAM and disk | depends on the modules, see [hardware.md](hardware.md) |
 
@@ -45,7 +45,7 @@ deploy\install-wsl.ps1                     # runs deploy/install.sh inside WSL
 ```
 
 The script changes nothing on its own. `.wslconfig` is only edited with `-SetWslMemory`, after a timestamped copy.
-Strata needs about 72 GiB for itself and Maya 64 GiB: WSL gets half of the machine's RAM by default.
+Maya needs about 64 GiB. WSL gets half of the machine's RAM by default.
 Keep the weights on the WSL file system or under `/mnt/<drive>` and mount them on `/import`.
 
 ## First start
@@ -75,7 +75,7 @@ Create a key in the console (Keys). Scopes: `llm`, `audio`, `mcp` (and `admin`, 
 
 ```sh
 curl -k https://localhost:8443/v1/chat/completions -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' \
-  -d '{"model":"strata","messages":[{"role":"user","content":"Hello"}]}'
+  -d '{"model":"glm-5.3-flash","messages":[{"role":"user","content":"Hello"}]}'
 curl -k https://localhost:8443/v1/audio/transcriptions -H "Authorization: Bearer $KEY" -F file=@meeting.wav
 ```
 
@@ -86,22 +86,20 @@ The Integrations page of the console shows the exact settings for OpenAI clients
 
 ```sh
 deploy/engines/build-artifact-voice.sh out/artifacts     # package the Python voice engine
-modules/llm/engines/strata/scripts/build.sh               # CUDA 13 build, 20 minutes
-deploy/engines/build-artifact-strata.sh out/artifacts     # engine folder + binaries
+modules/llm/engines/maya/scripts/build.sh                 # build Maya with CUDA 13
+deploy/engines/build-artifact-maya.sh out/artifacts       # engine folder + binaries
+deploy/engines/build-artifact-inkling.sh out/artifacts    # pinned vLLM wheel with the Ampere patch
 ```
 
 Each produces `<id>-<version>-linux-x64.tar.gz` and a `.sha256`. The release workflow publishes the image and the voice
-artifact when a `v*` tag is pushed. Strata and Maya need a GPU toolchain that CI does not have: build them on a GPU host
-and attach them to the release by hand:
+artifact when a `v*` tag is pushed. Build Maya on a host with the CUDA toolchain and attach the artifact to the release:
 
 ```sh
-gh release upload v0.1.0 out/artifacts/strata-0.1.58-linux-x64.tar.gz out/artifacts/strata-0.1.58-linux-x64.tar.gz.sha256 --repo skyline624/serveur-ia
+gh release upload v0.1.0 out/artifacts/maya-1.1.56-linux-x64.tar.gz out/artifacts/maya-1.1.56-linux-x64.tar.gz.sha256 --repo skyline624/serveur-ia
 ```
 
 ## Known limits
 
-- **Strata packs.** Strata reads `{data}/packs/<pack>/` and `{data}/mtp/rt/`, which Strata's own preparation tools make
-  from the GGUF files. serveur-ia does not run that preparation yet: provide those folders in `data/` (a bind mount or a
-  symlink). Maya's pack (`{data}/maya-s24/pack`) is the same.
+- **Maya pack.** Prepare `{data}/maya-s24/pack` from the GGUF files using Maya's tools before starting the engine.
 - Upgrading an installed engine to a newer manifest version is not automated; install the new image, then install the
   new artifact into a fresh `engines/` folder.

@@ -56,7 +56,7 @@ describe('setup wizard', () => {
     // 3. modules, with what each asks of the host
     await stepHeading('modules')
     const llm = await screen.findByRole('checkbox', { name: new RegExp(`^${t('modules.llm.name')}`) })
-    expect(screen.getByText('strata')).toBeInTheDocument()
+    expect(screen.getByText('inkling')).toBeInTheDocument()
     await user.click(llm)
     await user.click(screen.getByRole('checkbox', { name: new RegExp(`^${t('modules.audio.name')}`) }))
     await user.click(screen.getByRole('button', { name: t('setup.next') }))
@@ -66,9 +66,9 @@ describe('setup wizard', () => {
 
     // 4. licences then download with SSE progress
     await stepHeading('models')
-    await screen.findByText('strata / ista-iq3s')
+    await screen.findByText('inkling / inkling-2-mini')
     const next = screen.getByRole('button', { name: t('setup.next') })
-    await download(user, 'strata / ista-iq3s', 'strata', 'ista-iq3s')
+    await download(user, 'inkling / inkling-2-mini', 'inkling', 'inkling-2-mini')
     await download(user, 'voice / kokoro-82m', 'voice', 'kokoro-82m')
     expect(db.models.every((m) => m.licenseAccepted)).toBe(true)
     await user.click(next)

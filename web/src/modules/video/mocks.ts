@@ -39,10 +39,9 @@ export function videoMock(): VideoMockState {
   return st
 }
 
-/** What `GET /api/video/models` answers: the two engines report their capabilities. */
+/** Model capabilities returned by `GET /api/video/models`. */
 export const VIDEO_MODELS: VideoModel[] = [
   { id: 'minimax-h3', engineId: 'video-h3', state: 'Ready', licenseAccepted: true, modes: ['text', 'frames', 'references', 'continuation'], frameGrid: '17n+5', defaultFps: 24, turbo: true, loras: true },
-  { id: 'ltx-2.5', engineId: 'video-ltx', state: 'Ready', licenseAccepted: false, modes: ['text', 'frames', 'continuation'], frameGrid: '8n+1', defaultFps: 24, turbo: false, loras: false },
 ]
 
 const GIB = 1024 ** 3
@@ -50,14 +49,12 @@ const GIB = 1024 ** 3
 export function videoStoreModels(): ModelInfo[] {
   return [
     { engineId: 'video-h3', modelId: 'minimax-h3', module: 'video', licenseId: 'minimax-h3-community', licenseUrl: 'https://example.org/minimax-h3-license', licenseAccepted: true, state: 'Ready', bytes: 60 * GIB, downloadedBytes: 60 * GIB, repo: 'minimax/h3', revision: 'main' },
-    { engineId: 'video-ltx', modelId: 'ltx-2.5', module: 'video', licenseId: 'ltx-2-community', licenseUrl: 'https://example.org/ltx-2-license', licenseAccepted: false, state: 'Ready', bytes: 40 * GIB, downloadedBytes: 40 * GIB, repo: 'Lightricks/LTX-2.5', revision: 'main' },
   ]
 }
 export function videoEngines(): EngineManifestInfo[] {
   const req = (min: number) => ({ gpus: { min, max: 2 }, vramMibPerGpu: 22000, hostRamMib: 40000, startupTimeoutSeconds: 600, maxConcurrency: 1 })
   return [
     { id: 'video-h3', module: 'video', version: '0.1.0', requirements: req(2), profiles: ['normal'], models: ['minimax-h3'], installed: true },
-    { id: 'video-ltx', module: 'video', version: '0.1.0', requirements: req(1), profiles: ['normal'], models: ['ltx-2.5'], installed: true },
   ]
 }
 
