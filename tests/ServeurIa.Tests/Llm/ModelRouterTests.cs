@@ -142,4 +142,25 @@ public class ModelRouterTests
 
         Assert.Equal("glm-5.3-flash", await router.TranslationModelAsync(default));
     }
+
+    [Fact]
+    public async Task ConfiguredDefaultLeadsTheCatalogAndRoutesImplicitCalls()
+    {
+        var (router, profiles, settings) = NewRouter(Engine("maya", 2, "glm-5.3-flash"), Engine("inkling", 2, "inkling-2-mini"));
+        await settings.SetAsync(ModelRouter.DefaultModelKey, "inkling-2-mini", default);
+
+        Assert.Equal(["inkling-2-mini", "glm-5.3-flash"], (await router.ListAsync(default)).Select(m => m.Id));
+        Assert.Equal("inkling", (await router.ResolveAsync(null, default)).EngineId);
+        Assert.Equal("maya", (await router.ResolveAsync("glm-5.3-flash", default)).EngineId);
+        Assert.Equal("inkling-2-mini", await router.VisionModelAsync(default));
+        Assert.Equal("inkling-2-mini", await router.TranslationModelAsync(default));
+
+        await settings.SetAsync(ModelRouter.TranslationModelKey, "glm-5.3-flash", default);
+        Assert.Equal("glm-5.3-flash", await router.TranslationModelAsync(default));
+
+        await profiles.SaveAsync(new Profile("game", "game", new Dictionary<string, IReadOnlyList<string>> { ["any"] = ["maya"] }), default);
+        await profiles.SetActiveAsync("game", default);
+        Assert.Equal("maya", (await router.ResolveAsync(null, default)).EngineId);
+        Assert.Equal("glm-5.3-flash", await router.VisionModelAsync(default));
+    }
 }

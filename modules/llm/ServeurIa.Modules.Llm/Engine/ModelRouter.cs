@@ -30,6 +30,7 @@ public sealed class ModelRouter(
 {
     public const string Module = "llm";
     public const string AliasesKey = "llm.aliases";
+    public const string DefaultModelKey = "llm.defaultModel";
     public const string TranslationModelKey = "llm.translationModel";
 
     private static readonly TimeSpan ListDeadline = TimeSpan.FromSeconds(3);
@@ -37,7 +38,9 @@ public sealed class ModelRouter(
     // What each running instance reported; instances are immutable once started, so one ask is enough.
     private readonly ConcurrentDictionary<Guid, IReadOnlyList<PublicModel>> _reported = new();
 
-    public async Task<IReadOnlyList<PublicModel>> ListAsync(CancellationToken ct)
+    public async Task<IReadOnlyList<PublicModel>> ListAsync(CancellationToken ct) => (await ListWithDefaultAsync(ct)).Models;
+
+    private async Task<(IReadOnlyList<PublicModel> Models, PublicModel? Preferred)> ListWithDefaultAsync(CancellationToken ct)
     {
         var engines = await AllowedEnginesAsync(ct);
         var models = new Dictionary<string, PublicModel>(StringComparer.Ordinal);
@@ -62,7 +65,10 @@ public sealed class ModelRouter(
             }
         }
 
-        return [.. models.Values.OrderBy(m => m.Id, StringComparer.Ordinal)];
+        var configured = await settings.GetAsync<string>(DefaultModelKey, ct);
+        var preferred = configured is not null && models.TryGetValue(configured, out var match)
+            && engines.Any(e => e.Id == match.EngineId && e.Installed) ? match : null;
+        return ([.. models.Values.OrderByDescending(m => m == preferred).ThenBy(m => m.Id, StringComparer.Ordinal)], preferred);
     }
 
     /// <param name="model">The requested model; null picks the first one available.</param>
@@ -103,19 +109,19 @@ public sealed class ModelRouter(
     }
 
     /// <summary>
-    /// A model that reads images: one a running engine reports with vision, else the first one whose capabilities are not known yet
-    /// (its engine is not running; it refuses the image if it cannot read it). 409 when every known model is text only.
+    /// Prefer the configured model unless it is known to be text-only. Otherwise use a confirmed vision model,
+    /// then a model whose capabilities are still unknown. Return 409 when every known model is text-only.
     /// </summary>
     public async Task<string> VisionModelAsync(CancellationToken ct)
     {
-        var models = await ListAsync(ct);
-        return (models.FirstOrDefault(m => m.Vision == true) ?? models.FirstOrDefault(m => m.Vision is null))?.Id
+        var (models, preferred) = await ListWithDefaultAsync(ct);
+        return (preferred is { Vision: not false } ? preferred : null)?.Id
+            ?? (models.FirstOrDefault(m => m.Vision == true) ?? models.FirstOrDefault(m => m.Vision is null))?.Id
             ?? throw new LlmApiException(StatusCodes.Status409Conflict, "No installed language model can read images.");
     }
 
     /// <summary>
-    /// The model that translates (LibreTranslate routes): the <c>llm.translationModel</c> setting, else the model an LLM engine runs now
-    /// (no switch for a translation), else the first model in the active catalog.
+    /// The LibreTranslate model: the translation override, the configured default, a running model, or the first catalog entry.
     /// </summary>
     public async Task<string?> TranslationModelAsync(CancellationToken ct)
     {
@@ -124,13 +130,18 @@ public sealed class ModelRouter(
             return configured;
         }
 
+        var (models, preferred) = await ListWithDefaultAsync(ct);
+        if (preferred is not null)
+        {
+            return preferred.Id;
+        }
+
         var running = await ReportedAsync(await AllowedEnginesAsync(ct), ct);
         if (running.Count > 0)
         {
             return running[0].Id;
         }
 
-        var models = await ListAsync(ct);
         return models.Count > 0 ? models[0].Id : null;
     }
 
