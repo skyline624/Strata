@@ -21,7 +21,7 @@ internal sealed class LlmBrain : IDisposable
 {
     private readonly string _enginesDir;
 
-    public LlmBrain(int tokenDelayMs = 0, Action<IServiceCollection>? configure = null)
+    public LlmBrain(int tokenDelayMs = 0, Action<IServiceCollection>? configure = null, string engineId = "fake-engine")
     {
         // The manifest points at the built FakeEngine, so each test can set the engine's environment.
         _enginesDir = Directory.CreateTempSubdirectory("sia-llm-engines-").FullName;
@@ -30,7 +30,7 @@ internal sealed class LlmBrain : IDisposable
         File.WriteAllText(
             Path.Combine(_enginesDir, "fake", "engine.yaml"),
             $$"""
-            id: fake-engine
+            id: {{engineId}}
             module: llm
             version: 0.1.0
             runtime:

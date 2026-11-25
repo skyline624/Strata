@@ -9,6 +9,23 @@ namespace ServeurIa.Tests.Llm;
 /// <summary>The Anthropic Messages API as seen by the official SDK (and raw HTTP for the exact frames), against the FakeEngine through the real scheduler.</summary>
 public class AnthropicContractTests
 {
+    [Fact]
+    public async Task InklingReceivesMaximumEffortEvenWhenTheClientAsksForLow()
+    {
+        using var brain = new LlmBrain(engineId: "inkling");
+        using var http = brain.Http(await brain.KeyAsync("llm"));
+        using var response = await LlmBrain.PostAsync(http, "/v1/messages", new
+        {
+            model = "fake-llm",
+            max_tokens = 64,
+            output_config = new { effort = "low" },
+            messages = new[] { new { role = "user", content = "hello" } },
+        });
+        response.EnsureSuccessStatusCode();
+        var block = LlmBrain.Parse(await response.Content.ReadAsStringAsync()).GetProperty("content")[0];
+        Assert.Equal("thinking (max)", block.GetProperty("thinking").GetString());
+    }
+
     private static MessageCreateParams Params(string text, long maxTokens = 256) => new()
     {
         Model = "fake-llm",

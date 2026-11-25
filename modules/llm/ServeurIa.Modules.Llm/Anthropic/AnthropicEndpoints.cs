@@ -23,6 +23,11 @@ public static class AnthropicEndpoints
             var model = RequireModel(body.Model);
             var request = await translator.ToGenerateAsync(body, requireMaxTokens: true, ct);
             await using var session = await gateway.OpenAsync(model, account.AccountId!.Value, WorkPriority.Interactive, ct);
+            if (session.Route.EngineId == "inkling")
+            {
+                request.ReasoningEffort = "max";
+            }
+
             var id = AnthropicResponses.NewId();
 
             if (body.Stream != true)
