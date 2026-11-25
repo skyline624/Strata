@@ -158,7 +158,7 @@ def run_vllm(engine, model_dir):
         "--uds", engine.socket, "--served-model-name", MODEL,
         "--tensor-parallel-size", "2", "--max-model-len", str(engine.context_length),
         "--dtype", "bfloat16", "--kv-cache-dtype", "auto",
-        "--max-num-seqs", "1", "--max-num-batched-tokens", "1024", "--no-async-scheduling",
+        "--max-num-seqs", "6", "--max-num-batched-tokens", "1024", "--no-async-scheduling",
         "--reasoning-parser", "inkling", "--enable-auto-tool-choice", "--tool-call-parser", "inkling",
         "--speculative-config", '{"method":"dspark","num_speculative_tokens":7,"draft_sample_method":"probabilistic"}',
     ]

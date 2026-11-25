@@ -19,6 +19,7 @@ requirements:
   vramMibPerGpu: 23000
   hostRamMib: 24576
   minComputeCapability: "8.6"
+  maxConcurrency: 6
   startupTimeoutSeconds: 1200
   idleTimeoutSeconds: 0
 profiles:
