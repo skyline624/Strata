@@ -12,7 +12,7 @@ import subprocess
 import tempfile
 
 DEPLOY = Path(__file__).resolve().parents[1]
-SEARX = "searxng/searxng:2026.11.17-cf3c20177@sha256:47f9f764a453752574d117f6d77d40a1168fe3c95cb9e117cbc6aa6b295831c3"
+SEARX = "searxng/searxng:2026.11.23-a7163d091@sha256:a7fc607aa6723f5a8982105bcc5ffba4d1b9fc7c6922a31a88d6e4cba49ef12a"
 CRAWL = "unclecode/crawl4ai:0.9.2@sha256:bd36741e7bdd35ddc1a05d9183e1d6d8cefb61dd640d944a25d026b76e917690"
 ENGINES = {
     "searxng": (

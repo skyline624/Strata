@@ -67,7 +67,9 @@ server:
 logging:
   level: WARNING
 
-# Engines enabled by default in the image keep working; this one is kept only as a network for the other lemmy engines.
 engines:
+  - name: bing
+    disabled: false
+  # Kept as a network for the other Lemmy engines.
   - name: lemmy communities
     disabled: true
