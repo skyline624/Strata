@@ -441,8 +441,7 @@ describe('raw search', () => {
   test('the header shows the Tor proxy once one is configured', async () => {
     setTor('ok')
     renderApp('/search/raw')
-    expect(await screen.findByText(new RegExp(t('search.health.tor')))).toBeInTheDocument()
-    expect(screen.getByText(new RegExp(`${t('search.health.tor')}.*${t('search.health.state.ok')}`))).toBeVisible()
+    expect(await screen.findByText(new RegExp(`${t('search.health.tor')}.*${t('search.health.state.ok')}`))).toBeVisible()
   })
 
   test('the header shows a down Tor proxy as a warning', async () => {
