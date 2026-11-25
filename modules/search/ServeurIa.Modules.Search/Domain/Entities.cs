@@ -13,6 +13,7 @@ public sealed class Research : IAccountOwned
     public Guid Id { get; set; } = Guid.NewGuid();
 
     public Guid AccountId { get; set; }
+    public Guid? SessionRootId { get; set; }
 
     public string Question { get; set; } = "";
 

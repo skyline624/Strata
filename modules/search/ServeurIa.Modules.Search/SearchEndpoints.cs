@@ -37,7 +37,7 @@ public static class SearchEndpoints
 
         research.MapGet("/", async (string? state, int? limit, int? offset, BrainDbContext db, CancellationToken ct) =>
         {
-            var rows = db.Set<Research>().AsQueryable();
+            var rows = db.Set<Research>().Where(r => r.SessionRootId == null);
             if (state is { Length: > 0 })
             {
                 var parsed = Enum.TryParse<JobState>(state, ignoreCase: true, out var s) && Enum.IsDefined(s) ? s : throw new SearchException(400, "Unknown state.");
@@ -51,6 +51,15 @@ public static class SearchEndpoints
 
         research.MapGet("/{id:guid}", async (Guid id, BrainDbContext db, CancellationToken ct) =>
             await db.Set<Research>().AsNoTracking().FirstOrDefaultAsync(r => r.Id == id, ct) is { } r ? Results.Ok(Views.ToDto(r)) : Results.Problem(statusCode: 404, title: "Not found"));
+
+        research.MapGet("/{id:guid}/session", async (Guid id, ICurrentAccount current, ResearchService service, CancellationToken ct) =>
+            (await service.SessionAsync(current.AccountId!.Value, id, ct)).Select(Views.ToDto));
+
+        research.MapPost("/{id:guid}/follow-ups", async (Guid id, ResearchBody body, ICurrentAccount current, ResearchService service, CancellationToken ct) =>
+        {
+            var started = await service.FollowUpAsync(current.AccountId!.Value, id, body, ct);
+            return Results.Accepted($"/api/search/research/{started.Id}", Views.ToDto(started));
+        });
 
         research.MapDelete("/{id:guid}", async (Guid id, ICurrentAccount current, ResearchService service, CancellationToken ct) =>
         {

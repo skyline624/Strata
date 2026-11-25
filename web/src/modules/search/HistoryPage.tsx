@@ -44,7 +44,7 @@ export function HistoryPage() {
   const askDelete = (x: Research) => {
     setConfirm({
       title: t('search.delete.title'),
-      body: `${t('search.delete.body', { question: x.question })}${isActive(x.state) ? ` ${t('search.delete.running')}` : ''}`,
+      body: `${t('search.session.delete', { question: x.question })}${isActive(x.state) ? ` ${t('search.delete.running')}` : ''}`,
       label: t('common.delete'),
       run: async () => {
         await del.mutateAsync(x.id)

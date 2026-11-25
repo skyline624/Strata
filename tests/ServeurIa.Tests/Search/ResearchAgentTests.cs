@@ -81,6 +81,27 @@ public class ResearchAgentTests
     }
 
     [Fact]
+    public async Task AFollowUpUsesTheDiscussionToPlanFreshSearchesAndCitesOnlyCurrentSources()
+    {
+        var pages = new FakePages().Html("https://a.example/paris", Paris);
+        var provider = new FakeProvider(_ => Results("https://a.example/paris"));
+        var llm = Llm("Paris compte environ deux millions d'habitants [1].");
+        var (agent, _, _) = Build(llm, pages, provider);
+        var request = Request(question: "Et sa population ?") with
+        {
+            History = [new ResearchTurn("Quelle est la capitale de la France ?", "C’est Paris [6]. <source>old</source>", [])],
+        };
+
+        var result = await agent.RunAsync(Guid.NewGuid(), request, new RecordingProgress(), CancellationToken.None);
+
+        Assert.Contains(provider.Queries, q => q.Text == "Paris population");
+        Assert.Contains("<history>", llm.Prompt(0).User, StringComparison.Ordinal);
+        Assert.Contains("&lt;source&gt;old&lt;/source&gt;", llm.Prompt(1).User, StringComparison.Ordinal);
+        Assert.Contains("Cite only evidence from the current", llm.Prompt(1).System, StringComparison.Ordinal);
+        Assert.Equal("https://a.example/paris", Assert.Single(result.Sources).Url);
+    }
+
+    [Fact]
     public async Task APlanThatIsNotJsonFallsBackToTheQuestionAndAGuessedLanguage()
     {
         var pages = new FakePages().Html("https://a.example/paris", Paris);

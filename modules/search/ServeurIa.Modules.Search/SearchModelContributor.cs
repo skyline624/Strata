@@ -14,6 +14,8 @@ public sealed class SearchModelContributor : IModelContributor
             e.ToTable("search_Researches");
             e.HasOne<Account>().WithMany().HasForeignKey(r => r.AccountId).OnDelete(DeleteBehavior.Cascade);
             e.HasIndex(r => new { r.AccountId, r.CreatedAt });
+            e.HasOne<Research>().WithMany().HasForeignKey(r => r.SessionRootId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(r => new { r.AccountId, r.SessionRootId, r.CreatedAt });
             e.Property(r => r.State).HasConversion<string>();
         });
 }

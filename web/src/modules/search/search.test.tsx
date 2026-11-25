@@ -172,8 +172,24 @@ describe('a finished research', () => {
       expect(searchMock().calls.research[0]).toMatchObject({ question: research.question, mode: 'quality' })
     })
     await waitFor(() => {
-      expect(router.state.location.pathname).not.toBe(`/search/ask/${research.id}`)
+      expect(searchMock().researches.at(-1)?.sessionRootId).toBe(research.id)
     })
+    expect(router.state.location.pathname).toBe(`/search/ask/${research.id}`)
+  })
+
+  test('submits a follow-up in the same session and reopens the previous answer', async () => {
+    const user = userEvent.setup()
+    const { research } = addResearch({ state: 'Succeeded', question: 'Quel moteur choisir ?' })
+    const { router } = renderApp(`/search/ask/${research.id}`)
+    const question = 'Et pour le contexte long ?'
+    await user.type(await screen.findByRole('textbox', { name: t('search.session.followUp') }), question)
+    await user.click(screen.getByRole('button', { name: t('search.session.send') }))
+    expect(await screen.findByRole('heading', { name: question })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe(`/search/ask/${research.id}`)
+    expect(searchMock().researches.at(-1)?.sessionRootId).toBe(research.id)
+    await user.click(within(screen.getByRole('navigation', { name: t('search.session.title') })).getByText(research.question))
+    await user.click(screen.getByRole('link', { name: t('search.session.openAnswer') }))
+    expect(await screen.findByRole('heading', { level: 3, name: 'En bref' })).toBeInTheDocument()
   })
 
   test('deleting asks first, then removes the research and goes back to the question page', async () => {

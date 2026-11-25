@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useNavigate, useParams } from 'react-router'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { ApiError, errorMessage } from '../../api/client'
 import { Button } from '../../ui/Button'
 import { EmptyState } from '../../ui/EmptyState'
@@ -20,9 +20,10 @@ import {
   unsourcedCount,
   useCancelResearch,
   useContinueInChat,
-  useCreateResearch,
   useDeleteResearch,
+  useFollowUpResearch,
   useResearch,
+  useResearchSession,
   type Research,
 } from './api'
 import { LinkButton, Pill } from './bits'
@@ -59,14 +60,22 @@ function useElapsed(since: string, on: boolean): number {
 export function ResearchPage() {
   const { t } = useTranslation()
   const { id = '' } = useParams()
-  const research = useResearch(id)
+  const [params] = useSearchParams()
+  const initial = useResearch(id)
+  const root = initial.data?.sessionRootId ?? initial.data?.id ?? ''
+  const session = useResearchSession(root)
+  const turns = session.data ?? []
+  const requested = params.get('turn') ?? (id === root ? null : id)
+  const selected = turns.find((turn) => turn.id === requested) ?? turns.at(-1)
+  const research = useResearch(selected?.id ?? id)
 
-  if (research.data) return <ResearchView research={research.data} />
-  const missing = research.error instanceof ApiError && research.error.status === 404
+  if (research.data && session.data) return <ResearchView key={research.data.id} research={research.data} turns={turns} root={root} />
+  const error = initial.error ?? session.error ?? research.error
+  const missing = error instanceof ApiError && error.status === 404
   return (
     <>
       <SearchHeader title={t('search.answer.eyebrow')} />
-      {research.isPending ? (
+      {!error ? (
         <div role="status" aria-label={t('common.loading')} style={{ display: 'grid', gap: 'var(--space-3)' }}>
           <Skeleton height="3rem" />
           <Skeleton height="12rem" />
@@ -78,7 +87,7 @@ export function ResearchPage() {
             title={missing ? t('search.answer.missing') : t('search.answer.loadFailed')}
             action={<LinkButton to="/search/ask">{t('search.answer.new')}</LinkButton>}
           >
-            {missing ? t('search.answer.missingHelp') : errorMessage(research.error, t('common.brainUnreachable'))}
+            {missing ? t('search.answer.missingHelp') : errorMessage(error, t('common.brainUnreachable'))}
           </EmptyState>
         </div>
       )}
@@ -86,7 +95,7 @@ export function ResearchPage() {
   )
 }
 
-function ResearchView({ research }: { research: Research }) {
+function ResearchView({ research, turns, root }: { research: Research; turns: Research[]; root: string }) {
   const { t, i18n } = useTranslation()
   const navigate = useNavigate()
   const toast = useToast()
@@ -94,7 +103,7 @@ function ResearchView({ research }: { research: Research }) {
   const copy = useCopy()
   const { setAsk } = useSearchContext()
   const cancel = useCancelResearch()
-  const create = useCreateResearch()
+  const create = useFollowUpResearch(root)
   const del = useDeleteResearch()
   const chat = useContinueInChat()
   const run = useTaskRun(research.taskId, STAGES, ESTIMATE_SECONDS[research.mode])
@@ -104,11 +113,16 @@ function ResearchView({ research }: { research: Research }) {
   const [peek, setPeek] = useState<number | null>(null)
   const [live, setLive] = useState('')
   const [confirm, setConfirm] = useState<Confirm | null>(null)
+  const [followUp, setFollowUp] = useState('')
+  const sessionBusy = turns.some((turn) => isActive(turn.id === research.id ? research.state : turn.state))
 
   // The stream tells at once that the task ended; the research is fetched again to show its final state.
   useEffect(() => {
-    if (isEnded(run.state) && isActive(research.state)) void qc.invalidateQueries({ queryKey: searchKeys.one(research.id) })
-  }, [run.state, research.state, research.id, qc])
+    if (isEnded(run.state) && isActive(research.state)) {
+      void qc.invalidateQueries({ queryKey: searchKeys.one(research.id) })
+      void qc.invalidateQueries({ queryKey: searchKeys.session(root) })
+    }
+  }, [run.state, research.state, research.id, root, qc])
 
   // A research that ends while it is on screen is announced.
   const before = useRef(research.state)
@@ -157,12 +171,14 @@ function ResearchView({ research }: { research: Research }) {
   const asText = () =>
     `# ${research.question}\n\n${citedText(text, new Set(bySource.keys()))}\n\n${t('search.answer.sourcesList')}\n${cited.map(({ source }) => `[${String(source.index)}] ${source.title} — ${source.url}`).join('\n')}`
 
-  const again = (mode = research.mode) => {
+  const submit = (question: string, mode?: Research['mode']) => {
+    if (!question.trim() || sessionBusy || create.isPending) return
     create.mutate(
-      { question: research.question, mode, sources: research.sources, ...(research.instructions && { instructions: research.instructions }) },
+      { question: question.trim(), ...(mode && { mode }) },
       {
-        onSuccess: (started) => {
-          void navigate(`/search/ask/${started.id}`)
+        onSuccess: () => {
+          setFollowUp('')
+          void navigate(`/search/ask/${root}`)
         },
         onError: (e) => {
           toast.show(e instanceof ApiError && e.status === 429 ? t('search.ask.tooMany') : errorMessage(e, t('search.ask.failed')), 'danger')
@@ -170,6 +186,7 @@ function ResearchView({ research }: { research: Research }) {
       },
     )
   }
+  const again = (mode = research.mode) => { submit(research.question, mode) }
   const edit = () => {
     setAsk({ q: research.question, mode: research.mode, sources: research.sources, lang: 'auto', instr: research.instructions ?? '' })
     void navigate('/search/ask')
@@ -177,12 +194,12 @@ function ResearchView({ research }: { research: Research }) {
   const askDelete = () => {
     setConfirm({
       title: t('search.delete.title'),
-      body: `${t('search.delete.body', { question: research.question })}${running ? ` ${t('search.delete.running')}` : ''}`,
+      body: `${t(research.id === root && turns.length > 1 ? 'search.session.delete' : 'search.delete.body', { question: research.question })}${sessionBusy ? ` ${t('search.delete.running')}` : ''}`,
       label: t('common.delete'),
       run: async () => {
         await del.mutateAsync(research.id)
         toast.show(t('search.delete.done'), 'ok')
-        void navigate('/search/ask', { replace: true })
+        void navigate(research.id === root ? '/search/ask' : `/search/ask/${root}`, { replace: true })
       },
     })
   }
@@ -197,7 +214,29 @@ function ResearchView({ research }: { research: Research }) {
 
   return (
     <>
-      <SearchHeader title={research.question} answer />
+      <SearchHeader title={turns[0]?.question ?? research.question} answer />
+      {turns.length > 1 && (
+        <nav className={r.sessionTurns} aria-label={t('search.session.title')}>
+          <ol>
+            {turns.map((turn) => (
+              <li key={turn.id}>
+                {turn.id !== research.id && turn.answer ? (
+                  <details>
+                    <summary>{turn.question}</summary>
+                    <div className={r.md}><MarkdownView parsed={parseMarkdown(turn.answer, new Set())} /></div>
+                    <Link to={`/search/ask/${root}?turn=${encodeURIComponent(turn.id)}`}>{t('search.session.openAnswer')}</Link>
+                  </details>
+                ) : (
+                  <Link to={`/search/ask/${root}?turn=${encodeURIComponent(turn.id)}`} aria-current={turn.id === research.id ? 'page' : undefined}>
+                    {turn.question}
+                  </Link>
+                )}
+              </li>
+            ))}
+          </ol>
+        </nav>
+      )}
+      {research.id !== root && <h2 className={r.turnQuestion}>{research.question}</h2>}
       <div className={r.meta}>
         <Pill tone={stateTone[research.state]} dot={!running} spin={running}>
           {t(`search.state.${research.state}`)}
@@ -243,106 +282,126 @@ function ResearchView({ research }: { research: Research }) {
       />
 
       <div className={r.rgrid}>
-        <section className={s.card} aria-labelledby="search-answer-h">
-          <header className={r.answerHead}>
-            <div className={r.ah}>
-              <h2 id="search-answer-h">{t('search.answer.title')}</h2>
-              <span>
-                {running
-                  ? writing
-                    ? t('search.answer.writing')
-                    : t('search.answer.waitingSources')
-                  : done
-                    ? t('search.answer.citedCount', { count: cited.length })
-                    : hasText
-                      ? t('search.answer.incomplete')
-                      : ''}
-              </span>
-            </div>
-            {!running && (
-              <div className={r.acts}>
-                {hasText && (
-                  <Button
-                    size="sm"
-                    icon="copy"
-                    onClick={() => {
-                      copy(asText(), t('search.answer.copied'))
-                    }}
-                  >
-                    {t('search.answer.copy')}
-                  </Button>
-                )}
-                {hasText && done && (
-                  <>
+        <div className={r.answerColumn}>
+          <section className={s.card} aria-labelledby="search-answer-h">
+            <header className={r.answerHead}>
+              <div className={r.ah}>
+                <h2 id="search-answer-h">{t('search.answer.title')}</h2>
+                <span>
+                  {running
+                    ? writing
+                      ? t('search.answer.writing')
+                      : t('search.answer.waitingSources')
+                    : done
+                      ? t('search.answer.citedCount', { count: cited.length })
+                      : hasText
+                        ? t('search.answer.incomplete')
+                        : ''}
+                </span>
+              </div>
+              {!running && (
+                <div className={r.acts}>
+                  {hasText && (
                     <Button
-                      variant="primary"
                       size="sm"
-                      icon="chat"
-                      loading={chat.isPending}
+                      icon="copy"
                       onClick={() => {
-                        chat.mutate(
-                          { question: research.question, answer: asText() },
-                          {
-                            onSuccess: (conversation) => {
-                              void navigate(`/llm?c=${encodeURIComponent(conversation)}`)
-                            },
-                            onError: (e) => {
-                              toast.show(errorMessage(e, t('search.answer.chatFailed')), 'danger')
-                            },
-                          },
-                        )
+                        copy(asText(), t('search.answer.copied'))
                       }}
                     >
-                      {t('search.answer.chat')}
+                      {t('search.answer.copy')}
                     </Button>
-                    {research.mode === 'quality' ? (
+                  )}
+                  {hasText && done && (
+                    <>
                       <Button
                         size="sm"
-                        icon="refresh"
-                        loading={create.isPending}
+                        icon="chat"
+                        loading={chat.isPending}
                         onClick={() => {
-                          again()
+                          chat.mutate(
+                            { question: research.question, answer: asText() },
+                            {
+                              onSuccess: (conversation) => {
+                                void navigate(`/llm?c=${encodeURIComponent(conversation)}`)
+                              },
+                              onError: (e) => {
+                                toast.show(errorMessage(e, t('search.answer.chatFailed')), 'danger')
+                              },
+                            },
+                          )
                         }}
                       >
-                        {t('search.run.again')}
+                        {t('search.answer.chat')}
                       </Button>
-                    ) : (
-                      <Button
-                        size="sm"
-                        icon="layers"
-                        loading={create.isPending}
-                        onClick={() => {
-                          again('quality')
-                        }}
-                      >
-                        {t('search.answer.deeper')}
-                      </Button>
-                    )}
-                  </>
-                )}
-                <Button variant="danger" size="sm" icon="trash" onClick={askDelete}>
-                  {t('common.delete')}
-                </Button>
-              </div>
-            )}
-          </header>
-          <div className={r.md} aria-busy={writing}>
-            {hasText ? (
-              <MarkdownView
-                parsed={parsed}
-                caret={writing}
-                cites={{
-                  domains: new Map(sources.map((x) => [x.index, hostOf(x.url)])),
-                  active,
-                  onCite: pick,
-                  onPeek: setPeek,
-                }}
-              />
-            ) : (
-              <p className={r.mutedText}>{running ? t('search.answer.emptyRunning') : t('search.answer.emptyStopped')}</p>
-            )}
-          </div>
-        </section>
+                      {research.mode === 'quality' ? (
+                        <Button
+                          size="sm"
+                          icon="refresh"
+                          loading={create.isPending}
+                          onClick={() => {
+                            again()
+                          }}
+                        >
+                          {t('search.run.again')}
+                        </Button>
+                      ) : (
+                        <Button
+                          size="sm"
+                          icon="layers"
+                          loading={create.isPending}
+                          onClick={() => {
+                            again('quality')
+                          }}
+                        >
+                          {t('search.answer.deeper')}
+                        </Button>
+                      )}
+                    </>
+                  )}
+                  <Button variant="danger" size="sm" icon="trash" onClick={askDelete}>
+                    {t('common.delete')}
+                  </Button>
+                </div>
+              )}
+            </header>
+            <div className={r.md} aria-busy={writing}>
+              {hasText ? (
+                <MarkdownView
+                  parsed={parsed}
+                  caret={writing}
+                  cites={{
+                    domains: new Map(sources.map((x) => [x.index, hostOf(x.url)])),
+                    active,
+                    onCite: pick,
+                    onPeek: setPeek,
+                  }}
+                />
+              ) : (
+                <p className={r.mutedText}>{running ? t('search.answer.emptyRunning') : t('search.answer.emptyStopped')}</p>
+              )}
+            </div>
+          </section>
+          <form className={r.followUp} onSubmit={(event) => { event.preventDefault(); submit(followUp) }}>
+            <label htmlFor="research-follow-up">{t('search.session.followUp')}</label>
+            <textarea
+              className={s.input}
+              id="research-follow-up"
+              rows={2}
+              maxLength={2000}
+              placeholder={t('search.session.placeholder')}
+              value={followUp}
+              onChange={(event) => { setFollowUp(event.target.value) }}
+              aria-describedby="research-follow-up-help"
+            />
+            <div className={r.followUpActions}>
+              <span id="research-follow-up-help" className={s.hint}>{t(sessionBusy ? 'search.session.busy' : 'search.session.help')}</span>
+              <Button type="submit" variant="primary" icon="search" disabled={sessionBusy || !followUp.trim()} loading={create.isPending}>
+                {t('search.session.send')}
+              </Button>
+            </div>
+          </form>
+        </div>
         <SourcePanel
           cited={cited}
           others={others}

@@ -37,7 +37,8 @@ public sealed record ResearchDto(
     string? PartialAnswer,
     DateTimeOffset CreatedAt,
     DateTimeOffset? EndedAt,
-    string? Error);
+    string? Error,
+    Guid? SessionRootId);
 
 /// <summary>What the module can do right now. <c>Status</c>: <c>ok</c>, <c>degraded</c> (something is missing or unreachable) or <c>disabled</c> (no SearXNG).</summary>
 public sealed record SearchHealth(string Status, ProviderStatus Searxng, BrowserStatus Browser, IReadOnlyList<string> RecentUnresponsiveEngines, LlmStatus Llm);
@@ -71,7 +72,8 @@ public static class Views
         r.PartialAnswer,
         r.CreatedAt,
         r.EndedAt,
-        r.Error);
+        r.Error,
+        r.SessionRootId);
 
     public static SourceDto ToDto(ResearchSource s) => new(s.Index, s.Title, s.Url, s.Snippet, s.Cited, s.Rendered, s.Kind, s.ContentType);
 }

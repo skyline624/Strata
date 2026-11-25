@@ -1240,6 +1240,9 @@ namespace ServeurIa.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<Guid?>("SessionRootId")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("SourceKindsJson")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -1269,7 +1272,11 @@ namespace ServeurIa.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("SessionRootId");
+
                     b.HasIndex("AccountId", "CreatedAt");
+
+                    b.HasIndex("AccountId", "SessionRootId", "CreatedAt");
 
                     b.ToTable("search_Researches", (string)null);
                 });
@@ -1629,6 +1636,11 @@ namespace ServeurIa.Infrastructure.Persistence.Migrations
                         .HasForeignKey("AccountId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.HasOne("ServeurIa.Modules.Search.Domain.Research", null)
+                        .WithMany()
+                        .HasForeignKey("SessionRootId")
+                        .OnDelete(DeleteBehavior.Cascade);
                 });
 
             modelBuilder.Entity("ServeurIa.Modules.Video.Domain.Montage", b =>

@@ -2684,6 +2684,16 @@
       "pagesCount_one": "{{count}} page",
       "pagesCount_other": "{{count}} pages"
     },
+    "session": {
+      "title": "Session de recherche",
+      "followUp": "Question de suivi",
+      "placeholder": "Que veux-tu approfondir ?",
+      "help": "La recherche tient compte des réponses précédentes et cherche de nouvelles sources.",
+      "busy": "La recherche en cours doit se terminer avant la suivante.",
+      "send": "Lancer la recherche de suivi",
+      "openAnswer": "Voir la réponse et ses sources",
+      "delete": "Supprimer la session « {{question}} » et toutes ses questions de suivi ?"
+    },
     "answer": {
       "eyebrow": "Recherche · Réponse",
       "new": "Nouvelle recherche",

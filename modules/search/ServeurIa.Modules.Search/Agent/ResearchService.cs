@@ -19,14 +19,65 @@ public sealed class ResearchService(
     IServiceScopeFactory scopes,
     ITaskService tasks,
     ISearchProvider provider,
-    TimeProvider time)
+    TimeProvider time) : IDisposable
 {
     public const int MaxQuestionChars = 2000;
 
     private static readonly string[] SourceKinds = ["web", "academic", "discussions"];
+    private readonly SemaphoreSlim _sessions = new(1, 1);
 
     /// <summary>Checks the request, records it and starts the task. A bad request is refused before any task exists.</summary>
-    public async Task<Research> StartAsync(Guid accountId, ResearchBody body, CancellationToken ct)
+    public Task<Research> StartAsync(Guid accountId, ResearchBody body, CancellationToken ct) =>
+        StartAsync(accountId, body, null, [], ct);
+
+    public async Task<IReadOnlyList<Research>> SessionAsync(Guid accountId, Guid id, CancellationToken ct)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        var rows = scope.ServiceProvider.GetRequiredService<BrainDbContext>().Set<Research>().OwnedBy(accountId).AsNoTracking();
+        var turn = await rows.FirstOrDefaultAsync(r => r.Id == id, ct) ?? throw new SearchException(404, "Not found");
+        var session = await SessionRows(rows, turn.SessionRootId ?? turn.Id)
+            .OrderBy(r => r.SessionRootId != null).ThenBy(r => r.CreatedAt).ThenBy(r => r.Id).ToListAsync(ct);
+        return session.Count > 0 ? session : throw new SearchException(404, "Not found");
+    }
+
+    public async Task<Research> FollowUpAsync(Guid accountId, Guid id, ResearchBody body, CancellationToken ct)
+    {
+        await _sessions.WaitAsync(ct);
+        try
+        {
+            var session = await SessionAsync(accountId, id, ct);
+            if (session.Any(r => r.State is JobState.Queued or JobState.Running))
+            {
+                throw new SearchException(409, "A search is already running in this session.");
+            }
+
+            var root = session[0];
+            var last = session[^1];
+            var history = session.Skip(1).Where(r => r.State == JobState.Succeeded).TakeLast(5).Prepend(root)
+                .Select(r => new ResearchTurn(r.Question, r.State == JobState.Succeeded ? LimitExcerpt(r.Answer) : null,
+                    (JsonSerializer.Deserialize<SourceDto[]>(r.SourcesJson, Views.Json) ?? []).Take(6).ToArray())).ToArray();
+            return await StartAsync(accountId, body with
+            {
+                Mode = body.Mode ?? last.Mode,
+                Sources = body.Sources ?? JsonSerializer.Deserialize<List<string>>(last.SourceKindsJson),
+                Instructions = body.Instructions ?? last.Instructions,
+                Language = body.Language ?? last.Language,
+            }, root.Id, history, ct);
+        }
+        finally
+        {
+            _sessions.Release();
+        }
+    }
+
+    public void Dispose() => _sessions.Dispose();
+
+    private static string? LimitExcerpt(string? text) => text is { Length: > 2400 } ? text[..2400] : text;
+
+    private static IQueryable<Research> SessionRows(IQueryable<Research> rows, Guid id) =>
+        rows.Where(r => r.Id == id || r.SessionRootId == id);
+
+    private async Task<Research> StartAsync(Guid accountId, ResearchBody body, Guid? sessionRootId, IReadOnlyList<ResearchTurn> history, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(body.Question))
         {
@@ -66,6 +117,7 @@ public sealed class ResearchService(
         var research = new Research
         {
             AccountId = accountId,
+            SessionRootId = sessionRootId,
             Question = body.Question.Trim(),
             Mode = mode,
             SourceKindsJson = JsonSerializer.Serialize(kinds),
@@ -76,9 +128,17 @@ public sealed class ResearchService(
             CreatedAt = time.GetUtcNow(),
         };
         db.Add(research);
-        await db.SaveChangesAsync(ct);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch
+        {
+            await tasks.CancelAsync(task.Id, CancellationToken.None);
+            throw;
+        }
 
-        var request = new ResearchRequest(research.Question, mode, kinds, research.Instructions, research.Language);
+        var request = new ResearchRequest(research.Question, mode, kinds, research.Instructions, research.Language, history);
         tasks.Run(task.Id, (progress, token) => RunAsync(research.Id, task.Id, accountId, request, progress, token));
         return research;
     }
@@ -93,12 +153,25 @@ public sealed class ResearchService(
     /// <summary>Deletes the record of the current account. A research still running is cancelled first.</summary>
     public async Task DeleteAsync(Guid accountId, Guid id, CancellationToken ct)
     {
-        await using var scope = scopes.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<BrainDbContext>();
-        var research = await db.Set<Research>().OwnedBy(accountId).FirstOrDefaultAsync(r => r.Id == id, ct)
-            ?? throw new SearchException(404, "Not found");
-        await tasks.CancelAsync(research.TaskId, ct);
-        await db.Set<Research>().IgnoreQueryFilters().Where(r => r.Id == id).ExecuteDeleteAsync(ct);
+        await _sessions.WaitAsync(ct);
+        try
+        {
+            await using var scope = scopes.CreateAsyncScope();
+            var rows = scope.ServiceProvider.GetRequiredService<BrainDbContext>().Set<Research>().OwnedBy(accountId);
+            var research = await rows.AsNoTracking().FirstOrDefaultAsync(r => r.Id == id, ct)
+                ?? throw new SearchException(404, "Not found");
+            var selected = research.SessionRootId is null ? SessionRows(rows, id) : rows.Where(r => r.Id == id);
+            foreach (var taskId in await selected.Select(r => r.TaskId).ToListAsync(ct))
+            {
+                await tasks.CancelAsync(taskId, ct);
+            }
+
+            await rows.Where(r => r.Id == id).ExecuteDeleteAsync(ct);
+        }
+        finally
+        {
+            _sessions.Release();
+        }
     }
 
     /// <summary>
@@ -294,8 +367,10 @@ public sealed class ResearchRetention(IServiceScopeFactory scopes, SearchSetting
         var limit = time.GetUtcNow().AddDays(-days);
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<BrainDbContext>();
-        return await db.Set<Research>().IgnoreQueryFilters()
-            .Where(r => r.CreatedAt < limit && r.State != JobState.Queued && r.State != JobState.Running)
+        var rows = db.Set<Research>().IgnoreQueryFilters();
+        return await rows.Where(r => r.SessionRootId == null && r.CreatedAt < limit && r.State != JobState.Queued && r.State != JobState.Running
+                && !rows.Any(turn => turn.SessionRootId == r.Id
+                    && (turn.CreatedAt >= limit || turn.State == JobState.Queued || turn.State == JobState.Running)))
             .ExecuteDeleteAsync(ct);
     }
 }

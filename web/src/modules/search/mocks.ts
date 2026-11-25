@@ -185,6 +185,7 @@ const QUERIES_BY_MODE: Record<SearchMode, number> = { speed: 2, balanced: 3, qua
 
 interface Stored {
   id: string
+  sessionRootId?: string
   taskId: string
   question: string
   mode: SearchMode
@@ -391,6 +392,7 @@ export function viewOf(r: Stored): Research {
   const partial = !full && pct >= 75 ? r.answer.slice(0, Math.floor(r.answer.length * Math.min(1, (pct - 75) / 25))) : ''
   return {
     id: r.id,
+    sessionRootId: r.sessionRootId ?? null,
     question: r.question,
     mode: r.mode,
     sources: r.sources,
@@ -453,7 +455,7 @@ export const searchHandlers: HttpHandler[] = [
     const limit = Number(new URL(request.url).searchParams.get('limit') ?? 50)
     return HttpResponse.json(
       searchMock()
-        .researches.map(viewOf)
+        .researches.filter((r) => !r.sessionRootId).map(viewOf)
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
         .slice(0, limit),
     )
@@ -474,14 +476,42 @@ export const searchHandlers: HttpHandler[] = [
     const r = searchMock().researches.find((x) => x.id === params['id'])
     return r ? HttpResponse.json(viewOf(r)) : problem(404, 'Not found')
   }),
+  http.get('/api/search/research/:id/session', ({ params }) => {
+    if (!db.session) return problem(401, 'Unauthorized')
+    const rows = searchMock().researches
+    const root = rows.find((r) => r.id === params['id'])
+    if (!root) return problem(404, 'Not found')
+    const id = root.sessionRootId ?? root.id
+    return HttpResponse.json(rows.filter((r) => r.id === id || r.sessionRootId === id).map(viewOf))
+  }),
+  http.post('/api/search/research/:id/follow-ups', async ({ request, params }) => {
+    const denied = guarded(request)
+    if (denied) return denied
+    const state = searchMock()
+    const root = state.researches.find((r) => r.id === params['id'])
+    if (!root) return problem(404, 'Not found')
+    const id = root.sessionRootId ?? root.id
+    const turns = state.researches.filter((r) => r.id === id || r.sessionRootId === id).map(viewOf)
+    if (turns.some((r) => r.state === 'Queued' || r.state === 'Running')) return problem(409, 'A search is already running in this session.')
+    const body = (await request.json()) as Pick<ResearchRequest, 'question'> & Partial<ResearchRequest>
+    if (!body.question.trim()) return problem(400, 'The question is required.')
+    if (state.tooMany) return problem(429, 'Too many requests.')
+    const previous = turns.at(-1)
+    const input = { question: body.question, mode: body.mode ?? previous?.mode ?? root.mode, sources: previous?.sources ?? root.sources }
+    state.calls.research.push(input)
+    const { research } = addResearch({ ...input, state: 'Running' })
+    research.sessionRootId = id
+    return HttpResponse.json(viewOf(research), { status: 202 })
+  }),
   http.delete('/api/search/research/:id', ({ request, params }) => {
     const denied = guarded(request)
     if (denied) return denied
     const st = searchMock()
     const r = st.researches.find((x) => x.id === params['id'])
     if (!r) return problem(404, 'Not found')
-    st.researches = st.researches.filter((x) => x !== r)
-    db.tasks = db.tasks.filter((t) => t.id !== r.taskId)
+    const deleted = st.researches.filter((x) => x === r || (!r.sessionRootId && x.sessionRootId === r.id))
+    st.researches = st.researches.filter((x) => !deleted.includes(x))
+    db.tasks = db.tasks.filter((t) => !deleted.some((x) => x.taskId === t.id))
     return noContent()
   }),
 

@@ -73,6 +73,7 @@ export interface ResearchTrace {
 /** `ResearchDto`: `GET /api/search/research/{id}`, and the 202 of `POST /api/search/research`. */
 export interface Research {
   id: string
+  sessionRootId?: string | null
   question: string
   mode: SearchMode
   sources: SourceKind[]
@@ -245,6 +246,7 @@ export const searchKeys = {
   settings: ['search', 'settings'] as const,
   list: ['search', 'research'] as const,
   one: (id: string) => ['search', 'research', id] as const,
+  session: (id: string) => ['search', 'research-session', id] as const,
   raw: (r: RawQueryRequest) => ['search', 'raw', r] as const,
   page: (r: FetchRequest) => ['search', 'page', r] as const,
 }
@@ -280,6 +282,29 @@ export function useCreateResearch() {
   })
 }
 
+export const useResearchSession = (id: string) =>
+  useQuery({
+    queryKey: searchKeys.session(id),
+    queryFn: () => api<Research[]>(`/api/search/research/${encodeURIComponent(id)}/session`),
+    enabled: Boolean(id),
+    refetchInterval: (q) => (q.state.data?.some((r) => isActive(r.state)) ? 3000 : false),
+  })
+
+export function useFollowUpResearch(root: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (body: { question: string; mode?: SearchMode }) =>
+      api<Research>(`/api/search/research/${encodeURIComponent(root)}/follow-ups`, { method: 'POST', body }),
+    onSuccess: (turn) => {
+      qc.setQueryData(searchKeys.one(turn.id), turn)
+      qc.setQueryData<Research[]>(searchKeys.session(root), (turns) =>
+        turns && !turns.some((old) => old.id === turn.id) ? [...turns, turn] : turns,
+      )
+      void qc.invalidateQueries({ queryKey: searchKeys.session(root) })
+    },
+  })
+}
+
 /** Stops the task; the research stays in the history, without an answer. */
 export function useCancelResearch() {
   const qc = useQueryClient()
@@ -297,7 +322,7 @@ export function useDeleteResearch() {
     mutationFn: (id: string) => api<void>(`/api/search/research/${encodeURIComponent(id)}`, { method: 'DELETE' }),
     onSuccess: (_d, id) => {
       qc.removeQueries({ queryKey: searchKeys.one(id) })
-      return qc.invalidateQueries({ queryKey: searchKeys.list })
+      return qc.invalidateQueries({ queryKey: searchKeys.all })
     },
   })
 }

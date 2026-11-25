@@ -537,9 +537,23 @@ public class SearchApiTests
         await SearchBrain.WaitResearchAsync(mine, id);
 
         Assert.Equal(HttpStatusCode.NotFound, (await bob.GetAsync($"/api/search/research/{id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await bob.GetAsync($"/api/search/research/{id}/session")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await bob.PostAsJsonAsync($"/api/search/research/{id}/follow-ups", new { question = "What about its population?" })).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await bob.DeleteAsync($"/api/search/research/{id}")).StatusCode);
         Assert.Equal(0, (await bob.GetFromJsonAsync<JsonElement>("/api/search/research")).GetArrayLength());
+
+        var follow = await SearchBrain.JsonAsync(
+            await mine.PostAsJsonAsync($"/api/search/research/{id}/follow-ups", new { question = "What about its population?" }),
+            HttpStatusCode.Accepted);
+        var followId = follow.GetProperty("id").GetGuid();
+        Assert.Equal(id, follow.GetProperty("sessionRootId").GetGuid());
+        await SearchBrain.WaitResearchAsync(mine, followId);
+        var session = await mine.GetFromJsonAsync<JsonElement>($"/api/search/research/{followId}/session");
+        Assert.Equal([id, followId], session.EnumerateArray().Select(turn => turn.GetProperty("id").GetGuid()));
+        Assert.Equal(1, (await mine.GetFromJsonAsync<JsonElement>("/api/search/research")).GetArrayLength());
+
         Assert.Equal(HttpStatusCode.NoContent, (await mine.DeleteAsync($"/api/search/research/{id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await mine.GetAsync($"/api/search/research/{followId}")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await mine.GetAsync($"/api/search/research/{id}")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await mine.DeleteAsync($"/api/search/research/{id}")).StatusCode);
     }
