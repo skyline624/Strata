@@ -36,11 +36,13 @@ researches are kept (0 keeps them), and whether the browser is used. SearXNG's o
 
 ## Tor and .onion addresses
 
-Set `SERVEURIA_SEARCH__TORPROXYURL` to a SOCKS5 address reachable by both the host's SearXNG worker and the Studio
-container, for example `socks5h://tor.internal:9050`. The loopback address `127.0.0.1` reaches the container itself on a
+Set `SERVEURIA_SEARCH__TORPROXYURL` to a SOCKS5 address reachable by the Studio container, for example
+`socks5h://tor.internal:9050`. The loopback address `127.0.0.1` reaches the container itself on a
 Docker bridge network. The installer keeps the setting in `.env`, adds an `outgoing:` block to SearXNG's settings and
-passes the same URL to the brain through Compose. SearXNG uses it for engine queries and the brain uses it to read `.onion`
-pages. `/api/search/health` reports proxy connectivity. The installer gives SearXNG an extra ten seconds for the proxy.
+passes the URL to the brain through Compose. If the host and the container reach Tor through different addresses, set
+`SERVEURIA_SEARCH__SEARXNGTORPROXYURL` to the host's SOCKS5 URL, for example `socks5h://127.0.0.1:9050`. SearXNG uses that
+override for engine queries. The brain uses `SERVEURIA_SEARCH__TORPROXYURL` to read `.onion` pages and reports proxy
+connectivity in `/api/search/health`. The installer gives SearXNG an extra ten seconds for the proxy.
 
 Both direct reads and research accept `onion://` and translate it to `http://` before opening a SOCKS5 tunnel. The reader
 keeps the size, time and content-type limits. It refuses a redirect to a destination outside `.onion`, including the

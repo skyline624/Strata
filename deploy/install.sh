@@ -87,13 +87,17 @@ if [ -n "$import" ]; then import=$(cd "$import" && pwd); else mkdir -p "$home/im
 # .env is rewritten below: retain the existing SearXNG secret and Tor proxy.
 searx_secret=""
 tor_proxy=${SERVEURIA_SEARCH__TORPROXYURL-}
+searx_tor_proxy=${SERVEURIA_SEARCH__SEARXNGTORPROXYURL-}
 if [ -f "$here/.env" ]; then
   searx_secret=$(sed -n 's/^SEARXNG_SECRET=//p' "$here/.env" | head -n 1)
   if [ -z "${SERVEURIA_SEARCH__TORPROXYURL+x}" ]; then
     tor_proxy=$(sed -n 's/^SERVEURIA_SEARCH__TORPROXYURL=//p' "$here/.env" | head -n 1)
   fi
+  if [ -z "${SERVEURIA_SEARCH__SEARXNGTORPROXYURL+x}" ]; then
+    searx_tor_proxy=$(sed -n 's/^SERVEURIA_SEARCH__SEARXNGTORPROXYURL=//p' "$here/.env" | head -n 1)
+  fi
 fi
-case $tor_proxy in
+case $tor_proxy$searx_tor_proxy in
   *$'\r'*|*$'\n'*) echo 'The Tor proxy URL must fit on one line.' >&2; exit 2 ;;
 esac
 if [ "$search" = 1 ] && [ -z "$searx_secret" ]; then
@@ -140,6 +144,7 @@ umask 077
   [ -z "$hosts" ] || echo "SERVEURIA_TLSHOSTS=$hosts"
   [ -z "$searx_secret" ] || echo "SEARXNG_SECRET=$searx_secret"
   [ -z "$tor_proxy" ] || printf 'SERVEURIA_SEARCH__TORPROXYURL=%s\n' "$tor_proxy"
+  [ -z "$searx_tor_proxy" ] || printf 'SERVEURIA_SEARCH__SEARXNGTORPROXYURL=%s\n' "$searx_tor_proxy"
   echo "COMPOSE_FILE=$compose"
   if [ "$osint" = 1 ]; then echo "SERVEURIA_QDRANT_KEY=$index_key"; fi
 } > "$here/.env"

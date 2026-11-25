@@ -157,9 +157,8 @@ def install(engine, home, env):
     ]
     key = None
     if engine == "searxng":
-        # Tor: when the deployment environment names a proxy, the engines go through it for every request
-        # (the brain reads the same variable to report the proxy and fetch .onion addresses).
-        tor = (env.get("SERVEURIA_SEARCH__TORPROXYURL") or "").strip()
+        # The worker can use a host-local proxy while the brain keeps its container-reachable address.
+        tor = (env.get("SERVEURIA_SEARCH__SEARXNGTORPROXYURL") or env.get("SERVEURIA_SEARCH__TORPROXYURL") or "").strip()
         if tor:
             settings_text = (DEPLOY / "searxng/settings.yml").read_text()
             block = chr(10).join([
