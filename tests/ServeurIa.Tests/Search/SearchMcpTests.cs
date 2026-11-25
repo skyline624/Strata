@@ -69,8 +69,11 @@ public sealed class SearchMcpTests : IAsyncLifetime
         var first = Assert.Single(found.GetProperty("results").EnumerateArray());
         Assert.Equal("Paris - Wikipedia", first.GetProperty("title").GetString());
         Assert.Equal(brain.Web.Base + "/p/paris", first.GetProperty("url").GetString());
+        Assert.Equal(JsonValueKind.Null, first.GetProperty("publishedDate").ValueKind);
         Assert.Equal("Lyon", page.GetProperty("title").GetString());
         Assert.Contains("confluence of the Rhone", page.GetProperty("markdown").GetString(), StringComparison.Ordinal);
+        Assert.Equal(JsonValueKind.Null, page.GetProperty("author").ValueKind);
+        Assert.Equal(JsonValueKind.Null, page.GetProperty("published").ValueKind);
         var tools = await client.ListToolsAsync();
         Assert.True(tools.Single(t => t.Name == "web_search").ProtocolTool.Annotations!.ReadOnlyHint);
         Assert.True(tools.Single(t => t.Name == "fetch_page").ProtocolTool.Annotations!.OpenWorldHint);
@@ -97,6 +100,7 @@ public sealed class SearchMcpTests : IAsyncLifetime
         var later = Structured(await client.CallToolAsync("get_research", Args(("id", detached.GetProperty("id").GetGuid()), ("wait_seconds", 60))));
 
         Assert.Equal("Succeeded", quick.GetProperty("state").GetString());
+        Assert.Equal(JsonValueKind.Null, quick.GetProperty("error").ValueKind);
         Assert.StartsWith("echo:", quick.GetProperty("answer").GetString(), StringComparison.Ordinal);
         Assert.Equal(2, quick.GetProperty("sources").GetArrayLength());
         Assert.Contains("The answer cites no source.", quick.GetProperty("warnings").EnumerateArray().Select(w => w.GetString()));

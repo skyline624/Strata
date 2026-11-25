@@ -1,3 +1,6 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using ModelContextProtocol;
 using ModelContextProtocol.AspNetCore;
 using ServeurIa.Core.Access;
 
@@ -23,7 +26,11 @@ public static class McpExtensions
             .WithTools<ImageTools>()
             .WithTools<MusicTools>()
             .WithTools<Model3dTools>()
-            .WithTools<SearchTools>()
+            // Structured output schemas can require nullable properties to be present.
+            .WithTools<SearchTools>(new JsonSerializerOptions(McpJsonUtilities.DefaultOptions)
+            {
+                DefaultIgnoreCondition = JsonIgnoreCondition.Never,
+            })
             .WithTools<OsintTools>()
             .WithTools<SystemTools>();
         return services;
