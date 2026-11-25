@@ -233,6 +233,7 @@ function createSearchMock(): SearchMock {
       browser: { configured: true, reachable: true, state: 'Ready' },
       recentUnresponsiveEngines: [],
       llm: { model: 'glm-5.3-flash', state: 'Ready' },
+      tor: { configured: false, reachable: false, error: null },
     },
     settings: { respectRobots: true, requestsPerMinute: 120, hostIntervalMs: 1000, retentionDays: 90, browserEnabled: true },
     calls: { research: [], query: [], fetch: [] },
@@ -274,6 +275,22 @@ export function setBrowser(state: 'ok' | 'down' | 'absent'): void {
 
 export function setLlm(state: SearchHealth['llm']['state']): void {
   searchMock().health.llm = { model: state === 'Unavailable' ? null : 'glm-5.3-flash', state }
+}
+
+/** The Tor proxy: 'ok' when the proxy answers, 'down' when it does not, 'off' when nothing is configured. */
+export function setTor(state: 'ok' | 'down' | 'off'): void {
+  const st = searchMock().health.tor ?? { configured: false, reachable: false, error: null }
+  if (state === 'off') st.configured = false
+  else if (state === 'down') {
+    st.configured = true
+    st.reachable = false
+    st.error = 'connection refused'
+  } else {
+    st.configured = true
+    st.reachable = true
+    st.error = null
+  }
+  searchMock().health.tor = st
 }
 
 const citedIn = (answer: string) => new Set([...answer.matchAll(/\[(\d{1,4}(?:\s*[,;]\s*\d{1,4})*)\]/g)].flatMap((m) => (m[1] ?? '').split(/[,;]/).map(Number)))
@@ -524,7 +541,14 @@ export const searchHandlers: HttpHandler[] = [
     if (st.queryFailure) return problem(st.queryFailure, 'Web search failed.')
     if (!st.health.searxng.reachable) return problem(503, 'Web search is not available: SearXNG is not configured.')
     const results = /zzz/i.test(body.query) ? [] : rawResults(body.query, body.categories)
-    return HttpResponse.json({ results: results.slice(0, body.maxResults), unresponsiveEngines: st.health.recentUnresponsiveEngines })
+    // The engines correct a query that misspells a word they know, and suggest the right one.
+    const corrections = /capit/i.test(body.query) ? 'capital' : null
+    const suggestions = /capit/i.test(body.query) ? ['capital of France', 'capital de la France'] : null
+    return HttpResponse.json({
+      results: results.slice(0, body.maxResults),
+      unresponsiveEngines: st.health.recentUnresponsiveEngines,
+      meta: { numberOfResults: 1234, queryDurationMs: 42, corrections, suggestions },
+    })
   }),
   http.post('/api/search/fetch', async ({ request }) => {
     const denied = guarded(request)

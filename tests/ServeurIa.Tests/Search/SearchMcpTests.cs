@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Microsoft.AspNetCore.Http;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
@@ -77,6 +78,25 @@ public sealed class SearchMcpTests : IAsyncLifetime
         var tools = await client.ListToolsAsync();
         Assert.True(tools.Single(t => t.Name == "web_search").ProtocolTool.Annotations!.ReadOnlyHint);
         Assert.True(tools.Single(t => t.Name == "fetch_page").ProtocolTool.Annotations!.OpenWorldHint);
+    }
+
+    [Fact]
+    public async Task WebSearchCarriesSearxngStructuredFeedback()
+    {
+        var brain = _brain;
+        brain.Web.Route("/search", async c =>
+        {
+            c.Response.ContentType = "application/json";
+            await c.Response.WriteAsync("""{"query":"q","number_of_results":42,"query_duration":0.123,"corrections":["capital"],"suggestions":["capital of france","capital de la france"],"results":[{"title":"Paris","url":"https://en.wikipedia.org/wiki/Paris","content":"x","engine":"fake","publishedDate":null,"score":1.0}],"unresponsive_engines":[]}""");
+        });
+        await using var client = await ConnectAsync("mcp", "search");
+
+        var found = Structured(await client.CallToolAsync("web_search", Args(("query", "paris"))));
+
+        Assert.Equal(42, found.GetProperty("numberOfResults").GetInt32());
+        Assert.Equal(123, found.GetProperty("queryDurationMs").GetInt32());
+        Assert.Equal("capital", found.GetProperty("corrections").GetString());
+        Assert.Equal(["capital of france", "capital de la france"], found.GetProperty("suggestions").EnumerateArray().Select(s => s.GetString()));
     }
 
     [Fact]

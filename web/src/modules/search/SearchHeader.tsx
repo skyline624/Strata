@@ -4,7 +4,7 @@ import { Link, NavLink, useParams } from 'react-router'
 import { useMe, useTask, useTaskLive } from '../../api/queries'
 import { Icon } from '../../ui/Icon'
 import s from '../media/Studio.module.css'
-import { browserState, isActive, llmState, searxState, useResearches, useSearchHealth } from './api'
+import { browserState, isActive, llmState, searxState, torState, useResearches, useSearchHealth } from './api'
 import { Pill, type Tone } from './bits'
 import { parseStage } from './stage'
 import r from './Search.module.css'
@@ -96,6 +96,7 @@ export function SearchHeader({ title, lead, answer = false }: Props) {
             {service('searxng', searxState(health), searxState(health) === 'ok' ? 'ok' : searxState(health) === 'degraded' ? 'warn' : 'danger')}
             {service('browser', browserState(health), browserState(health) === 'ok' ? 'ok' : 'warn')}
             {service('llm', llmState(health), llmState(health) === 'ready' ? 'ok' : llmState(health) === 'idle' ? 'neutral' : llmState(health) === 'loading' ? 'warn' : 'danger')}
+            {health.tor?.configured && service('tor', torState(health), torState(health) === 'ok' ? 'ok' : 'warn')}
           </div>
         )}
       </header>

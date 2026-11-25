@@ -23,7 +23,7 @@ public sealed class ResearchService(
 {
     public const int MaxQuestionChars = 2000;
 
-    private static readonly string[] SourceKinds = ["web", "academic", "discussions"];
+    private static readonly string[] SourceKinds = ["web", "academic", "discussions", "onion"];
     private readonly SemaphoreSlim _sessions = new(1, 1);
 
     /// <summary>Checks the request, records it and starts the task. A bad request is refused before any task exists.</summary>

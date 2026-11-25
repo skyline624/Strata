@@ -84,9 +84,18 @@ elif [ "$(id -u)" != 1000 ]; then
   chmod 777 "$home/data" "$home/models" "$home/engines"
 fi
 if [ -n "$import" ]; then import=$(cd "$import" && pwd); else mkdir -p "$home/import"; import=$home/import; fi
-# .env is rewritten below: keep the SearXNG secret of a previous run, a silent rotation would change it under you.
+# .env is rewritten below: retain the existing SearXNG secret and Tor proxy.
 searx_secret=""
-if [ -f "$here/.env" ]; then searx_secret=$(sed -n 's/^SEARXNG_SECRET=//p' "$here/.env" | head -n 1); fi
+tor_proxy=${SERVEURIA_SEARCH__TORPROXYURL-}
+if [ -f "$here/.env" ]; then
+  searx_secret=$(sed -n 's/^SEARXNG_SECRET=//p' "$here/.env" | head -n 1)
+  if [ -z "${SERVEURIA_SEARCH__TORPROXYURL+x}" ]; then
+    tor_proxy=$(sed -n 's/^SERVEURIA_SEARCH__TORPROXYURL=//p' "$here/.env" | head -n 1)
+  fi
+fi
+case $tor_proxy in
+  *$'\r'*|*$'\n'*) echo 'The Tor proxy URL must fit on one line.' >&2; exit 2 ;;
+esac
 if [ "$search" = 1 ] && [ -z "$searx_secret" ]; then
   searx_secret=$(openssl rand -hex 32 2>/dev/null || head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')
 fi
@@ -130,6 +139,7 @@ umask 077
   echo "SERVEURIA_IMPORT_DIR=$import"
   [ -z "$hosts" ] || echo "SERVEURIA_TLSHOSTS=$hosts"
   [ -z "$searx_secret" ] || echo "SEARXNG_SECRET=$searx_secret"
+  [ -z "$tor_proxy" ] || printf 'SERVEURIA_SEARCH__TORPROXYURL=%s\n' "$tor_proxy"
   echo "COMPOSE_FILE=$compose"
   if [ "$osint" = 1 ]; then echo "SERVEURIA_QDRANT_KEY=$index_key"; fi
 } > "$here/.env"

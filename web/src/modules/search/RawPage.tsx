@@ -58,6 +58,7 @@ export function RawPage() {
   const data = result.data
   const results = data?.results ?? []
   const visible = results.slice(0, raw.shown)
+  const meta = data?.meta
 
   return (
     <>
@@ -154,6 +155,8 @@ export function RawPage() {
             <div className={r.resbar}>
               <p className={s.muted} role="status">
                 {t('search.raw.summary', { count: results.length, seconds: new Intl.NumberFormat(i18n.language, { maximumFractionDigits: 1 }).format(data.elapsedMs / 1000) })}
+                {meta?.numberOfResults != null && <> · {t('search.raw.totalFound', { count: meta.numberOfResults })}</>}
+                {meta?.queryDurationMs != null && <> · {t('search.raw.searxngTime', { ms: meta.queryDurationMs })}</>}
                 {data.unresponsiveEngines.length > 0 && (
                   <>
                     {' '}
@@ -174,6 +177,27 @@ export function RawPage() {
                 {t('search.raw.toResearch')}
               </Button>
             </div>
+            {(meta?.corrections || (meta?.suggestions?.length ?? 0) > 0) && (
+              <div className={r.meta} role="group" aria-label={t('search.raw.feedback')}>
+                {meta?.corrections && (
+                  <p className={s.muted}>
+                    <Icon name="sparkle" size={14} /> {t('search.raw.corrections', { corrections: meta.corrections })}
+                  </p>
+                )}
+                {meta?.suggestions?.map((x) => (
+                  <Button
+                    key={x}
+                    size="sm"
+                    icon="search"
+                    onClick={() => {
+                      setRaw({ q: x, sent: request(x, raw.sources), shown: 10 })
+                    }}
+                  >
+                    {x}
+                  </Button>
+                ))}
+              </div>
+            )}
             <ul className={r.rawlist}>
               {visible.map((x) => (
                 <li key={x.url} className={`${s.card} ${r.rres}`}>

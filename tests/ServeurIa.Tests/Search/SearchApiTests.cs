@@ -252,6 +252,199 @@ public class SearchApiTests
         Assert.Equal([HttpStatusCode.OK, HttpStatusCode.OK, HttpStatusCode.TooManyRequests], statuses);
     }
 
+    // ---- tor & structured feedback
+
+    [Fact]
+    public async Task HealthReportsTorOnlyWhenConfiguredAndADownTorMakesItDegraded()
+    {
+        // Tor off: no block worth reporting, and the module is healthy.
+        await using var plain = await SearchBrain.StartAsync(render: _ => "<p>x</p>");
+        SearxngProviderTests.FakeSearxng(plain.Web, []);
+        using var plainClient = await plain.KeyClientAsync("search");
+        var plainHealth = await SearchBrain.JsonAsync(await plainClient.GetAsync("/api/search/health"));
+
+        Assert.False(plainHealth.GetProperty("tor").GetProperty("configured").GetBoolean());
+        Assert.Equal("ok", plainHealth.GetProperty("status").GetString());
+
+        // Tor on, unreachable: configured, not reachable, status degraded.
+        await using var brain = await SearchBrain.StartAsync(render: _ => "<p>x</p>", extra: s =>
+            s.Configure<ServeurIa.Modules.Search.SearchOptions>(o => o.TorProxyUrl = "socks5h://127.0.0.1:1"));
+        SearxngProviderTests.FakeSearxng(brain.Web, []);
+        using var client = await brain.KeyClientAsync("search");
+        var health = await SearchBrain.JsonAsync(await client.GetAsync("/api/search/health"));
+
+        Assert.True(health.GetProperty("tor").GetProperty("configured").GetBoolean());
+        Assert.False(health.GetProperty("tor").GetProperty("reachable").GetBoolean());
+        Assert.NotNull(health.GetProperty("tor").GetProperty("error").GetString());
+        Assert.Equal("degraded", health.GetProperty("status").GetString());
+    }
+
+    [Fact]
+    public async Task HealthReportsAReachableTorWhenTheProxyAnswers()
+    {
+        await using var socks = FakeSocks5.Start();
+        await using var brain = await SearchBrain.StartAsync(render: _ => "<p>x</p>", extra: s =>
+            s.Configure<ServeurIa.Modules.Search.SearchOptions>(o => o.TorProxyUrl = socks.Uri));
+        SearxngProviderTests.FakeSearxng(brain.Web, []);
+        using var client = await brain.KeyClientAsync("search");
+
+        var health = await SearchBrain.JsonAsync(await client.GetAsync("/api/search/health"));
+
+        Assert.True(health.GetProperty("tor").GetProperty("configured").GetBoolean());
+        Assert.True(health.GetProperty("tor").GetProperty("reachable").GetBoolean());
+        Assert.Equal("ok", health.GetProperty("status").GetString());
+    }
+
+    [Fact]
+    public async Task QueryReturnsTheStructuredMetricsOfSearxng()
+    {
+        await using var brain = await SearchBrain.StartAsync();
+        brain.Web.Route("/search", async c =>
+        {
+            c.Response.ContentType = "application/json";
+            await c.Response.WriteAsync("""{"query":"q","number_of_results":17,"query_duration":0.042,"corrections":["capital"],"suggestions":["capital of france"],"results":[{"title":"Paris","url":"https://en.wikipedia.org/wiki/Paris","content":"x","engine":"fake","publishedDate":null,"score":1.0}],"unresponsive_engines":[]}""");
+        });
+        using var client = await brain.KeyClientAsync("search");
+
+        var body = await SearchBrain.JsonAsync(await client.PostAsJsonAsync("/api/search/query", new { query = "capital of france" }));
+
+        var meta = body.GetProperty("meta");
+        Assert.Equal(17, meta.GetProperty("numberOfResults").GetInt32());
+        Assert.Equal(42, meta.GetProperty("queryDurationMs").GetInt32());
+        Assert.Equal("capital", meta.GetProperty("corrections").GetString());
+        Assert.Equal(["capital of france"], meta.GetProperty("suggestions").EnumerateArray().Select(s => s.GetString()));
+    }
+
+    [Fact]
+    public async Task APageInOnionIsFetchedThroughTheTorProxyAndRefusedWithoutOne()
+    {
+        // No proxy configured: the address is refused with a reason, not a network error.
+        await using var plain = await SearchBrain.StartAsync();
+        using var plainClient = await plain.KeyClientAsync("search");
+        var refused = await plainClient.PostAsJsonAsync("/api/search/fetch", new { url = "http://abc123def456.onion/page" });
+        Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+        Assert.Contains("no Tor proxy is configured", await refused.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+
+        // A working proxy: the page goes through the SOCKS5 tunnel and comes back readable.
+        await using var socks = FakeSocks5.Start();
+        await using var brain = await SearchBrain.StartAsync(extra: s =>
+            s.Configure<ServeurIa.Modules.Search.SearchOptions>(o => o.TorProxyUrl = socks.Uri));
+        socks.TargetPort = brain.Web.Port;
+        brain.Web.Html("/onion/page", SearchTestKit.Article("Onion", "A page served over the Tor network, with enough words to be a real paragraph of an article that someone wrote, with commas, and clauses, and a few numbers like 2026."));
+        brain.WithBlocklist("banned0000.onion");
+        using var client = await brain.KeyClientAsync("search");
+
+        using var response = await client.PostAsJsonAsync("/api/search/fetch", new { url = "onion://abc123def456.onion/onion/page", render = true });
+        var text = await response.Content.ReadAsStringAsync();
+
+        Assert.True(response.StatusCode == HttpStatusCode.OK, $"{(int)response.StatusCode}: {text}");
+        using var json = System.Text.Json.JsonDocument.Parse(text);
+        Assert.Equal("Onion", json.RootElement.GetProperty("title").GetString());
+        Assert.False(json.RootElement.GetProperty("rendered").GetBoolean());
+        Assert.Equal("ignored", json.RootElement.GetProperty("robots").GetString());
+        Assert.Contains("Tor network", json.RootElement.GetProperty("markdown").GetString(), StringComparison.Ordinal);
+        Assert.Equal("/onion/page", brain.Web.Requests.Last().ToString());
+    }
+
+    [Fact]
+    public async Task ResearchReadsAnOnionSchemeResultThroughTor()
+    {
+        await using var socks = FakeSocks5.Start();
+        await using var brain = await SearchBrain.StartAsync(extra: s =>
+            s.Configure<ServeurIa.Modules.Search.SearchOptions>(o => o.TorProxyUrl = socks.Uri));
+        socks.TargetPort = brain.Web.Port;
+        brain.Web.Html("/onion/paris", Paris);
+        brain.WithBlocklist("banned0000.onion");
+        brain.Web.Route("/search", c =>
+        {
+            c.Response.ContentType = "application/json";
+            return c.Response.WriteAsync("""{"results":[{"url":"onion://abc123def456.onion/onion/paris","title":"Paris","content":"Paris is the capital of France."}],"corrections":[]}""");
+        });
+        using var client = await brain.KeyClientAsync("search");
+
+        var started = await brain.StartResearchAsync(client, new { question = "What is the capital of France?", mode = "speed" });
+        var done = await SearchBrain.WaitResearchAsync(client, started.GetProperty("id").GetGuid());
+
+        var page = Assert.Single(done.GetProperty("trace").GetProperty("pages").EnumerateArray());
+        Assert.Equal(PageStatus.Read, page.GetProperty("status").GetString());
+        Assert.Contains("/onion/paris", brain.Web.Requests);
+    }
+
+    [Fact]
+    public async Task AnOnionRedirectOutsideTorIsRefusedBeforeFetchingTheTarget()
+    {
+        await using var socks = FakeSocks5.Start();
+        await using var brain = await SearchBrain.StartAsync(extra: s =>
+            s.Configure<ServeurIa.Modules.Search.SearchOptions>(o => o.TorProxyUrl = socks.Uri));
+        socks.TargetPort = brain.Web.Port;
+        brain.WithBlocklist("banned0000.onion");
+        brain.Web.Route("/onion/redirect", c =>
+        {
+            c.Response.Redirect(brain.Web.Base + "/public-target");
+            return Task.CompletedTask;
+        }).Html("/public-target", Paris);
+        using var client = await brain.KeyClientAsync("search");
+
+        using var response = await client.PostAsJsonAsync("/api/search/fetch", new { url = "http://abc123def456.onion/onion/redirect" });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("cannot redirect outside Tor", await response.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        Assert.DoesNotContain("/public-target", brain.Web.Requests);
+    }
+
+    [Fact]
+    public async Task AnOnionOnTheBlocklistIsRefusedAndNeverShownAsAResult()
+    {
+        await using var socks = FakeSocks5.Start();
+        await using var brain = await SearchBrain.StartAsync(extra: s =>
+            s.Configure<ServeurIa.Modules.Search.SearchOptions>(o => o.TorProxyUrl = socks.Uri));
+        socks.TargetPort = brain.Web.Port;
+        brain.WithBlocklist("abc123def456.onion");
+        brain.Web.Route("/search", c =>
+        {
+            c.Response.ContentType = "application/json";
+            return c.Response.WriteAsync("""{"results":[{"url":"http://abc123def456.onion/banned","title":"Banned","content":"x"},{"url":"https://example.org/page","title":"Web","content":"x"}],"corrections":[]}""");
+        });
+        using var client = await brain.KeyClientAsync("search");
+
+        var query = await client.PostAsJsonAsync("/api/search/query", new { query = "x" });
+        var shown = await SearchBrain.JsonAsync(query);
+        Assert.Equal(["Web"], shown.GetProperty("results").EnumerateArray().Select(r => r.GetProperty("title").GetString()));
+
+        using var fetch = await client.PostAsJsonAsync("/api/search/fetch", new { url = "onion://abc123def456.onion/banned" });
+        Assert.Equal(HttpStatusCode.BadRequest, fetch.StatusCode);
+        Assert.Contains("mandatory .onion blocklist", await fetch.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        Assert.DoesNotContain("/banned", brain.Web.Requests);
+    }
+
+    [Fact]
+    public async Task OnionAddressesAreRefusedWhileTheBlocklistIsNotVerified()
+    {
+        await using var socks = FakeSocks5.Start();
+        await using var brain = await SearchBrain.StartAsync(extra: s => s.Configure<ServeurIa.Modules.Search.SearchOptions>(o =>
+        {
+            o.TorProxyUrl = socks.Uri;
+            // An unreachable blocklist source: the filter cannot verify anything, so it refuses every .onion address.
+            o.OnionBlocklistUrl = "http://127.0.0.1:1/blocklist";
+        }));
+        socks.TargetPort = brain.Web.Port;
+        brain.Web.Html("/onion/paris", Paris);
+        brain.Web.Route("/search", c =>
+        {
+            c.Response.ContentType = "application/json";
+            return c.Response.WriteAsync("""{"results":[{"url":"onion://abc123def456.onion/onion/paris","title":"Paris","content":"x"}],"corrections":[]}""");
+        });
+        using var client = await brain.KeyClientAsync("search");
+
+        var query = await client.PostAsJsonAsync("/api/search/query", new { query = "x" });
+        var shown = await SearchBrain.JsonAsync(query);
+        Assert.Empty(shown.GetProperty("results").EnumerateArray());
+
+        using var fetch = await client.PostAsJsonAsync("/api/search/fetch", new { url = "onion://abc123def456.onion/onion/paris" });
+        Assert.Equal(HttpStatusCode.BadRequest, fetch.StatusCode);
+        Assert.Contains("could not be loaded", await fetch.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+    }
+
     // ---- research
 
     [Fact]

@@ -35,7 +35,7 @@ internal sealed class SearchBrain : IAsyncDisposable
 
     public BrainFactory Factory => _llm.Factory;
 
-    public static async Task<SearchBrain> StartAsync(bool searxng = true, Func<Uri, string>? render = null, bool useTestPolicy = true, int tokenDelayMs = 0)
+    public static async Task<SearchBrain> StartAsync(bool searxng = true, Func<Uri, string>? render = null, bool useTestPolicy = true, int tokenDelayMs = 0, Action<IServiceCollection>? extra = null)
     {
         var web = await FakeWeb.StartAsync();
         var renderer = new FakeRenderer(render);
@@ -54,6 +54,11 @@ internal sealed class SearchBrain : IAsyncDisposable
 
             s.AddSingleton(FakeWeb.Options());
             s.AddSingleton<IPageRenderer>(renderer);
+            extra?.Invoke(s);
+            // The mandatory blocklist downloads its hashlist from the fake web whenever a Tor proxy is configured
+            // (see OnionBlocklist): a test opts out with an explicit OnionBlocklistUrl (empty: disabled, or an
+            // unrouted path: the filter refuses every .onion address until it loads).
+            s.Configure<ServeurIa.Modules.Search.SearchOptions>(o => o.OnionBlocklistUrl ??= web.Base + "/blocklist");
         });
         return new SearchBrain(web, renderer, llm);
     }
@@ -64,6 +69,23 @@ internal sealed class SearchBrain : IAsyncDisposable
         SearxngProviderTests.FakeSearxng(Web, [.. results.Select(r => new { title = r.Title, url = Web.Base + r.Path, content = r.Snippet, engine = "fake", publishedDate = (string?)null, score = 1.0 })]);
         return this;
     }
+
+    /// <summary>Serves a fake Ahmia blocklist made of the MD5 hashes of the given .onion addresses (they are banned).</summary>
+    public SearchBrain WithBlocklist(params string[] bannedOnions)
+    {
+        Web.Route("/blocklist", async c =>
+        {
+            c.Response.ContentType = "text/plain";
+            await c.Response.WriteAsync(string.Join('\n', bannedOnions.Select(OnionHash)));
+        });
+        return this;
+    }
+
+    /// <summary>The MD5 of an .onion address, the format of Ahmia's blocklist.</summary>
+#pragma warning disable CA5351 // MD5 encrypts nothing here: it copies Ahmia's published hash format.
+    public static string OnionHash(string onion) =>
+        Convert.ToHexString(System.Security.Cryptography.MD5.HashData(System.Text.Encoding.ASCII.GetBytes(onion))).ToLowerInvariant();
+#pragma warning restore CA5351
 
     public async Task<HttpClient> AdminAsync() => _admin ??= await Factory.AdminAsync();
 

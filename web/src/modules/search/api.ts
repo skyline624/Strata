@@ -12,8 +12,8 @@ export type SearchMode = 'speed' | 'balanced' | 'quality'
 export const MODES: readonly SearchMode[] = ['speed', 'balanced', 'quality']
 
 /** `sources` of a research and `categories` of a raw search. */
-export type SourceKind = 'web' | 'academic' | 'discussions'
-export const SOURCE_KINDS: readonly SourceKind[] = ['web', 'academic', 'discussions']
+export type SourceKind = 'web' | 'academic' | 'discussions' | 'onion'
+export const SOURCE_KINDS: readonly SourceKind[] = ['web', 'academic', 'discussions', 'onion']
 
 /** The form's choice; `auto` sends no language, the brain detects the question's own. */
 export type SearchLanguage = 'auto' | 'fr' | 'en' | 'es' | 'de'
@@ -152,11 +152,21 @@ export interface RawResult {
   publishedDate?: string | null
 }
 
+/** The structured feedback SearXNG reports alongside the results (`QueryMetaDto`). Every field may be absent. */
+export interface RawSearchMeta {
+  numberOfResults?: number | null
+  queryDurationMs?: number | null
+  corrections?: string | null
+  suggestions?: string[] | null
+}
+
 /** `QueryResponseDto` and the time the call took (measured here). */
 export interface RawSearch {
   results: RawResult[]
   /** "engine: reason" of the engines that did not answer. */
   unresponsiveEngines: string[]
+  /** The structured feedback of the engines, when SearXNG reports it. */
+  meta?: RawSearchMeta | null
   elapsedMs: number
 }
 
@@ -208,6 +218,8 @@ export interface SearchHealth {
   recentUnresponsiveEngines: string[]
   /** The language model the research writes with (any LLM engine the scheduler picks). */
   llm: { model?: string | null; state: 'Ready' | 'Starting' | 'NotLoaded' | 'Unavailable' }
+  /** The Tor proxy the engines go through; null when none is configured. */
+  tor?: { configured: boolean; reachable: boolean; error?: string | null } | null
 }
 
 export type SearxState = 'ok' | 'degraded' | 'down'
@@ -218,6 +230,8 @@ export const searxState = (h: SearchHealth): SearxState =>
   !h.searxng.configured || !h.searxng.reachable ? 'down' : h.recentUnresponsiveEngines.length > 0 ? 'degraded' : 'ok'
 export const browserState = (h: SearchHealth): BrowserState => (h.browser.state === 'Ready' ? 'ok' : h.browser.state === 'Unreachable' ? 'down' : 'absent')
 export const llmState = (h: SearchHealth): LlmState => ({ Ready: 'ready', Starting: 'loading', NotLoaded: 'idle', Unavailable: 'down' } as const)[h.llm.state]
+/** 'ok', 'down' or 'absent' (no proxy configured). */
+export const torState = (h: SearchHealth): 'ok' | 'down' | 'absent' => (!h.tor?.configured ? 'absent' : h.tor.reachable ? 'ok' : 'down')
 /** Names of the engines that failed lately ("bing: timeout" -> "bing"). */
 export const failedEngines = (h: SearchHealth): string[] => [...new Set(h.recentUnresponsiveEngines.map((e) => e.split(':')[0]?.trim() ?? e))]
 
@@ -333,7 +347,7 @@ export const useRawSearch = (request: RawQueryRequest | null) =>
     queryKey: searchKeys.raw(request ?? { query: '', categories: [], maxResults: 0 }),
     queryFn: async (): Promise<RawSearch> => {
       const started = performance.now()
-      const res = await api<{ results: RawResult[]; unresponsiveEngines: string[] }>('/api/search/query', { method: 'POST', body: request })
+      const res = await api<{ results: RawResult[]; unresponsiveEngines: string[]; meta?: RawSearchMeta | null }>('/api/search/query', { method: 'POST', body: request })
       return { ...res, elapsedMs: performance.now() - started }
     },
     enabled: request !== null,

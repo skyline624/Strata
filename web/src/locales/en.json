@@ -2481,7 +2481,8 @@
         "loading": "starting",
         "idle": "not loaded"
       },
-      "llm": "Local model"
+      "llm": "Local model",
+      "tor": "Tor"
     },
     "activity": {
       "running": "Research in progress · {{stage}}",
@@ -2514,6 +2515,10 @@
       "discussions": {
         "name": "Discussions",
         "desc": "Forums and threads"
+      },
+      "onion": {
+        "name": "Tor (.onion)",
+        "desc": "Sites indexed by Ahmia. Requires a Tor proxy."
       }
     },
     "modes": {
@@ -2814,7 +2819,11 @@
       "unresponsiveHelp": "These engines did not answer: the results are less varied.",
       "noSourceTitle": "No source chosen",
       "more_one": "Show {{count}} more result",
-      "more_other": "Show {{count}} more results"
+      "more_other": "Show {{count}} more results",
+      "totalFound": "{{count}} results found",
+      "searxngTime": "SearXNG: {{ms}} ms",
+      "feedback": "Engines' feedback",
+      "corrections": "Suggested correction: « {{corrections}} »"
     },
     "read": {
       "title": "Read a page",
@@ -2900,7 +2909,8 @@
       "svc": {
         "searxng": "SearXNG · search engine",
         "browser": "Headless browser (Playwright)",
-        "llm": "Local writing model"
+        "llm": "Local writing model",
+        "tor": "Tor proxy"
       },
       "test": "Test",
       "testing": "Testing…",
@@ -2957,6 +2967,11 @@
           "loading": "Starting",
           "idle": "Not loaded",
           "down": "Unavailable"
+        },
+        "tor": {
+          "ok": "Ready",
+          "down": "Stopped",
+          "absent": "Not configured"
         }
       },
       "detail": {
@@ -2975,6 +2990,11 @@
           "loading": "Model {{model}} is starting.",
           "idle": "Model {{model}} will load on demand.",
           "down": "No LLM engine installed."
+        },
+        "tor": {
+          "ok": "The proxy answers: the engines and .onion addresses go through it.",
+          "down": "No answer: the Tor proxy is unreachable ({{error}}).",
+          "absent": "Not configured: the engines go through the server's direct output."
         }
       },
       "testResult": {
@@ -2993,6 +3013,11 @@
           "loading": "Model {{model}} is starting.",
           "idle": "Model {{model}} will load on demand.",
           "down": "No LLM engine installed."
+        },
+        "tor": {
+          "ok": "Ready",
+          "down": "No answer",
+          "absent": "Not configured"
         }
       },
       "browser": "Use the headless browser",

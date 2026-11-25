@@ -2481,7 +2481,8 @@
         "loading": "démarrage",
         "idle": "non chargé"
       },
-      "llm": "Modèle local"
+      "llm": "Modèle local",
+      "tor": "Tor"
     },
     "activity": {
       "running": "Recherche en cours · {{stage}}",
@@ -2514,6 +2515,10 @@
       "discussions": {
         "name": "Discussions",
         "desc": "Forums et fils de discussion"
+      },
+      "onion": {
+        "name": "Tor (.onion)",
+        "desc": "Sites indexés par Ahmia. Nécessite un proxy Tor."
       }
     },
     "modes": {
@@ -2814,7 +2819,11 @@
       "unresponsiveHelp": "Ces moteurs n’ont pas répondu : les résultats sont moins variés.",
       "noSourceTitle": "Aucune source choisie",
       "more_one": "Afficher {{count}} résultat de plus",
-      "more_other": "Afficher {{count}} résultats de plus"
+      "more_other": "Afficher {{count}} résultats de plus",
+      "totalFound": "{{count}} résultats trouvés",
+      "searxngTime": "SearXNG : {{ms}} ms",
+      "feedback": "Retour des moteurs",
+      "corrections": "Correction suggérée : « {{corrections}} »"
     },
     "read": {
       "title": "Lire une page",
@@ -2900,7 +2909,8 @@
       "svc": {
         "searxng": "SearXNG · moteur de recherche",
         "browser": "Navigateur sans interface (Playwright)",
-        "llm": "Modèle de rédaction local"
+        "llm": "Modèle de rédaction local",
+        "tor": "Proxy Tor"
       },
       "test": "Tester",
       "testing": "Test en cours…",
@@ -2957,6 +2967,11 @@
           "loading": "Démarrage",
           "idle": "Non chargé",
           "down": "Indisponible"
+        },
+        "tor": {
+          "ok": "Prêt",
+          "down": "Arrêté",
+          "absent": "Non configuré"
         }
       },
       "detail": {
@@ -2975,6 +2990,11 @@
           "loading": "Le modèle {{model}} démarre.",
           "idle": "Le modèle {{model}} sera chargé à la demande.",
           "down": "Aucun moteur LLM installé."
+        },
+        "tor": {
+          "ok": "Le proxy répond : les moteurs et les adresses .onion passent par lui.",
+          "down": "Aucune réponse : le proxy Tor est injoignable ({{error}}).",
+          "absent": "Non configuré : les moteurs passent par la sortie directe du serveur."
         }
       },
       "testResult": {
@@ -2993,6 +3013,11 @@
           "loading": "Le modèle {{model}} démarre.",
           "idle": "Le modèle {{model}} sera chargé à la demande.",
           "down": "Aucun moteur LLM installé."
+        },
+        "tor": {
+          "ok": "Prêt",
+          "down": "Aucune réponse",
+          "absent": "Non configuré"
         }
       },
       "browser": "Utiliser le navigateur sans interface",

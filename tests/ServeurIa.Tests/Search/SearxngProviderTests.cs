@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using ServeurIa.Infrastructure.Web;
 using ServeurIa.Modules.Search;
 using ServeurIa.Modules.Search.Providers;
 
@@ -16,12 +17,19 @@ public sealed class SearxngProviderTests : IAsyncLifetime
 
     public async Task DisposeAsync() => await _web.DisposeAsync();
 
-    internal static SearxngProvider Provider(string? url)
+    internal static SearxngProvider Provider(string? url, OnionBlocklist? blocklist = null)
     {
         var services = new ServiceCollection();
         services.AddHttpClient(SearxngProvider.HttpClientName);
-        return new SearxngProvider(services.BuildServiceProvider().GetRequiredService<IHttpClientFactory>(), Options.Create(new SearchOptions { SearxngUrl = url }));
+        return new SearxngProvider(
+            services.BuildServiceProvider().GetRequiredService<IHttpClientFactory>(),
+            Options.Create(new SearchOptions { SearxngUrl = url }),
+            blocklist ?? Blocklist(new SearchOptions { SearxngUrl = url }));
     }
+
+    /// <summary>A blocklist built around the given options (no Tor: disabled) that tests may load by hand.</summary>
+    internal static OnionBlocklist Blocklist(SearchOptions options) =>
+        new(Options.Create(options), new SafeFetcher(), Microsoft.Extensions.Logging.Abstractions.NullLogger<OnionBlocklist>.Instance);
 
     /// <summary>A SearXNG that answers <c>/search</c> with <paramref name="results"/> and <c>/config</c> with two engines.</summary>
     internal static void FakeSearxng(FakeWeb web, object[] results, string[][]? unresponsive = null) =>
@@ -113,6 +121,43 @@ public sealed class SearxngProviderTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task MetaIsMappedFromTheJsonApiAndMissingFieldsComeOutNull()
+    {
+        _web.Route("/search", c =>
+        {
+            c.Response.ContentType = "application/json";
+            return c.Response.WriteAsync("""{"query":"q","results":[],"number_of_results":17,"query_duration":0.042,"corrections":["capital"],"suggestions":["capital of france","capital de la france"]}""");
+        });
+
+        var response = await Provider(_web.Base).SearchAsync(new SearchQuery("q"), CancellationToken.None);
+
+        Assert.NotNull(response.Meta);
+        Assert.Equal(17, response.Meta!.NumberOfResults);
+        Assert.Equal(42, response.Meta.QueryDurationMs);
+        Assert.Equal("capital", response.Meta.Corrections);
+        Assert.Equal(["capital of france", "capital de la france"], response.Meta.Suggestions);
+    }
+
+    [Fact]
+    public async Task AnAnswerWithoutMetaFieldsLeavesMetaFieldsNullAndKeepsOnionResults()
+    {
+        _web.Route("/search", c =>
+        {
+            c.Response.ContentType = "application/json";
+            return c.Response.WriteAsync("""{"query":"q","results":[{"title":"Onion","url":"http://abc123def456.onion/page","content":"x","engine":"fake","publishedDate":null,"score":1.0}],"corrections":[],"unresponsive_engines":[]}""");
+        });
+
+        var response = await Provider(_web.Base).SearchAsync(new SearchQuery("q"), CancellationToken.None);
+
+        Assert.Null(response.Meta!.NumberOfResults);
+        Assert.Null(response.Meta.QueryDurationMs);
+        Assert.Null(response.Meta.Corrections);
+        Assert.Null(response.Meta.Suggestions);
+        Assert.Single(response.Results);
+        Assert.Equal("http://abc123def456.onion/page", response.Results[0].Url);
+    }
+
+    [Fact]
     public async Task HealthListsTheEnabledEnginesAndReportsAbsenceAndFailure()
     {
         FakeSearxng(_web, []);
@@ -142,5 +187,59 @@ public sealed class SearxngProviderTests : IAsyncLifetime
     public void CategoryNamesMapToSearxngOnes(string name, string? expected)
     {
         Assert.Equal(expected, SearchCategories.Normalize(name));
+    }
+
+    [Theory]
+    [InlineData("onion", "onions")]
+    [InlineData("Onions", "onions")]
+    public void TheOnionSourceNamesMapToSearxngOnionsCategory(string name, string expected)
+    {
+        Assert.Equal(expected, SearchCategories.Normalize(name));
+    }
+
+    [Fact]
+    public async Task AnOnionResultOfABannedHostIsDroppedAndAnAllowedOneStays()
+    {
+        var blocklist = Blocklist(new SearchOptions { SearxngUrl = _web.Base, TorProxyUrl = "socks5h://127.0.0.1:9050" });
+        blocklist.Load([SearchBrain.OnionHash("banned0000.onion")]);
+        FakeSearxng(_web,
+        [
+            new { title = "Banned", url = "http://banned0000.onion/x", content = "x", engine = "fake", publishedDate = (string?)null, score = 2.0 },
+            new { title = "Allowed", url = "http://allowed00.onion/x", content = "x", engine = "fake", publishedDate = (string?)null, score = 1.5 },
+            new { title = "Web", url = "https://example.org/", content = "x", engine = "fake", publishedDate = (string?)null, score = 1.0 },
+        ]);
+
+        var response = await Provider(_web.Base, blocklist).SearchAsync(new SearchQuery("q"), CancellationToken.None);
+
+        Assert.Equal(["Allowed", "Web"], response.Results.Select(r => r.Title));
+    }
+
+    [Fact]
+    public async Task OnionResultsAreDroppedWhileTheBlocklistIsNotVerified()
+    {
+        var blocklist = Blocklist(new SearchOptions { TorProxyUrl = "socks5h://127.0.0.1:9050" });
+        FakeSearxng(_web,
+        [
+            new { title = "Onion", url = "http://allowed00.onion/x", content = "x", engine = "fake", publishedDate = (string?)null, score = 1.0 },
+            new { title = "Web", url = "https://example.org/", content = "x", engine = "fake", publishedDate = (string?)null, score = 0.5 },
+        ]);
+
+        var response = await Provider(_web.Base, blocklist).SearchAsync(new SearchQuery("q"), CancellationToken.None);
+
+        Assert.Equal(["Web"], response.Results.Select(r => r.Title));
+    }
+
+    [Fact]
+    public void TheBlocklistMatchesTheOnionAddressAhmiaHashes()
+    {
+        var blocklist = Blocklist(new SearchOptions { TorProxyUrl = "socks5h://127.0.0.1:9050" });
+        blocklist.Load([SearchBrain.OnionHash("abcdefghijklmnop.onion")]);
+
+        Assert.True(blocklist.IsBanned("abcdefghijklmnop.onion"));
+        Assert.True(blocklist.IsBanned("Abcdefghijklmnop.Onion."));
+        Assert.True(blocklist.IsBanned("www.Abcdefghijklmnop.Onion"));
+        Assert.False(blocklist.Allows(new Uri("http://docs.abcdefghijklmnop.onion./")));
+        Assert.False(blocklist.IsBanned("qqqqqqqqqqqqqqqq.onion"));
+        Assert.False(blocklist.IsBanned("https://example.org/"));
     }
 }

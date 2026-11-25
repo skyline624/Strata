@@ -6,7 +6,7 @@ import { emitSse, FakeEventSource } from '../../test/fakeEventSource'
 import { renderApp, signInAsAdmin } from '../../test/render'
 import { t } from '../../test/t'
 import { llmMock, resetLlmMock } from '../llm/mocks'
-import { addResearch, searchMock, setBrowser, setLlm, setSearxng, setUnresponsive } from './mocks'
+import { addResearch, searchMock, setBrowser, setLlm, setSearxng, setTor, setUnresponsive } from './mocks'
 
 beforeAll(() => {
   configure({ asyncUtilTimeout: 5000 })
@@ -363,6 +363,9 @@ describe('raw search', () => {
       expect(searchMock().calls.query).toHaveLength(2)
     })
     expect(searchMock().calls.query[1]?.categories).toEqual(['web', 'discussions'])
+
+    await user.click(screen.getByRole('button', { name: t('search.sources.onion.name') }))
+    await waitFor(() => expect(searchMock().calls.query.at(-1)?.categories).toContain('onion'))
   })
 
   test('shows ten results and five more on demand', async () => {
@@ -412,6 +415,40 @@ describe('raw search', () => {
       expect(router.state.location.pathname).toBe('/search/ask')
     })
     expect(await screen.findByRole('textbox', { name: t('search.ask.question') })).toHaveValue('vllm llama.cpp')
+  })
+
+  test('the engines’ own numbers appear and a suggestion re-runs the search', async () => {
+    const user = userEvent.setup()
+    renderApp('/search/raw')
+    await user.type(await box(), 'capital of France')
+    await user.click(screen.getByRole('button', { name: t('search.raw.go') }))
+
+    await screen.findByRole('link', { name: /Servir un modèle de 30 milliards/ })
+    // The summary line carries the engines' own numbers.
+    const summary = screen.getByText((content, el) => el?.tagName === 'P' && content.includes(t('search.raw.searxngTime', { ms: 42 })))
+    expect(summary.textContent).toContain(t('search.raw.totalFound', { count: 1234 }))
+    // The correction and the suggestions are said…
+    expect(screen.getByText(new RegExp(t('search.raw.corrections', { corrections: 'capital' })))).toBeVisible()
+    const before = searchMock().calls.query.length
+    await user.click(screen.getByRole('button', { name: 'capital de la France' }))
+    await waitFor(() => {
+      expect(searchMock().calls.query).toHaveLength(before + 1)
+    })
+    // …and a suggestion runs the search for the suggested query.
+    expect(searchMock().calls.query.at(-1)).toMatchObject({ query: 'capital de la France' })
+  })
+
+  test('the header shows the Tor proxy once one is configured', async () => {
+    setTor('ok')
+    renderApp('/search/raw')
+    expect(await screen.findByText(new RegExp(t('search.health.tor')))).toBeInTheDocument()
+    expect(screen.getByText(new RegExp(`${t('search.health.tor')}.*${t('search.health.state.ok')}`))).toBeVisible()
+  })
+
+  test('the header shows a down Tor proxy as a warning', async () => {
+    setTor('down')
+    renderApp('/search/raw')
+    expect(await screen.findByText(new RegExp(`${t('search.health.tor')}.*${t('search.health.state.down')}`))).toBeVisible()
   })
 })
 
@@ -488,6 +525,22 @@ describe('settings', () => {
     expect(screen.getByText(t('search.settings.detail.searxng.ok', { count: 9 }))).toBeInTheDocument()
     await user.click(screen.getAllByRole('button', { name: t('search.settings.test') })[0] as HTMLElement)
     expect(await screen.findByText(/Disponible · 9 moteurs/)).toBeInTheDocument()
+  })
+
+  test('the Tor proxy row shows its state', async () => {
+    setTor('ok')
+    renderApp('/search/settings')
+    const svc = await screen.findByText(t('search.settings.svc.tor'))
+    const row = within(svc.closest('li') as HTMLElement)
+    expect(row.getByText(t('search.settings.badge.tor.ok'))).toBeInTheDocument()
+    expect(row.getByText(t('search.settings.detail.tor.ok'))).toBeInTheDocument()
+  })
+
+  test('a missing Tor proxy is said, not hidden', async () => {
+    renderApp('/search/settings')
+    const svc = await screen.findByText(t('search.settings.svc.tor'))
+    const row = within(svc.closest('li') as HTMLElement)
+    expect(row.getByText(t('search.settings.badge.tor.absent'))).toBeInTheDocument()
   })
 
   test('a change shows the save bar; saving sends the settings, the pause in milliseconds', async () => {

@@ -2,6 +2,7 @@
 
 import argparse
 import hashlib
+import json
 import os
 import pwd
 from pathlib import Path
@@ -9,6 +10,7 @@ import re
 import secrets
 import shutil
 import subprocess
+import sys
 import tempfile
 
 DEPLOY = Path(__file__).resolve().parents[1]
@@ -155,7 +157,32 @@ def install(engine, home, env):
     ]
     key = None
     if engine == "searxng":
-        shutil.copyfile(DEPLOY / "searxng/settings.yml", conf / "settings.yml")
+        # Tor: when the deployment environment names a proxy, the engines go through it for every request
+        # (the brain reads the same variable to report the proxy and fetch .onion addresses).
+        tor = (env.get("SERVEURIA_SEARCH__TORPROXYURL") or "").strip()
+        if tor:
+            settings_text = (DEPLOY / "searxng/settings.yml").read_text()
+            block = chr(10).join([
+                '',
+                '# Written by the installer from SERVEURIA_SEARCH__TORPROXYURL.',
+                'outgoing:',
+                '  proxies:',
+                '    all://:',
+                f'      - {json.dumps(tor)}',
+                '  using_tor_proxy: true',
+                # Tor circuits take longer to build than a direct connection: the engines get a wider window.
+                '  extra_proxy_timeout: 10',
+                '',
+            ])
+            (conf / "settings.yml").write_text(settings_text + block)
+            if shutil.which("tor") is None:
+                print(
+                    "warning: tor is not installed; SearXNG engines will be unreachable. "
+                    "Install the 'tor' package (apt install tor) and start the tor service.",
+                    file=sys.stderr,
+                )
+        else:
+            shutil.copyfile(DEPLOY / "searxng/settings.yml", conf / "settings.yml")
         binds.append(
             f"BindReadOnlyPaths={conf}/settings.yml:/etc/searxng/settings.yml /etc/resolv.conf:/etc/resolv.conf"
         )

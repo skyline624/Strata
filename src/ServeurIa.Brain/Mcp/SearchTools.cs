@@ -22,7 +22,11 @@ public sealed record WebSearchResult(
 
 public sealed record WebSearchResponse(
     IReadOnlyList<WebSearchResult> Results,
-    [property: Description("Engines that did not answer this time (timeout, captcha...).")] IReadOnlyList<string> UnresponsiveEngines);
+    [property: Description("Engines that did not answer this time (timeout, captcha...).")] IReadOnlyList<string> UnresponsiveEngines,
+    [property: Description("Total number of results found by the engines, when SearXNG reports it.")] int? NumberOfResults = null,
+    [property: Description("How long the whole search took in milliseconds, when SearXNG reports it.")] int? QueryDurationMs = null,
+    [property: Description("What SearXNG corrected about the query itself, when it did.")] string? Corrections = null,
+    [property: Description("Suggested queries returned by SearXNG.")] IReadOnlyList<string>? Suggestions = null);
 
 public sealed record ResearchSourceInfo(
     [property: Description("The n of the [n] citations of the answer.")] int Index,
@@ -59,13 +63,19 @@ public sealed class SearchTools(SearchService search, ResearchService research, 
         [Description("What to search for.")] string query,
         [Description("How many results, 1 to 50. Default 10.")] int? max_results = null,
         [Description("Language of the results: 'fr', 'en', 'fr-FR' or 'all'. Default: the engines' own choice.")] string? language = null,
-        [Description("Categories: web, academic, discussions, it, news. Default web.")] List<string>? categories = null,
+        [Description("Categories: web, academic, discussions, it, news, onion. Default web.")] List<string>? categories = null,
         [Description("Only results from the last day, week, month or year.")] string? time_range = null,
         CancellationToken ct = default) =>
         ToolErrors.GuardAsync(async () =>
         {
             var response = await search.QueryAsync(new QueryBody(query, max_results, language, categories, time_range), ct);
-            return new WebSearchResponse([.. response.Results.Select(r => new WebSearchResult(r.Title, r.Url, r.Snippet, r.Engine, r.PublishedDate))], response.UnresponsiveEngines);
+            return new WebSearchResponse(
+                [.. response.Results.Select(r => new WebSearchResult(r.Title, r.Url, r.Snippet, r.Engine, r.PublishedDate))],
+                response.UnresponsiveEngines,
+                response.Meta?.NumberOfResults,
+                response.Meta?.QueryDurationMs,
+                response.Meta?.Corrections,
+                response.Meta?.Suggestions);
         });
 
     [McpServerTool(Name = "fetch_page", Title = "Read a web page", ReadOnly = true, Idempotent = true, OpenWorld = true, UseStructuredContent = true)]
@@ -83,7 +93,7 @@ public sealed class SearchTools(SearchService search, ResearchService research, 
     public Task<ResearchOutcome> Research(
         [Description("The question.")] string question,
         [Description("speed (default), balanced or quality.")] string? mode = null,
-        [Description("Where to look: web, academic, discussions. Default web.")] List<string>? sources = null,
+        [Description("Where to look: web, academic, discussions, onion. Default web.")] List<string>? sources = null,
         [Description("Style, language or angle of the answer.")] string? instructions = null,
         [Description("How long to wait for the answer, 0 to 600 seconds. Default 60.")] int wait_seconds = 60,
         CancellationToken ct = default) =>
@@ -112,7 +122,7 @@ public sealed class SearchTools(SearchService search, ResearchService research, 
     public Task<RechercherResult> RechercherWeb(
         [Description("The question.")] string question,
         [Description("speed (default), balanced or quality.")] string? mode = null,
-        [Description("web, academic or discussions. Default web.")] List<string>? sources = null,
+        [Description("web, academic, discussions or onion. Default web.")] List<string>? sources = null,
         [Description("Style, language or angle of the answer.")] string? consignes = null,
         CancellationToken ct = default) =>
         ToolErrors.GuardAsync(async () =>

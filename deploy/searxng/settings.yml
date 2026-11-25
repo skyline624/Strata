@@ -16,6 +16,8 @@ use_default_settings:
       - duckduckgo
       - bing
       - brave
+      - ahmia              # indexes the .onion sites of the Tor network; answers only in the onions category,
+                           # and only through the Tor proxy (its queries go to Ahmia's .onion mirror)
       - wikipedia          # answers as an infobox (summary of the article), not as a result list
       # news
       - bing news
@@ -43,6 +45,16 @@ use_default_settings:
       - lemmy posts
       - lemmy comments
 
+# Outgoing requests of the engines: routed through a proxy when one is configured. The installer (deploy/modules/install.py)
+# writes this block from SERVEURIA_SEARCH__TORPROXYURL, which must be reachable from the host and the Studio container.
+# Commented out: the engines go direct and Tor has nothing to do.
+# outgoing:
+#   proxies:
+#     all://:
+#       - socks5h://tor.internal:9050
+#   using_tor_proxy: true
+#   extra_proxy_timeout: 10
+
 general:
   instance_name: serveur-ia search
   enable_metrics: false
@@ -69,6 +81,9 @@ logging:
 
 engines:
   - name: bing
+    disabled: false
+  # The onion index; its category (onions) keeps it out of the default queries.
+  - name: ahmia
     disabled: false
   # Kept as a network for the other Lemmy engines.
   - name: lemmy communities

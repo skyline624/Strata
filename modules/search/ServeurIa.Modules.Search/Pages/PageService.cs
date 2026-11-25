@@ -44,6 +44,7 @@ public sealed class PageService(IWebFetcher fetcher, IPageRenderer renderer, Sea
             request.Url,
             new FetchOptions { RespectRobots = request.RespectRobots && current.RespectRobots, PolitePerHost = true, RateKey = request.RateKey },
             ct);
+        var isOnion = OnionBlocklist.IsOnion(page.FinalUri.Host);
 
         CleanedPage cleaned;
         var rendered = false;
@@ -54,7 +55,7 @@ public sealed class PageService(IWebFetcher fetcher, IPageRenderer renderer, Sea
                 break;
             case "text/html" or "application/xhtml+xml":
                 cleaned = PageCleaner.FromHtml(Decode(page), page.FinalUri);
-                if (request.Render != false && renderer.IsAvailable && current.BrowserEnabled
+                if (!isOnion && request.Render != false && renderer.IsAvailable && current.BrowserEnabled
                     && (request.Render == true || PageCleaner.ToPlain(cleaned.Markdown).Length < MinReadableChars))
                 {
                     if (await TryRenderAsync(page.FinalUri, ct) is { } viaBrowser
@@ -86,7 +87,7 @@ public sealed class PageService(IWebFetcher fetcher, IPageRenderer renderer, Sea
             truncated ? cleaned.Markdown[..max] : cleaned.Markdown,
             page.Body.Length,
             cleaned.PageCount,
-            request.RespectRobots && current.RespectRobots ? "allowed" : "ignored");
+            !isOnion && request.RespectRobots && current.RespectRobots ? "allowed" : "ignored");
     }
 
     private async Task<CleanedPage?> TryRenderAsync(Uri url, CancellationToken ct)

@@ -24,6 +24,9 @@ The brain does not wait for the companions. Without SearXNG, search and research
 JavaScript come back with the little text they have. Leave the native workers disabled and the three `SERVEURIA_SEARCH__*` URLs empty
 to run without the module's companions.
 
+If `SERVEURIA_SEARCH__TORPROXYURL` is set and the proxy does not answer, the module is reported `degraded` as well: SearXNG's
+engines and every `.onion` address go through the proxy, and without it they are unreachable. The health document says why.
+
 ## Settings
 
 Administrators read and change them with `GET/PUT /api/search/settings` (and in the console): obey `robots.txt` (on by
@@ -31,11 +34,43 @@ default; also applied to `fetch_page`), requests per minute per key, the pause b
 researches are kept (0 keeps them), and whether the browser is used. SearXNG's own engine list is in
 `deploy/searxng/settings.yml`: edit it and `docker compose restart searxng`.
 
+## Tor and .onion addresses
+
+Set `SERVEURIA_SEARCH__TORPROXYURL` to a SOCKS5 address reachable by both the host's SearXNG worker and the Studio
+container, for example `socks5h://tor.internal:9050`. The loopback address `127.0.0.1` reaches the container itself on a
+Docker bridge network. The installer keeps the setting in `.env`, adds an `outgoing:` block to SearXNG's settings and
+passes the same URL to the brain through Compose. SearXNG uses it for engine queries and the brain uses it to read `.onion`
+pages. `/api/search/health` reports proxy connectivity. The installer gives SearXNG an extra ten seconds for the proxy.
+
+Both direct reads and research accept `onion://` and translate it to `http://` before opening a SOCKS5 tunnel. The reader
+keeps the size, time and content-type limits. It refuses a redirect to a destination outside `.onion`, including the
+public Web, so that a read started through Tor cannot continue over a direct connection. For `.onion` pages the reader
+uses the downloaded content and skips browser rendering, robots.txt and the per-host pause. A read requires a configured proxy.
+
+### Searching the Tor network
+
+SearXNG keeps Ahmia's index of the Tor network as the `ahmia` engine. It only answers when a query names it — pass the
+`onion` category to `POST /api/search/query`, the `onion` source to a research, or `categories: ["onion"]` to the
+`web_search` MCP tool. Its results are `.onion` addresses; the reader fetches them through the Tor proxy as above. When
+Tor is not configured, `onion` queries come back empty (the engine cannot reach its source).
+
+The module also enforces Ahmia's public blocklist: the addresses Ahmia bans (child sexual abuse material) are refused,
+and no `.onion` result is shown or fetched until the blocklist itself has been verified at startup and every 24 hours
+after. If the blocklist source is unreachable, `.onion` addresses are refused until it loads again — the filter is
+mandatory, and the only way out is to point `SERVEURIA_SEARCH__ONIONBLOCKLISTURL` at another copy of the hashlist, or
+to set it empty and disable the filter entirely (both deliberate choices of the administrator).
+
+SearXNG reports what it did alongside the results — `number_of_results`, `query_duration`, `corrections` and `suggestions` —
+which the raw search and the console display (total found, the engine's own time, a suggested correction and re-run suggestions).
+
 ## API and MCP
 
 - `POST /api/search/query` (raw results), `POST /api/search/fetch` (clean page text), `POST /api/search/research` (starts a
   research, 202 with a task), `GET /api/search/research[/{id}]` (list, read), `DELETE /api/search/research/{id}`,
-  `GET /api/search/health`.
+  `GET /api/search/health` (the model, the browser, the Tor proxy — `tor.configured` is false when no proxy is configured — and the
+  recent unresponsive engines).
+- The raw query answer carries the engines' own structured feedback in `meta` (`numberOfResults`, `queryDurationMs`,
+  `corrections`, `suggestions`; every field may be absent); the `web_search` MCP tool passes it through.
 - MCP tools (scopes `mcp` and `search`): `web_search`, `fetch_page`, `research` (with `wait_seconds`), `get_research`.
   `rechercher_web` is kept as an alias of `research` for clients of the old stack.
 
@@ -69,5 +104,9 @@ so far; `answer` is final only when the state is `Succeeded`. Each reference car
 - **Prompt injection.** Page text is data, tagged as such, and the research agent only has read-only tools. Citations
   `[n]` are checked by code: an unknown reference is removed and a paragraph without a source is flagged.
 - **Privacy.** The account identity is never sent to the search engines, SearXNG logs no queries, and researches are
-  private to the account that made them, with a retention setting.
+  private to the account that made them, with a retention setting. When `SERVEURIA_SEARCH__TORPROXYURL` is set, engine
+  requests and `.onion` fetches both go through the Tor proxy: the sites you reach see a Tor exit, and the .onion service
+  is known only to Tor. The .onion address itself is a public key — no name, no account — and the fetched page carries the
+  same User-Agent as any other page. The Tor network is only searched through the mandatory blocklist described above:
+  the addresses Ahmia bans, and every .onion address while the blocklist cannot be verified, are refused.
 - The SearXNG secret key is generated at install and lives only in `.env` (`chmod 600`).

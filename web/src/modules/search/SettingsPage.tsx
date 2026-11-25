@@ -16,6 +16,7 @@ import {
   failedEngines,
   llmState,
   searxState,
+  torState,
   useSaveSearchSettings,
   useSearchHealth,
   useSearchSettings,
@@ -115,11 +116,12 @@ function Services({ health }: { health: SearchHealth }) {
   const sx = searxState(health)
   const llm = llmState(health)
   const br = browserState(health)
+  const tor = torState(health)
   const engines = health.searxng.engines.length
   const failed = failedEngines(health)
 
   // A test asks the brain for its health again and says what it found for this service.
-  const run = (id: 'searxng' | 'browser' | 'llm') => {
+  const run = (id: 'searxng' | 'browser' | 'llm' | 'tor') => {
     setTests((x) => ({ ...x, [id]: { busy: true } }))
     const done = (message: string) => {
       setTests((x) => ({ ...x, [id]: { busy: false, at: hhmm(new Date(), i18n.language), message } }))
@@ -131,7 +133,9 @@ function Services({ health }: { health: SearchHealth }) {
             ? t(`search.settings.testResult.searxng.${searxState(h)}`, { count: h.searxng.engines.length, failed: failedEngines(h).join(', '), error: h.searxng.error ?? '' })
             : id === 'browser'
               ? t(`search.settings.testResult.browser.${browserState(h)}`)
-              : t(`search.settings.testResult.llm.${llmState(h)}`, { model: h.llm.model ?? '' }),
+              : id === 'tor'
+                ? t(`search.settings.testResult.tor.${torState(h)}`, { error: h.tor?.error ?? '' })
+                : t(`search.settings.testResult.llm.${llmState(h)}`, { model: h.llm.model ?? '' }),
         )
       },
       onError: (e) => {
@@ -183,6 +187,18 @@ function Services({ health }: { health: SearchHealth }) {
           test={tests['llm']}
           onTest={() => {
             run('llm')
+          }}
+        />
+        <ServiceRow
+          id="tor"
+          icon="globe"
+          title={t('search.settings.svc.tor')}
+          tone={tor === 'ok' ? 'ok' : 'warn'}
+          label={t(`search.settings.badge.tor.${tor}`)}
+          detail={t(`search.settings.detail.tor.${tor}`, { error: health.tor?.error ?? '' })}
+          test={tests['tor']}
+          onTest={() => {
+            run('tor')
           }}
         />
       </ul>

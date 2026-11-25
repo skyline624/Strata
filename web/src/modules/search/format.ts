@@ -1,7 +1,7 @@
 import type { IconName } from '../../ui/Icon'
 import type { SourceKind } from './api'
 
-export const KIND_ICON: Record<SourceKind, IconName> = { web: 'globe', academic: 'book', discussions: 'chat' }
+export const KIND_ICON: Record<SourceKind, IconName> = { web: 'globe', academic: 'book', discussions: 'chat', onion: 'globe' }
 
 export const hostOf = (url: string): string => {
   try {

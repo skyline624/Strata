@@ -5,12 +5,15 @@ using ServeurIa.Modules.Search.Domain;
 
 namespace ServeurIa.Modules.Search;
 
-/// <summary>Raw web search. <c>Categories</c> accepts <c>web</c>, <c>academic</c>, <c>discussions</c>, <c>it</c>, <c>news</c> (or SearXNG's own names).</summary>
+/// <summary>Raw web search. <c>Categories</c> accepts <c>web</c>, <c>academic</c>, <c>discussions</c>, <c>it</c>, <c>news</c>, <c>onion</c> (or SearXNG's own names).</summary>
 public sealed record QueryBody(string? Query = null, int? MaxResults = null, string? Language = null, List<string>? Categories = null, string? TimeRange = null, int? Page = null);
 
 public sealed record QueryResultDto(string Title, string Url, string Snippet, string? Engine, string? PublishedDate);
 
-public sealed record QueryResponseDto(IReadOnlyList<QueryResultDto> Results, IReadOnlyList<string> UnresponsiveEngines);
+/// <summary>The structured feedback of a search: total result count, search duration, SearXNG's own corrections and suggestions.</summary>
+public sealed record QueryMetaDto(int? NumberOfResults, int? QueryDurationMs, string? Corrections, IReadOnlyList<string>? Suggestions);
+
+public sealed record QueryResponseDto(IReadOnlyList<QueryResultDto> Results, IReadOnlyList<string> UnresponsiveEngines, QueryMetaDto? Meta = null);
 
 /// <summary><c>Render</c>: true forces the browser, false forbids it, null uses it when the readable text is short.</summary>
 public sealed record FetchBody(string? Url = null, int? MaxChars = null, string? Format = null, bool? Render = null);
@@ -41,7 +44,10 @@ public sealed record ResearchDto(
     Guid? SessionRootId);
 
 /// <summary>What the module can do right now. <c>Status</c>: <c>ok</c>, <c>degraded</c> (something is missing or unreachable) or <c>disabled</c> (no SearXNG).</summary>
-public sealed record SearchHealth(string Status, ProviderStatus Searxng, BrowserStatus Browser, IReadOnlyList<string> RecentUnresponsiveEngines, LlmStatus Llm);
+public sealed record SearchHealth(string Status, ProviderStatus Searxng, BrowserStatus Browser, IReadOnlyList<string> RecentUnresponsiveEngines, LlmStatus Llm, TorStatus Tor);
+
+/// <summary>The Tor proxy the engines go through. <c>Reachable</c> is a raw connection check on the proxy's port, not a circuit test.</summary>
+public sealed record TorStatus(bool Configured, bool Reachable, string? Error);
 
 /// <summary>The language model the research uses (any LLM engine the scheduler picks). <c>State</c>: Ready, Starting, NotLoaded (installed, not running) or Unavailable (no LLM engine).</summary>
 public sealed record LlmStatus(string? Model, string State);

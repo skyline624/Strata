@@ -1,3 +1,4 @@
+using System.Net.Sockets;
 using Microsoft.Extensions.Options;
 using ServeurIa.Core.Engines;
 using ServeurIa.Core.Scheduling;
@@ -57,19 +58,27 @@ public sealed class SearchService(ISearchProvider provider, PageService pages, I
             _unresponsive = response.UnresponsiveEngines;
         }
 
-        return new QueryResponseDto([.. response.Results.Select(r => new QueryResultDto(r.Title, r.Url, r.Snippet, r.Engine, r.PublishedDate))], response.UnresponsiveEngines);
+        var meta = response.Meta is { } m
+            ? new QueryMetaDto(m.NumberOfResults, m.QueryDurationMs, m.Corrections, m.Suggestions)
+            : null;
+        return new QueryResponseDto([.. response.Results.Select(r => new QueryResultDto(r.Title, r.Url, r.Snippet, r.Engine, r.PublishedDate))], response.UnresponsiveEngines, meta);
     }
 
     public Task<PageContent> FetchAsync(FetchBody body, string? rateKey, CancellationToken ct)
     {
         if (!Uri.TryCreate(body.Url, UriKind.Absolute, out var url))
         {
-            throw new SearchException(400, "The url must be an absolute http(s) address.");
+            throw new SearchException(400, "The url must be an absolute address (http or https, or .onion through the Tor proxy).");
         }
 
         if (body.Format is { Length: > 0 } format && format is not ("markdown" or "text"))
         {
             throw new SearchException(400, "The format must be 'markdown' or 'text'.");
+        }
+
+        if (OnionBlocklist.IsOnion(url.Host) && options.Value.TorProxy is null)
+        {
+            throw new SearchException(400, "The .onion address cannot be read: no Tor proxy is configured (set SERVEURIA_SEARCH__TORPROXYURL and start Tor).");
         }
 
         return FetchAsync(url, body, rateKey, ct);
@@ -78,30 +87,56 @@ public sealed class SearchService(ISearchProvider provider, PageService pages, I
     public async Task<SearchHealth> HealthAsync(CancellationToken ct)
     {
         var now = time.GetUtcNow();
+        var tor = await TorState(ct);
         lock (_lock)
         {
             if (_health is { } cached && now - cached.At < HealthTtl)
             {
-                return cached.Value with { RecentUnresponsiveEngines = _unresponsive, Llm = LlmState() };
+                return cached.Value with { RecentUnresponsiveEngines = _unresponsive, Llm = LlmState(), Tor = tor };
             }
         }
 
         var engines = await provider.HealthAsync(ct);
         var browserConfigured = renderer.IsAvailable;
         var browserUp = browserConfigured && await renderer.PingAsync(ct);
-        var status = !engines.Configured ? "disabled" : engines.Reachable && (!browserConfigured || browserUp) ? "ok" : "degraded";
+        var torReady = !tor.Configured || tor.Reachable;
+        var status = !engines.Configured ? "disabled" : engines.Reachable && (!browserConfigured || browserUp) && torReady ? "ok" : "degraded";
         var health = new SearchHealth(
             status,
             new ProviderStatus(engines.Configured, engines.Reachable, engines.Error, engines.Engines),
             new BrowserStatus(browserConfigured, browserUp, !browserConfigured ? "NotConfigured" : browserUp ? "Ready" : "Unreachable"),
             _unresponsive,
-            LlmState());
+            LlmState(),
+            tor);
         lock (_lock)
         {
             _health = (health, now);
         }
 
         return health;
+    }
+
+    /// <summary>
+    /// The Tor proxy, when one is configured: a raw connection check on its port. SearXNG sends the engines through it, so a proxy
+    /// that answers proves the Tor path is at least there; a circuit is not tested here.
+    /// </summary>
+    private async Task<TorStatus> TorState(CancellationToken ct)
+    {
+        if (options.Value.TorProxy is not { } proxy)
+        {
+            return new TorStatus(false, false, null);
+        }
+
+        try
+        {
+            using var client = new TcpClient();
+            await client.ConnectAsync(proxy.Host, proxy.Port is -1 ? 9050 : proxy.Port, ct);
+            return new TorStatus(true, true, null);
+        }
+        catch (Exception e) when (e is SocketException or InvalidOperationException or OperationCanceledException or ArgumentException)
+        {
+            return new TorStatus(true, false, e.Message);
+        }
     }
 
     public SearchOptions Options => options.Value;

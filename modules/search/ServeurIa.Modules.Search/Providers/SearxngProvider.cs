@@ -9,7 +9,7 @@ namespace ServeurIa.Modules.Search.Providers;
 /// SearXNG's JSON API (<c>/search?format=json</c>), on the internal network of the compose profile. The address is trusted
 /// configuration, so this client does not use the page fetcher. No identity of the account goes to the engine.
 /// </summary>
-public sealed class SearxngProvider(IHttpClientFactory httpClients, IOptions<SearchOptions> options) : ISearchProvider
+public sealed class SearxngProvider(IHttpClientFactory httpClients, IOptions<SearchOptions> options, OnionBlocklist blocklist) : ISearchProvider
 {
     private static readonly string[] TimeRanges = ["day", "week", "month", "year"];
 
@@ -58,12 +58,16 @@ public sealed class SearxngProvider(IHttpClientFactory httpClients, IOptions<Sea
             }
 
             var body = await response.Content.ReadFromJsonAsync<SearxngBody>(ct) ?? new SearxngBody();
-            var results = (body.Results ?? [])
-                .Where(r => Uri.TryCreate(r.Url, UriKind.Absolute, out var u) && u.Scheme is "http" or "https")
+            var candidates = (body.Results ?? [])
+                .Where(r => Uri.TryCreate(r.Url, UriKind.Absolute, out var u) && u.Scheme is "http" or "https" or "onion")
+                .ToList();
+            // The mandatory blocklist: no .onion result while it cannot be verified, none of its hosts ever.
+            candidates.RemoveAll(r => !blocklist.Allows(new Uri(r.Url!, UriKind.Absolute)));
+            var results = candidates
                 .Take(Math.Clamp(query.MaxResults, 1, 50))
                 .Select(r => new SearchResult((r.Title ?? "").Trim(), r.Url!, (r.Content ?? "").Trim(), r.Engine, r.PublishedDate, r.Score))
                 .ToList();
-            return new SearchResponse(results, Unresponsive(body));
+            return new SearchResponse(results, Unresponsive(body), Meta(body));
         }
         catch (Exception e) when (e is HttpRequestException or JsonException || (e is TaskCanceledException && !ct.IsCancellationRequested))
         {
@@ -97,6 +101,13 @@ public sealed class SearxngProvider(IHttpClientFactory httpClients, IOptions<Sea
     private static List<string> Unresponsive(SearxngBody body) =>
         [.. (body.UnresponsiveEngines ?? []).Where(e => e.Count > 0).Select(e => e.Count > 1 ? $"{e[0]}: {e[1]}" : e[0])];
 
+    /// <summary>The structured feedback of a search; every field is optional, a field the pinned image does not send comes out null.</summary>
+    private static QueryMeta Meta(SearxngBody body) => new(
+        body.NumberOfResults,
+        body.QueryDuration is { } duration ? (int)Math.Round(duration * 1000) : null,
+        body.Corrections is { Count: > 0 } corrections ? string.Join(", ", corrections) : null,
+        body.Suggestions is { Count: > 0 } suggestions ? suggestions : null);
+
     private sealed class SearxngBody
     {
         [JsonPropertyName("results")]
@@ -104,6 +115,18 @@ public sealed class SearxngProvider(IHttpClientFactory httpClients, IOptions<Sea
 
         [JsonPropertyName("unresponsive_engines")]
         public List<List<string>>? UnresponsiveEngines { get; set; }
+
+        [JsonPropertyName("number_of_results")]
+        public int? NumberOfResults { get; set; }
+
+        [JsonPropertyName("query_duration")]
+        public double? QueryDuration { get; set; }
+
+        [JsonPropertyName("corrections")]
+        public List<string>? Corrections { get; set; }
+
+        [JsonPropertyName("suggestions")]
+        public List<string>? Suggestions { get; set; }
     }
 
     private sealed class SearxngResult

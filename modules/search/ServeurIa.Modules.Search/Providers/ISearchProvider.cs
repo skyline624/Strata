@@ -1,8 +1,9 @@
 namespace ServeurIa.Modules.Search.Providers;
 
 /// <summary>
-/// What to look for. <see cref="Categories"/> are SearXNG's: <c>general</c>, <c>science</c>, <c>it</c>, <c>news</c>, <c>social media</c>
-/// (<see cref="SearchCategories.Normalize"/> also accepts the names the API and MCP tools use: <c>web</c>, <c>academic</c>, <c>discussions</c>).
+/// What to look for. <see cref="Categories"/> are SearXNG's: <c>general</c>, <c>science</c>, <c>it</c>, <c>news</c>, <c>social media</c>,
+/// <c>onions</c> (<see cref="SearchCategories.Normalize"/> also accepts the names the API and MCP tools use: <c>web</c>,
+/// <c>academic</c>, <c>discussions</c>, <c>onion</c>).
 /// </summary>
 public sealed record SearchQuery(
     string Text,
@@ -14,7 +15,13 @@ public sealed record SearchQuery(
 
 public sealed record SearchResult(string Title, string Url, string Snippet, string? Engine, string? PublishedDate, double Score);
 
-public sealed record SearchResponse(IReadOnlyList<SearchResult> Results, IReadOnlyList<string> UnresponsiveEngines);
+/// <summary>The structured feedback of a search: how many results the engines found in total, how long it took, and what SearXNG's own corrections and suggestions say about the query.</summary>
+public sealed record QueryMeta(int? NumberOfResults, int? QueryDurationMs, string? Corrections, IReadOnlyList<string>? Suggestions)
+{
+    public static readonly QueryMeta Empty = new(null, null, null, null);
+}
+
+public sealed record SearchResponse(IReadOnlyList<SearchResult> Results, IReadOnlyList<string> UnresponsiveEngines, QueryMeta? Meta = null);
 
 public sealed record ProviderHealth(bool Configured, bool Reachable, string? Error, IReadOnlyList<string> Engines);
 
@@ -36,9 +43,10 @@ public interface ISearchProvider
 
 public static class SearchCategories
 {
-    public static readonly IReadOnlyList<string> Known = ["general", "science", "it", "news", "social media"];
+    public static readonly IReadOnlyList<string> Known = ["general", "science", "it", "news", "social media", "onions"];
 
-    /// <summary>The SearXNG category of a name; null when unknown.</summary>
+    /// <summary>The SearXNG category of a name; null when unknown. <c>onions</c> is SearXNG's category of the ahmia engine,
+    /// the index of the Tor network: it answers only when the query names it, and only through the Tor proxy.</summary>
     public static string? Normalize(string name) => name.Trim().ToLowerInvariant() switch
     {
         "web" or "general" => "general",
@@ -46,6 +54,7 @@ public static class SearchCategories
         "discussions" or "social media" or "social" => "social media",
         "it" => "it",
         "news" => "news",
+        "onion" or "onions" => "onions",
         _ => null,
     };
 }
