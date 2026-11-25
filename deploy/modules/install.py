@@ -23,6 +23,12 @@ ENGINES = {
         "/usr/sbin/python3",
         "/tmp/searx.sock /usr/local/searxng/.venv/bin/granian --uds /tmp/searx.sock --interface wsgi searx.webapp:app",
     ),
+    "yacy": (
+        "serveur-ia-native-yacy",
+        "/opt/yacy_search_server",
+        "/usr/bin/python3",
+        "18090 /bin/sh /opt/yacy_search_server/startYACY.sh -f",
+    ),
     "playwright": (
         "serveur-ia-native-playwright",
         "/",
@@ -56,7 +62,12 @@ def call(*args):
 
 def install_image(engine, root):
     image = ENGINES[engine][0]
-    if engine == "qdrant":
+    if engine == "yacy":
+        subprocess.run(
+            ["docker", "build", "-t", image, "-f", str(DEPLOY / "modules/Dockerfile.yacy"), str(DEPLOY / "modules")],
+            check=True,
+        )
+    elif engine == "qdrant":
         subprocess.run(
             [
                 "docker",
@@ -150,17 +161,22 @@ def install(engine, home, env):
         f"BindReadOnlyPaths={conf}/worker.py:/studio-worker.py",
         f"BindPaths={io}:/run/studio-engine {state}:/state",
     ]
+    engine_path = "/usr/local/bin:/usr/bin:/bin:/usr/sbin"
+    if engine == "yacy":
+        engine_path = "/opt/java/openjdk/bin:" + engine_path
     settings = [
         "HOME=/state",
         "PYTHONDONTWRITEBYTECODE=1",
-        "PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin",
+        f"PATH={engine_path}",
     ]
     key = None
     if engine == "searxng":
+        settings_text = (DEPLOY / "searxng/settings.yml").read_text()
+        if env.get("SERVEURIA_SEARCH__YACYENABLED", "").lower() == "true":
+            settings_text = settings_text.replace("  - name: yacy\n    inactive: true", "  - name: yacy\n    inactive: false", 1)
         # The worker can use a host-local proxy while the brain keeps its container-reachable address.
         tor = (env.get("SERVEURIA_SEARCH__SEARXNGTORPROXYURL") or env.get("SERVEURIA_SEARCH__TORPROXYURL") or "").strip()
         if tor:
-            settings_text = (DEPLOY / "searxng/settings.yml").read_text()
             block = chr(10).join([
                 '',
                 '# Written by the installer from SERVEURIA_SEARCH__TORPROXYURL.',
@@ -173,15 +189,14 @@ def install(engine, home, env):
                 '  extra_proxy_timeout: 10',
                 '',
             ])
-            (conf / "settings.yml").write_text(settings_text + block)
+            settings_text += block
             if shutil.which("tor") is None:
                 print(
                     "warning: tor is not installed; SearXNG engines will be unreachable. "
                     "Install the 'tor' package (apt install tor) and start the tor service.",
                     file=sys.stderr,
                 )
-        else:
-            shutil.copyfile(DEPLOY / "searxng/settings.yml", conf / "settings.yml")
+        (conf / "settings.yml").write_text(settings_text)
         binds.append(
             f"BindReadOnlyPaths={conf}/settings.yml:/etc/searxng/settings.yml /etc/resolv.conf:/etc/resolv.conf"
         )
@@ -193,6 +208,35 @@ def install(engine, home, env):
             ]
         )
         key = ("SEARXNG_SECRET", env.get("SEARXNG_SECRET") or secrets.token_hex(32))
+    if engine == "yacy":
+        binds.extend([
+            f"BindPaths={state}:/opt/yacy_search_server/DATA",
+            "BindReadOnlyPaths=/etc/resolv.conf:/etc/resolv.conf",
+        ])
+        yacy_settings = state / "SETTINGS"
+        yacy_settings.mkdir(mode=0o700, exist_ok=True)
+        os.chown(yacy_settings, uid, 1000)
+        yacy_conf = yacy_settings / "yacy.conf"
+        if not yacy_conf.exists():
+            with yacy_conf.open("x") as config:
+                os.fchmod(config.fileno(), 0o600)
+                os.fchown(config.fileno(), uid, 1000)
+                config.write(
+                    "allowDistributeIndex=false\n"
+                    "allowReceiveIndex=false\n"
+                    "allowReceiveIndex.search=false\n"
+                    "browserPopUpTrigger=false\n"
+                    "adminAccountForLocalhost=true\n"
+                    f"adminAccountBase64MD5=MD5:{secrets.token_hex(16)}\n"
+                )
+        settings.extend([
+            "JAVA_TOOL_OPTIONS=-XX:ActiveProcessorCount=4",
+            "YACY_HOST=127.0.0.1",
+            "YACY_PORT=18090",
+            "YACY_SERVER_HTTPS=false",
+            "YACY_UPNP_ENABLED=false",
+            "YACY_CLUSTER_MODE=privatepeer",
+        ])
     if engine == "playwright":
         binds.append(f"BindReadOnlyPaths={egress}:/run/studio-egress")
         settings.extend(["STUDIO_PROXY=1", "PLAYWRIGHT_BROWSERS_PATH=/ms-playwright"])
@@ -262,7 +306,7 @@ WorkingDirectory={cwd}
 StandardInput=socket
 StandardOutput=journal
 StandardError=journal
-PrivateNetwork={"no" if engine in ("searxng", "spiderfoot") else "yes"}
+PrivateNetwork={"no" if engine in ("searxng", "yacy", "spiderfoot") else "yes"}
 PrivateDevices=yes
 PrivateTmp=yes
 ProtectSystem=strict
@@ -270,7 +314,7 @@ ProtectHome={"no" if engine == "spiderfoot" else "yes"}
 MountAPIVFS=yes
 NoNewPrivileges=yes
 CapabilityBoundingSet=
-MemoryMax={"2G" if engine == "playwright" else "1G"}
+MemoryMax={"2G" if engine in ("playwright", "yacy") else "1G"}
 TasksMax=512
 UMask=0007
 KillMode=control-group

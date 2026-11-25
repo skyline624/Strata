@@ -32,6 +32,11 @@ public sealed class SearchModule : IBrainModule
         services.Configure<SearchOptions>(configuration.GetSection("Search"));
         if (configuration.GetValue<bool>("Search:NativeWorkers"))
         {
+            if (configuration.GetValue<bool>("Search:YacyEnabled"))
+            {
+                Infrastructure.Hosting.ModuleWorker.Register(services, "yacy", 18090);
+            }
+
             Infrastructure.Hosting.ModuleWorker.Register(services, "searxng", 18080);
             Infrastructure.Hosting.ModuleWorker.Register(services, "playwright", 13000, configuration.GetValue("Search:BrowserProxyPort", 3128));
         }

@@ -34,6 +34,16 @@ default; also applied to `fetch_page`), requests per minute per key, the pause b
 researches are kept (0 keeps them), and whether the browser is used. SearXNG's own engine list is in
 `deploy/searxng/settings.yml`: edit it and `docker compose restart searxng`.
 
+## Optional local YaCy index
+
+Use `deploy/install.sh --yacy` to install the native Search workers and enable YaCy. The brain starts YaCy alongside
+SearXNG and Playwright. SearXNG requests the local index directly on the host loopback. The existing Tor routing for the
+other SearXNG engines is independent of the YaCy connection. The Web source in Search and MCP includes YaCy results.
+
+The index is stored in `$SERVEURIA_HOME/module-runtimes/state/yacy`. YaCy starts in local mode without peer-to-peer
+index sharing. Access its administration page over an SSH tunnel to the host's `127.0.0.1:18090` to start a crawl or
+import an existing index. YaCy fetches the pages it indexes directly unless its crawler is configured with a proxy.
+
 ## Tor and .onion addresses
 
 Set `SERVEURIA_SEARCH__TORPROXYURL` to a SOCKS5 address reachable by the Studio container, for example

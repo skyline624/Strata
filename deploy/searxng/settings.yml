@@ -15,6 +15,7 @@ use_default_settings:
       # general
       - duckduckgo
       - bing
+      - yacy
       - brave
       - ahmia              # indexes the .onion sites of the Tor network; answers only in the onions category,
                            # and only through the Tor proxy (its queries go to Ahmia's .onion mirror)
@@ -80,6 +81,14 @@ logging:
   level: WARNING
 
 engines:
+  - name: yacy
+    inactive: true
+    disabled: false
+    base_url: http://127.0.0.1:18090
+    search_mode: local
+    enable_http: true
+    using_tor_proxy: false
+    proxies: {}
   - name: bing
     disabled: false
   # The onion index; its category (onions) keeps it out of the default queries.

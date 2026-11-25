@@ -2,13 +2,14 @@
 # Installs serveur-ia on a Linux host with Docker and NVIDIA GPUs: checks the prerequisites, writes .env, starts the
 # container and prints the address of the setup wizard.
 #
-# Usage: deploy/install.sh [--tag TAG] [--home DIR] [--lan] [--hosts NAMES] [--import DIR] [--search] [--creative] [--build] [--check-only]
+# Usage: deploy/install.sh [--tag TAG] [--home DIR] [--lan] [--hosts NAMES] [--import DIR] [--search] [--yacy] [--creative] [--build] [--check-only]
 #   --tag TAG       image tag (default: latest)
 #   --home DIR      folder for data/, models/, engines/ (default: ./var next to compose.yaml)
 #   --lan           listen on every interface instead of 127.0.0.1 (read docs/guide/security.md first)
 #   --hosts NAMES   extra names/addresses for the self-signed certificate, comma separated
 #   --import DIR    folder with models you already have, mounted read only on /import
 #   --search        install the native Search runtimes (SearXNG and Chromium)
+#   --yacy          install YaCy alongside the native Search runtimes
 #   --creative      build and mount the native listening, TRELLIS and Blender runtimes
 #   --osint         install the native OSINT runtimes and document index
 #   --build         build the image from this checkout instead of pulling it
@@ -16,7 +17,7 @@
 set -euo pipefail
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-tag=latest home=$here/var bind=127.0.0.1 hosts="" import="" search=0 osint=0 creative=0 build=0 check_only=0
+tag=latest home=$here/var bind=127.0.0.1 hosts="" import="" search=0 yacy=0 osint=0 creative=0 build=0 check_only=0
 while [ $# -gt 0 ]; do
   case $1 in
     --tag) tag=$2; shift 2 ;;
@@ -25,6 +26,7 @@ while [ $# -gt 0 ]; do
     --hosts) hosts=$2; shift 2 ;;
     --import) import=$2; shift 2 ;;
     --search) search=1; shift ;;
+    --yacy) search=1; yacy=1; shift ;;
     --creative) creative=1; shift ;;
     --osint) osint=1; shift ;;
     --build) build=1; shift ;;
@@ -123,6 +125,7 @@ if [ "$creative" = 1 ]; then
   compose+=:creative/compose.yaml
 fi
 if [ "$search" = 1 ]; then compose+=:modules/compose.search.yaml; workers+=(searxng playwright); fi
+if [ "$yacy" = 1 ]; then workers+=(yacy); fi
 if [ "$osint" = 1 ]; then
   compose+=:modules/compose.documents.yaml:modules/compose.osint.yaml
   workers+=(crawl4ai qdrant spiderfoot)
@@ -145,6 +148,7 @@ umask 077
   [ -z "$searx_secret" ] || echo "SEARXNG_SECRET=$searx_secret"
   [ -z "$tor_proxy" ] || printf 'SERVEURIA_SEARCH__TORPROXYURL=%s\n' "$tor_proxy"
   [ -z "$searx_tor_proxy" ] || printf 'SERVEURIA_SEARCH__SEARXNGTORPROXYURL=%s\n' "$searx_tor_proxy"
+  if [ "$yacy" = 1 ]; then echo "SERVEURIA_SEARCH__YACYENABLED=true"; fi
   echo "COMPOSE_FILE=$compose"
   if [ "$osint" = 1 ]; then echo "SERVEURIA_QDRANT_KEY=$index_key"; fi
 } > "$here/.env"
