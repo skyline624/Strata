@@ -92,7 +92,7 @@ public sealed class SearchTools(SearchService search, ResearchService research, 
     [Description("Research a question: plan queries, search, read the best pages, and write an answer in the language of the question with [n] citations that point to the returned sources. It is a task: if it finishes within wait_seconds you get the answer, otherwise the id to give to get_research. Modes: speed (about a minute), balanced, quality.")]
     public Task<ResearchOutcome> Research(
         [Description("The question.")] string question,
-        [Description("speed (default), balanced or quality.")] string? mode = null,
+        [Description("speed, balanced (default) or quality.")] string? mode = null,
         [Description("Where to look: web, academic, discussions, onion. Default web.")] List<string>? sources = null,
         [Description("Style, language or angle of the answer.")] string? instructions = null,
         [Description("How long to wait for the answer, 0 to 600 seconds. Default 60.")] int wait_seconds = 60,
@@ -121,7 +121,7 @@ public sealed class SearchTools(SearchService search, ResearchService research, 
     [Description("Old name of research, kept for existing clients, with its old arguments: a written answer with cited sources. Waits for the answer (up to five minutes).")]
     public Task<RechercherResult> RechercherWeb(
         [Description("The question.")] string question,
-        [Description("speed (default), balanced or quality.")] string? mode = null,
+        [Description("speed, balanced (default) or quality.")] string? mode = null,
         [Description("web, academic, discussions or onion. Default web.")] List<string>? sources = null,
         [Description("Style, language or angle of the answer.")] string? consignes = null,
         CancellationToken ct = default) =>

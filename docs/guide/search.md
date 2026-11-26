@@ -75,9 +75,17 @@ SearXNG keeps Ahmia's index of the Tor network as the `ahmia` engine. It only an
 `web_search` MCP tool. Ahmia can return both `.onion` and public-Web addresses. The reader fetches `.onion` pages through
 the Tor proxy. When Tor is unavailable, Ahmia cannot reach its source.
 
-When Onion is selected for a research session, up to five Ahmia candidates per query join the candidates from the
-other selected categories. The model can rank them by title and snippet within the selected mode's reading budget.
-The synthesis can cite pages the module successfully read.
+A research round ranks up to 100 unique candidates across the selected categories. Each SearXNG response can supply
+up to 100 results for public categories or an Onion-only search. When both are selected, a separate Ahmia request
+contributes up to 15 results per response and up to 20 of its candidates are protected in the combined pool. The
+module can request up to three result pages when the pool falls short and pagination adds results. The local model
+ranks candidates by title and snippet before reading.
+
+Speed runs one round, reads up to 8 pages, and selects up to 4 sources. Balanced is the default and runs up to two rounds, reads up to
+16 pages, and selects up to 8 sources. Quality runs up to three rounds, reads up to 24 pages, and selects up to 12
+sources. In later rounds, earlier passages help the model propose new queries or stop the search. Reading limits
+apply across all rounds, and the final selection compares content from every successfully read page. The MCP
+`research` tool follows this workflow. The raw MCP `web_search` tool returns SearXNG's ranked results.
 
 The module also enforces Ahmia's public blocklist: the addresses Ahmia bans (child sexual abuse material) are refused,
 and no `.onion` result is shown or fetched until the blocklist itself has been verified at startup and every 24 hours

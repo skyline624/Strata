@@ -254,7 +254,7 @@ public class SearchUnitTests
         var speed = ModeProfile.For("speed");
         var quality = ModeProfile.For("quality");
 
-        Assert.True(quality.Pages > speed.Pages && quality.Passages > speed.Passages && quality.Queries > speed.Queries);
+        Assert.True(quality.PagesToRead > speed.PagesToRead && quality.Sources > speed.Sources && quality.Passages > speed.Passages && quality.Queries > speed.Queries);
         Assert.False(speed.Thinking);
         Assert.True(quality.Thinking);
         Assert.Throws<ArgumentOutOfRangeException>(() => ModeProfile.For("turbo"));

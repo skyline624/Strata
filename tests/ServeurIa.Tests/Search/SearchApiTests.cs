@@ -510,6 +510,7 @@ public class SearchApiTests
         using var client = await brain.KeyClientAsync("search");
 
         var started = await brain.StartResearchAsync(client, new { question = "capital of France" });
+        Assert.Equal("balanced", started.GetProperty("mode").GetString());
         var id = started.GetProperty("id").GetGuid();
         JsonElement live = default;
         Assert.True(await BrainFactory.WaitUntil(async () =>

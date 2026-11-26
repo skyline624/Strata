@@ -79,14 +79,17 @@ public sealed class SearxngProviderTests : IAsyncLifetime
         Assert.StartsWith("/search?format=json&q=caf%C3%A9%20%26%20th%C3%A9&pageno=2&language=fr&categories=general%2Cscience&time_range=month", request, StringComparison.Ordinal);
     }
 
-    [Fact]
-    public async Task MaxResultsCapsTheList()
+    [Theory]
+    [InlineData(5, 5)]
+    [InlineData(80, 80)]
+    [InlineData(120, 100)]
+    public async Task MaxResultsCapsTheList(int requested, int expected)
     {
-        FakeSearxng(_web, [.. Enumerable.Range(0, 20).Select(i => new { title = $"t{i}", url = $"https://example.org/{i}", content = "c", engine = "bing", publishedDate = (string?)null, score = 1.0 })]);
+        FakeSearxng(_web, [.. Enumerable.Range(0, 120).Select(i => new { title = $"t{i}", url = $"https://example.org/{i}", content = "c", engine = "bing", publishedDate = (string?)null, score = 1.0 })]);
 
-        var response = await Provider(_web.Base).SearchAsync(new SearchQuery("q", MaxResults: 5), CancellationToken.None);
+        var response = await Provider(_web.Base).SearchAsync(new SearchQuery("q", MaxResults: requested), CancellationToken.None);
 
-        Assert.Equal(5, response.Results.Count);
+        Assert.Equal(expected, response.Results.Count);
     }
 
     [Fact]

@@ -89,7 +89,7 @@ public sealed class ResearchService(
             throw new SearchException(400, $"The question must be at most {MaxQuestionChars} characters.");
         }
 
-        var mode = (body.Mode ?? "speed").Trim().ToLowerInvariant();
+        var mode = (body.Mode ?? "balanced").Trim().ToLowerInvariant();
         if (!ModeProfile.Names.Contains(mode))
         {
             throw new SearchException(400, $"Unknown mode '{body.Mode}'. Use one of: {string.Join(", ", ModeProfile.Names)}.");

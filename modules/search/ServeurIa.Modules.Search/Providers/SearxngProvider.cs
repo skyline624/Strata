@@ -64,7 +64,7 @@ public sealed class SearxngProvider(IHttpClientFactory httpClients, IOptions<Sea
             // The mandatory blocklist: no .onion result while it cannot be verified, none of its hosts ever.
             candidates.RemoveAll(r => !blocklist.Allows(new Uri(r.Url!, UriKind.Absolute)));
             var results = candidates
-                .Take(Math.Clamp(query.MaxResults, 1, 50))
+                .Take(Math.Clamp(query.MaxResults, 1, 100))
                 .Select(r => new SearchResult((r.Title ?? "").Trim(), r.Url!, (r.Content ?? "").Trim(), r.Engine, r.PublishedDate, r.Score))
                 .ToList();
             return new SearchResponse(results, Unresponsive(body), Meta(body));

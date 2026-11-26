@@ -29,6 +29,52 @@ public class ResearchAgentTests
     private static SearchResponse Results(params string[] urls) =>
         new([.. urls.Select(u => FakeProvider.Result(u, "Title of " + u, "Snippet of " + u))], []);
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ASecondRoundUsesReadEvidenceAndKeepsEarlierSources(bool secondRoundFails)
+    {
+        const string firstUrl = "https://a.example/rapport";
+        const string secondUrl = "https://b.example/rapport-92";
+        var pages = new FakePages()
+            .Html(firstUrl, SearchTestKit.Article("Population de Paris", "Le recensement de Paris est documenté par Atlas Méridien. Le rapport présente les données de population de la capitale et leurs limites."))
+            .Html(secondUrl, SearchTestKit.Article("Recensement de Paris", "Les chiffres de la population de Paris sont détaillés dans le rapport 92 du recensement de la capitale. Ce rapport donne aussi la méthode employée pour compter les habitants."));
+        var provider = new FakeProvider(query => query.Text switch
+        {
+            "recensement Paris" => Results(firstUrl),
+            "Atlas Méridien recensement Paris" when secondRoundFails => throw new SearchProviderException("SearXNG unavailable"),
+            "Atlas Méridien recensement Paris" => Results(firstUrl + "?utm_source=refinement", secondUrl),
+            _ => throw new InvalidOperationException("Unexpected query: " + query.Text),
+        });
+
+        var llm = new ScriptedLlm((messages, options) => options?.Json != true ? "Le recensement de Paris est documenté [1]."
+            : messages[0].text.StartsWith("You refine", StringComparison.Ordinal) ? """
+                {"queries":[" RECENSEMENT  Paris ","Atlas Méridien recensement Paris","Atlas Méridien recensement Paris"]}
+                """
+            : """{"queries":["recensement Paris"]}""");
+        var (agent, _, _) = Build(llm, pages, provider);
+
+        var result = await agent.RunAsync(Guid.NewGuid(), Request(question: "Quel rapport documente le recensement de Paris ?", mode: "balanced"),
+            new RecordingProgress(), CancellationToken.None);
+
+        Assert.Equal(["recensement Paris", "Atlas Méridien recensement Paris"], provider.Queries.Select(query => query.Text));
+        var refinement = Assert.Single(llm.Calls, call => call.Messages[0].text.StartsWith("You refine", StringComparison.Ordinal));
+        using var input = JsonDocument.Parse(refinement.Messages[^1].text);
+        var evidence = Assert.Single(input.RootElement.GetProperty("evidence").EnumerateArray());
+        Assert.Contains("Atlas Méridien", evidence.GetProperty("passages")[0].GetString(), StringComparison.Ordinal);
+        Assert.Equal(secondRoundFails ? [firstUrl] : new[] { firstUrl, secondUrl }, pages.Fetches.Select(fetch => fetch.Url.AbsoluteUri));
+        Assert.Contains(result.Sources, source => source.Url == firstUrl);
+        if (secondRoundFails)
+        {
+            Assert.Single(result.Sources);
+            Assert.Contains(result.Warnings, warning => warning.Contains("SearXNG unavailable", StringComparison.Ordinal));
+        }
+        else
+        {
+            Assert.Contains(result.Sources, source => source.Url == secondUrl);
+        }
+    }
+
     [Fact]
     public async Task TheStagesGoPlanSearchReadWriteDoneAndCitationsAreChecked()
     {
@@ -157,7 +203,7 @@ public class ResearchAgentTests
 
         await agent.RunAsync(Guid.NewGuid(), Request("What is Paris?", "quality"), new RecordingProgress(), CancellationToken.None);
 
-        Assert.Equal(4, provider.Queries.Count);
+        Assert.Equal(["a1", "b2", "c3", "d4", "e5"], provider.Queries.Select(query => query.Text));
         var write = llm.Calls.Last();
         Assert.False(write.Options!.ReasoningOff);
         Assert.True(write.MaxTokens > 2400);
@@ -254,10 +300,10 @@ public class ResearchAgentTests
 
         var result = await agent.RunAsync(Guid.NewGuid(), Request(sources: ["web", "onion"]), new RecordingProgress(), CancellationToken.None);
 
-        Assert.Equal(2, provider.Queries.Count(q => q.Categories!.SequenceEqual(["general"]) && q.MaxResults == 12));
-        Assert.Equal(2, provider.Queries.Count(q => q.Categories!.SequenceEqual(["onions"]) && q.MaxResults == 5));
+        Assert.Equal(2, provider.Queries.Count(q => q.Page == 1 && q.Categories!.SequenceEqual(["general"]) && q.MaxResults == 100));
+        Assert.Equal(2, provider.Queries.Count(q => q.Page == 1 && q.Categories!.SequenceEqual(["onions"]) && q.MaxResults == 15));
         var fetches = pages.Fetches.Select(f => f.Url.AbsoluteUri).ToList();
-        Assert.Equal(4, fetches.Count);
+        Assert.Equal(8, fetches.Count);
         if (validRanking)
         {
             Assert.Contains(onion, fetches);
@@ -285,7 +331,7 @@ public class ResearchAgentTests
         Assert.All(provider.Queries, query =>
         {
             Assert.Equal(["onions"], query.Categories);
-            Assert.Equal(5, query.MaxResults);
+            Assert.Equal(100, query.MaxResults);
         });
     }
 

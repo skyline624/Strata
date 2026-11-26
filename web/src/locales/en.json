@@ -2525,21 +2525,21 @@
     "modes": {
       "speed": {
         "name": "Fast",
-        "desc": "One query, a few pages. For a fact, a definition, a check.",
+        "desc": "For a fact, a definition, or a quick check.",
         "time": "≈ 1 min",
-        "pages": "≈ 4 pages"
+        "pages": "8 pages to read · 4 sources max"
       },
       "balanced": {
         "name": "Balanced",
         "desc": "Several cross-checked queries. The right setting for most questions.",
         "time": "≈ 3 min",
-        "pages": "≈ 8 pages"
+        "pages": "16 pages to read · 8 sources max"
       },
       "quality": {
         "name": "In depth",
         "desc": "Varied queries and wide reading. To compare, decide or document.",
         "time": "≈ 5 min",
-        "pages": "≈ 12 pages"
+        "pages": "24 pages to read · 12 sources max"
       }
     },
     "lang": {
@@ -2612,7 +2612,7 @@
       "ex2": "Why does the sky turn red at sunset?",
       "ex3": "How do I set up an nftables firewall on a home server?",
       "mode": "Mode",
-      "modeSub": "The more thorough the mode, the more pages it reads.",
+      "modeSub": "The model ranks up to 100 results per round. Balanced runs up to 2 rounds and In depth up to 3.",
       "sources": "Sources",
       "sourcesSub": "Where to look. At least one source is needed.",
       "sourceRequired": "Choose at least one source.",

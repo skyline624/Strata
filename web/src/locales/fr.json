@@ -2525,21 +2525,21 @@
     "modes": {
       "speed": {
         "name": "Rapide",
-        "desc": "Une requête, quelques pages. Pour un fait, une définition, une vérification.",
+        "desc": "Pour un fait, une définition ou une vérification rapide.",
         "time": "≈ 1 min",
-        "pages": "≈ 4 pages"
+        "pages": "8 pages à lire · 4 sources max"
       },
       "balanced": {
         "name": "Équilibré",
         "desc": "Plusieurs requêtes croisées. Le bon réglage pour la plupart des questions.",
         "time": "≈ 3 min",
-        "pages": "≈ 8 pages"
+        "pages": "16 pages à lire · 8 sources max"
       },
       "quality": {
         "name": "Approfondi",
         "desc": "Requêtes variées et lecture large. Pour comparer, trancher ou documenter.",
         "time": "≈ 5 min",
-        "pages": "≈ 12 pages"
+        "pages": "24 pages à lire · 12 sources max"
       }
     },
     "lang": {
@@ -2612,7 +2612,7 @@
       "ex2": "Pourquoi le ciel devient-il rouge au coucher du soleil ?",
       "ex3": "Comment configurer un pare-feu nftables sur un serveur domestique ?",
       "mode": "Mode",
-      "modeSub": "Plus le mode est poussé, plus la recherche lit de pages.",
+      "modeSub": "Le modèle classe jusqu’à 100 résultats par tour. Jusqu’à 2 tours en Équilibré et 3 en Approfondi.",
       "sources": "Sources",
       "sourcesSub": "Où chercher. Au moins une source est nécessaire.",
       "sourceRequired": "Choisissez au moins une source.",

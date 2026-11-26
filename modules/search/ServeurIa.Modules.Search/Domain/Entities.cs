@@ -18,7 +18,7 @@ public sealed class Research : IAccountOwned
     public string Question { get; set; } = "";
 
     /// <summary><c>speed</c>, <c>balanced</c> or <c>quality</c>.</summary>
-    public string Mode { get; set; } = "speed";
+    public string Mode { get; set; } = "balanced";
 
     /// <summary>JSON array of the kinds of sources asked: <c>web</c>, <c>academic</c>, <c>discussions</c>.</summary>
     public string SourceKindsJson { get; set; } = "[\"web\"]";
