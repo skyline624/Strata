@@ -35,7 +35,7 @@ from serveur_ia_diffsynth.lora import apply_lora
 from serveur_ia_diffsynth.models import ModelFile, ModelPaths
 from serveur_ia_diffsynth.native.h3_multi_gpu import (
     MODES_H3, PlacementEncodeurH3, PlacementH3, RepartitionEncodeurH3, RepartitionH3, RepartitionIndisponible,
-    choisir_placement, choisir_placement_encodeur, relever_cartes,
+    choisir_placement, choisir_placement_encodeur, deplacer, relever_cartes,
 )
 from serveur_ia_diffsynth.native.lora_state import alpha_metadonnees, normaliser_etat_lora
 from serveur_ia_diffsynth.runtime import check_weights, install_patches, require_cuda, warm_budget_bytes, warm_page_cache
@@ -121,10 +121,10 @@ class H3Engine:
         job.metrics.update(engine="h3", placement_mode=self._placement, turbo=plan.turbo, steps=plan.steps,
                            rendered_frames=plan.rendered_frames, overlap=plan.overlap, loras=len(plan.loras))
         inputs = self._pipeline_inputs(plan)
-        embeddings = self._staged(job, "encode", lambda native: self._encode(job, inputs, native))
+        embeddings, references = self._staged(job, "encode", lambda native: self._encode(job, inputs, native))
         video, audio, rate = self._staged(
-            job, "denoise", lambda native: self._denoise(job, inputs, embeddings, turbo_path, native))
-        del embeddings
+            job, "denoise", lambda native: self._denoise(job, inputs, embeddings, references, turbo_path, native))
+        del embeddings, references
         with job.stage("mux"):
             self._mux(job, video, audio, rate)
         return GenerationOutput(plan.width, plan.height, plan.output_frames, FPS, plan.seed, job.metrics)
@@ -144,7 +144,8 @@ class H3Engine:
             failure = error
         if not self._used_split:
             raise failure
-        log.warning("%s: split placement failed (%s); retrying on one card", name, type(failure).__name__)
+        log.warning("%s: split placement failed (%s: %s); retrying on one card",
+                    name, type(failure).__name__, failure)
         job.metrics.setdefault("fallbacks", []).append({"stage": name, "reason": f"{type(failure).__name__}: {failure}"})
         failure = None
         release_gpu()
@@ -272,7 +273,7 @@ class H3Engine:
 
     # --- stage 1: encode -----------------------------------------------------------------------------------------
 
-    def _encode(self, job: Job, inputs: dict[str, Any], native: bool) -> dict[str, Any]:
+    def _encode(self, job: Job, inputs: dict[str, Any], native: bool) -> tuple[dict[str, Any], dict[str, Any]]:
         import torch
 
         plan = job.plan
@@ -295,7 +296,7 @@ class H3Engine:
                 try:
                     pipe = self._pipeline(job, "encode", components, encoder_plan=encoder_plan)
                     self._load_processor(pipe)
-                    arguments = self._encoder_arguments(pipe, inputs, plan)
+                    arguments, references = self._encoder_arguments(pipe, inputs, plan)
                     if encoder_plan is not None:
                         pipe.load_models_to_device([])  # the VAEs give their place back
                         split = RepartitionEncodeurH3(pipe, encoder_plan)
@@ -306,17 +307,30 @@ class H3Engine:
                         split.fermer()
                     pipe = arguments = split = None  # noqa: F841 - drop every reference before the release
                     release_gpu()
-        return embeddings
+        return embeddings, references
 
-    def _encoder_arguments(self, pipe, inputs: dict[str, Any], plan: GenerationPlan) -> dict[str, Any]:
-        """Run the units that come before the encoder (shape, noise, references through the VAEs) and capture the
-        encoder's arguments on the CPU. The encoder itself only runs afterwards, once the VAEs are gone."""
+    def _encoder_arguments(
+        self, pipe, inputs: dict[str, Any], plan: GenerationPlan,
+    ) -> tuple[dict[str, Any], dict[str, Any]]:
+        """Prepare prompt inputs and keep the reference latents on CPU for denoising."""
         from diffsynth.pipelines.minimax_h3_audio_video import (
             MiniMaxH3Unit_NoiseInitializer, MiniMaxH3Unit_PromptEmbedder, MiniMaxH3Unit_ReferenceEncoder,
             MiniMaxH3Unit_ShapeChecker,
         )
 
         captured: dict[str, Any] = {}
+        references: dict[str, Any] = {}
+
+        class _CaptureReferences(MiniMaxH3Unit_ReferenceEncoder):
+            def process(self, pipe, **arguments):
+                encoded = super().process(pipe, **arguments)
+                if encoded:
+                    references.update(to_cpu(encoded))
+                    # Only the prompt encoder needs the prepared source pixels.
+                    for block in references["ref_blocks"]:
+                        block.pop("prepared_frames", None)
+                        block.pop("prepared_image", None)
+                return encoded
 
         class _Capture(MiniMaxH3Unit_PromptEmbedder):
             def process(self, pipe, prompt, **arguments):  # noqa: ARG002
@@ -325,7 +339,7 @@ class H3Engine:
 
         pipe.units = [MiniMaxH3Unit_ShapeChecker(), MiniMaxH3Unit_NoiseInitializer()]
         if plan.references:
-            pipe.units.append(MiniMaxH3Unit_ReferenceEncoder())
+            pipe.units.append(_CaptureReferences())
         pipe.units.append(_Capture())
         stage1 = {k: v for k, v in inputs.items() if k not in ("retake_video", "retake_audio", "retake_audio_sample_rate")}
         try:
@@ -336,7 +350,7 @@ class H3Engine:
         captured.clear()  # otherwise the reference tensors stay on the GPU, held by this closure
         if not arguments:
             raise RuntimeError("the units before the encoder produced nothing")
-        return arguments
+        return arguments, references
 
     @staticmethod
     def _embed(pipe, arguments: dict[str, Any]) -> dict[str, Any]:
@@ -349,7 +363,8 @@ class H3Engine:
 
     # --- stage 2: denoise + decode --------------------------------------------------------------------------------
 
-    def _denoise(self, job: Job, inputs: dict[str, Any], embeddings: dict[str, Any], turbo: Path | None, native: bool):
+    def _denoise(self, job: Job, inputs: dict[str, Any], embeddings: dict[str, Any],
+                 references: dict[str, Any], turbo: Path | None, native: bool):
         import torch
 
         plan = job.plan
@@ -372,13 +387,15 @@ class H3Engine:
             try:
                 job.enter("denoise", plan.steps)
                 pipe = self._pipeline(job, "denoise", components, dit_plan=dit_plan)
+                split = getattr(pipe, "_split_state", None)
+                load_device = "cpu" if split is not None else None
                 if turbo is not None:
-                    self._apply_lora(pipe, turbo, 1.0)
+                    self._apply_lora(pipe, turbo, 1.0, load_device=load_device)
                 for lora in plan.loras:
-                    self._apply_lora(pipe, lora.path, lora.weight)
-                if (split := getattr(pipe, "_split_state", None)) is not None:
+                    self._apply_lora(pipe, lora.path, lora.weight, load_device=load_device)
+                if split is not None:
                     split.placer_loras()
-                state = self._install_embeddings(pipe, embeddings)
+                state = self._install_conditioning(pipe, embeddings, references)
                 job.check()
                 steps = job.steps(plan.steps, on_last=lambda: job.enter("decode"))
                 video, audio = pipe(**inputs, progress_bar_cmd=steps)
@@ -398,22 +415,33 @@ class H3Engine:
         return video, audio, rate
 
     @staticmethod
-    def _install_embeddings(pipe, embeddings: dict[str, Any]) -> dict:
-        """Replace the encoder unit by one that hands out the embeddings of stage 1 (labels included)."""
-        from diffsynth.pipelines.minimax_h3_audio_video import MiniMaxH3Unit_PromptEmbedder
+    def _install_conditioning(pipe, embeddings: dict[str, Any], references: dict[str, Any]) -> dict:
+        """Reuse prompt and reference outputs before running the DiT."""
+        from diffsynth.pipelines.minimax_h3_audio_video import (
+            MiniMaxH3Unit_PromptEmbedder, MiniMaxH3Unit_ReferenceEncoder,
+        )
 
-        state = {"embeddings": embeddings}
+        state = {"embeddings": embeddings, "references": references}
 
-        class _Precomputed(MiniMaxH3Unit_PromptEmbedder):
+        class _PrecomputedPrompt(MiniMaxH3Unit_PromptEmbedder):
             def process(self, pipe, prompt, **_ignored):  # noqa: ARG002
-                return {k: v.to(pipe.device) for k, v in state["embeddings"].items()}
+                return deplacer(state["embeddings"], pipe.device)
 
-        pipe.units = [_Precomputed() if isinstance(u, MiniMaxH3Unit_PromptEmbedder) else u for u in pipe.units]
+        class _PrecomputedReferences(MiniMaxH3Unit_ReferenceEncoder):
+            def process(self, pipe, **_ignored):
+                return deplacer(state["references"], pipe.device)
+
+        for i, unit in enumerate(pipe.units):
+            if isinstance(unit, MiniMaxH3Unit_PromptEmbedder):
+                pipe.units[i] = _PrecomputedPrompt()
+            elif isinstance(unit, MiniMaxH3Unit_ReferenceEncoder):
+                pipe.units[i] = _PrecomputedReferences()
         return state
 
     @staticmethod
-    def _apply_lora(pipe, path: Path, weight: float) -> None:
-        apply_lora(pipe, path, weight, normalize=normaliser_etat_lora, alpha_of=alpha_metadonnees, label="H3 DiT")
+    def _apply_lora(pipe, path: Path, weight: float, *, load_device: str | None) -> None:
+        apply_lora(pipe, path, weight, normalize=normaliser_etat_lora, alpha_of=alpha_metadonnees,
+                   label="H3 DiT", load_device=load_device)
 
     # --- stage 3: mux ---------------------------------------------------------------------------------------------
 
