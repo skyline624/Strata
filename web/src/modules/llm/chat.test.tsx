@@ -163,6 +163,7 @@ describe('images', () => {
       expect(llmMock.conversations[0]?.messages[0]?.images).toHaveLength(1)
     })
     // The composer thumbnail is gone, the one in the history remains.
+    await within(log()).findByRole('img', { name: t('llm.attachment', { n: 1 }) })
     expect(screen.getAllByRole('img', { name: t('llm.attachment', { n: 1 }) })).toHaveLength(1)
   })
 
