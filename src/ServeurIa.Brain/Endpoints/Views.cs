@@ -41,6 +41,7 @@ public enum InstanceViewState
     Stopping,
     Failed,
     Exited,
+    Sleeping,
 }
 
 /// <summary><c>None</c> until a download or import starts.</summary>
@@ -98,7 +99,9 @@ public sealed record SchedulerView(
                     {
                         InstanceState.Ready when i.Leases > 0 => InstanceViewState.Busy,
                         InstanceState.Ready => InstanceViewState.Ready,
-                        InstanceState.Starting => InstanceViewState.Starting,
+                        InstanceState.Starting or InstanceState.Resuming => InstanceViewState.Starting,
+                        InstanceState.Suspending => InstanceViewState.Busy,
+                        InstanceState.Sleeping => InstanceViewState.Sleeping,
                         InstanceState.Stopping => InstanceViewState.Stopping,
                         InstanceState.Failed => InstanceViewState.Failed,
                         _ => InstanceViewState.Exited,

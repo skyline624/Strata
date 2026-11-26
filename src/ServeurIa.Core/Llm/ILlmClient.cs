@@ -16,6 +16,9 @@ public sealed record LlmOptions
     /// <summary>No thinking phase (reasoning effort <c>none</c>): a short structured answer does not need one.</summary>
     public bool ReasoningOff { get; init; }
 
+    /// <summary>When no model is named, reuse a ready model before considering the configured default.</summary>
+    public bool PreferReadyModel { get; init; }
+
     /// <summary>The generation stops before any of these strings.</summary>
     public IReadOnlyList<string>? Stop { get; init; }
 }

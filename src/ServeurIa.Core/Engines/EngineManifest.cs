@@ -42,6 +42,8 @@ public sealed record EngineRequirements(
     int? IdleTimeoutSeconds = null)
 {
     public bool PreferAvailableGpus { get; init; }
+
+    public bool SupportsStandby { get; init; }
 }
 
 /// <summary>Extra command-line arguments for a profile.</summary>

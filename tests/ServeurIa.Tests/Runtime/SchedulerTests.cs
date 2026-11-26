@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Time.Testing;
 using ServeurIa.Core.Engines;
 using ServeurIa.Core.Scheduling;
+using ServeurIa.Infrastructure.Engines;
 
 namespace ServeurIa.Tests.Runtime;
 
@@ -104,6 +105,41 @@ public class SchedulerTests
         Assert.Equal(InstanceState.Stopped, instanceA.State);
         Assert.Equal("engine-b", Assert.Single(h.Supervisor.Instances).EngineId);
         TestKit.AssertProcessGone(instanceA.ProcessId);
+    }
+
+    private sealed class SimulatedStandby : IEngineStandby
+    {
+        public List<(Guid Id, bool Sleeping)> Transitions { get; } = [];
+
+        public Task SetSleepingAsync(EngineInstance instance, bool sleeping)
+        {
+            Transitions.Add((instance.Id, sleeping));
+            return Task.CompletedTask;
+        }
+    }
+
+    [Fact]
+    public async Task AnIdleWarmEngineSleepsAndRestartsInferenceInTheSameProcess()
+    {
+        var llm = OneCardEngine("warm-llm", "llm");
+        llm = llm with { Requirements = llm.Requirements with { SupportsStandby = true } };
+        var image = OneCardEngine("image", "image");
+        var standby = new SimulatedStandby();
+        await using var h = new RuntimeHarness(1, TimeSpan.FromSeconds(5), TimeProvider.System, standby, llm, image);
+        var first = await h.AcquireAsync();
+        var next = h.AcquireAsync(RuntimeHarness.Request("image"));
+        await h.WaitForSnapshotAsync(s => s.Queue.Count == 1);
+        Assert.Empty(standby.Transitions);
+        await first.DisposeAsync();
+
+        var imageLease = await next;
+        var snapshot = await h.WaitForSnapshotAsync(s => s.Instances.Any(i => i.State == InstanceState.Sleeping));
+        Assert.Equal(0, Assert.Single(snapshot.Instances, i => i.Id == first.Instance.Id).VramMibPerGpu);
+        await imageLease.DisposeAsync();
+
+        await using var resumed = await h.AcquireAsync();
+        Assert.Equal(first.Instance.Id, resumed.Instance.Id);
+        Assert.Equal([(first.Instance.Id, true), (first.Instance.Id, false)], standby.Transitions);
     }
 
     [Fact]

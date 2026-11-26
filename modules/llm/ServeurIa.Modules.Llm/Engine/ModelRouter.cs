@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using ServeurIa.Core.Engines;
 using ServeurIa.Core.Profiles;
+using ServeurIa.Core.Scheduling;
 using ServeurIa.Core.Settings;
 using ServeurIa.Infrastructure.Engines;
 using ServeurIa.Modules.Llm.Http;
@@ -69,6 +70,47 @@ public sealed class ModelRouter(
         var preferred = configured is not null && models.TryGetValue(configured, out var match)
             && engines.Any(e => e.Id == match.EngineId && e.Installed) ? match : null;
         return ([.. models.Values.OrderByDescending(m => m == preferred).ThenBy(m => m.Id, StringComparer.Ordinal)], preferred);
+    }
+
+    /// <summary>Resolves an already loaded model allowed by the active profile.</summary>
+    public async Task<ModelRoute?> ResolveReadyAsync(IReadOnlyList<PlacedInstance> placed, CancellationToken ct)
+    {
+        if (!placed.Any(i => i.State == InstanceState.Ready))
+        {
+            return null;
+        }
+
+        var engines = await AllowedEnginesAsync(ct);
+        var profile = await profiles.GetActiveAsync(ct);
+        foreach (var instance in placed.Where(i => i.State == InstanceState.Ready && profile.AllowsAll(i.EngineId, i.Gpus))
+                     .OrderBy(i => i.Leases >= i.MaxConcurrency).ThenByDescending(i => i.LastUsedAt))
+        {
+            if (engines.FirstOrDefault(e => e.Id == instance.EngineId && e.Installed) is not { } engine)
+            {
+                continue;
+            }
+
+            if (instance.ModelId is { Length: > 0 } model)
+            {
+                return new ModelRoute(model, engine.Id, model, false);
+            }
+
+            if (supervisor.Instances.FirstOrDefault(i => i.Id == instance.Id && i.State == InstanceState.Ready) is { } running)
+            {
+                var reported = await ReportedByAsync(running, ct);
+                if (reported.Count > 0)
+                {
+                    return new ModelRoute(reported[0].Id, engine.Id, null, false);
+                }
+            }
+
+            if (engine.Models is [var onlyModel])
+            {
+                return new ModelRoute(onlyModel.Id, engine.Id, null, false);
+            }
+        }
+
+        return null;
     }
 
     /// <param name="model">The requested model; null picks the first one available.</param>

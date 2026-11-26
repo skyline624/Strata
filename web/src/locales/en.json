@@ -326,6 +326,7 @@
     "noEngine": "No engine running",
     "noEngineHelp": "Engines start on the first request, then stop when room is needed.",
     "instance": {
+      "Sleeping": "Sleeping in RAM",
       "Starting": "Starting",
       "Ready": "Ready",
       "Busy": "Busy",

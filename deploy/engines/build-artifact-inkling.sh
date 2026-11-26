@@ -38,4 +38,5 @@ cat > "$STAGE/requirements.txt" <<EOF
 ./$PATCHED_WHEEL
 httpx==0.28.1
 EOF
+cp "$ROOT/engines/python-sdk/engine_memory.py" "$STAGE/"
 package_artifact "$STAGE" "$OUT"

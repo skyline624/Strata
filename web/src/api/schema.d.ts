@@ -1624,7 +1624,7 @@ export interface components {
             stopReason: null | components["schemas"]["StopReason"];
         };
         /** @enum {unknown} */
-        InstanceViewState: "Starting" | "Ready" | "Busy" | "Stopping" | "Failed" | "Exited";
+        InstanceViewState: "Starting" | "Ready" | "Busy" | "Stopping" | "Failed" | "Exited" | "Sleeping";
         KeyDto: {
             /** Format: uuid */
             id: string;

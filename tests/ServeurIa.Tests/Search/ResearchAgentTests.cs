@@ -270,6 +270,7 @@ public class ResearchAgentTests
 
         Assert.All(result.Sources, source => Assert.Contains(source.Url, fetches));
         Assert.Equal(3, llm.Calls.Count);
+        Assert.All(llm.Calls, call => Assert.True(call.Options!.PreferReadyModel));
     }
 
     [Fact]

@@ -348,6 +348,20 @@ class VoiceEngine(rpc.AudioServicer):
                 time.sleep(0.1)
         raise RuntimeError("Qwen worker did not start.")
 
+    def suspend(self):
+        with self.lock:
+            if self.worker is not None and self.worker.poll() is None:
+                client = UnixTtsClient(self.runtime / "qwen-tts/worker.sock", load_timeout_s=100, generation_timeout_s=900)
+                asyncio.run(client.suspend())
+            for name in ("asr", "diarizer"):
+                if name in self.__dict__:
+                    getattr(self, name).release_gpu()
+            empty_cache()
+
+    def resume(self):
+        # Restore only the model required by the next voice operation.
+        pass
+
     def close(self):
         if self.worker is not None and self.worker.poll() is None:
             self.worker.terminate()
@@ -427,9 +441,12 @@ def main():
         engine = VoiceEngine(models, state, Path(runtime))
         state.set_ready()
         try:
-            serve(args.socket, args.engine_id or "voice", "audio", "0.5.0",
-                  ["transcribe", "diarize", "embed_voice", "synthesize"],
-                  register=lambda server: rpc.add_AudioServicer_to_server(engine, server), state=state)
+            from engine_memory import standby_socket
+
+            with standby_socket(args.socket, engine.suspend, engine.resume):
+                serve(args.socket, args.engine_id or "voice", "audio", "0.5.1",
+                      ["transcribe", "diarize", "embed_voice", "synthesize"],
+                      register=lambda server: rpc.add_AudioServicer_to_server(engine, server), state=state)
         finally:
             engine.close()
 

@@ -48,6 +48,11 @@ internal sealed class RuntimeHarness : IAsyncDisposable
     }
 
     public RuntimeHarness(int gpuCount, TimeSpan stopGrace, TimeProvider time, params EngineManifest[] engines)
+        : this(gpuCount, stopGrace, time, null, engines)
+    {
+    }
+
+    public RuntimeHarness(int gpuCount, TimeSpan stopGrace, TimeProvider time, IEngineStandby? standby, params EngineManifest[] engines)
     {
         Probe = new FakeHostProbe(gpuCount);
         Settings = new InMemorySettingsStore();
@@ -61,7 +66,7 @@ internal sealed class RuntimeHarness : IAsyncDisposable
             Settings,
             NullLogger<Scheduler>.Instance,
             time,
-            new SchedulerTimings { Tick = TimeSpan.FromMilliseconds(200), StopGrace = stopGrace });
+            new SchedulerTimings { Tick = TimeSpan.FromMilliseconds(200), StopGrace = stopGrace }, standby);
         Activator = new ProfileActivator(Profiles, Scheduler);
     }
 

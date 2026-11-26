@@ -181,7 +181,7 @@ public sealed partial class ResearchAgent(ILlmClient llm, ISearchProvider provid
             var question = new StringBuilder();
             AppendHistory(question, request.History);
             question.Append("<question>").Append(Escape(request.Question)).Append("</question>");
-            var text = string.Concat(await llm.CompleteAsync(accountId, null, [("system", system), ("user", question.ToString())], 400, new LlmOptions { Json = true, ReasoningOff = true, Temperature = 0.1f }, ct).ToListAsync(ct));
+            var text = string.Concat(await llm.CompleteAsync(accountId, null, [("system", system), ("user", question.ToString())], 400, new LlmOptions { Json = true, ReasoningOff = true, Temperature = 0.1f, PreferReadyModel = true }, ct).ToListAsync(ct));
             if (LlmJson.TryParseObject(text, out var json))
             {
                 if (request.Language is null && json.TryGetProperty("language", out var l) && l.GetString() is { } code && LanguageCode().IsMatch(code))
@@ -311,7 +311,7 @@ public sealed partial class ResearchAgent(ILlmClient llm, ISearchProvider provid
             try
             {
                 var text = string.Concat(await llm.CompleteAsync(accountId, null, [("system", system), ("user", input)], 256,
-                    new LlmOptions { Json = true, ReasoningOff = true, Temperature = 0.1f }, ct).ToListAsync(ct));
+                    new LlmOptions { Json = true, ReasoningOff = true, Temperature = 0.1f, PreferReadyModel = true }, ct).ToListAsync(ct));
                 if (LlmJson.TryParseObject(text, out var json)
                     && json.TryGetProperty("ids", out var values)
                     && values.ValueKind == JsonValueKind.Array)
@@ -512,7 +512,7 @@ public sealed partial class ResearchAgent(ILlmClient llm, ISearchProvider provid
         }
 
         user.Append("</sources>");
-        var llmOptions = new LlmOptions { Temperature = 0.2f, ReasoningOff = !profile.Thinking };
+        var llmOptions = new LlmOptions { Temperature = 0.2f, ReasoningOff = !profile.Thinking, PreferReadyModel = true };
         var written = new StringBuilder();
         var interval = TimeSpan.FromMilliseconds(Math.Max(options.Value.PartialAnswerIntervalMs, 0));
         var lastPartial = Stopwatch.StartNew();

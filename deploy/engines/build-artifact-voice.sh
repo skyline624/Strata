@@ -11,4 +11,5 @@ trap 'rm -rf "$STAGE"' EXIT
 
 (cd "$SRC" && tar --exclude='__pycache__' --exclude='*.pyc' -cf - \
   engine.yaml studio_voice.py transcription_server qwen_tts_worker) | tar -C "$STAGE" -xf -
+cp "$ROOT/engines/python-sdk/engine_memory.py" "$STAGE/"
 package_artifact "$STAGE" "$OUT"

@@ -326,6 +326,7 @@
     "noEngine": "Aucun moteur lancé",
     "noEngineHelp": "Les moteurs démarrent à la première demande, puis s’arrêtent quand la place manque.",
     "instance": {
+      "Sleeping": "En veille en RAM",
       "Starting": "Démarrage",
       "Ready": "Prêt",
       "Busy": "Occupé",

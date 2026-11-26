@@ -27,7 +27,7 @@ internal sealed class LlmClient(LlmGateway gateway, ModelRouter router, ICurrent
         [EnumeratorCancellation] CancellationToken ct = default)
     {
         var request = Build(messages, maxTokens, options);
-        await using var session = await gateway.OpenAsync(model, accountId, WorkPriority.Interactive, ct);
+        await using var session = await gateway.OpenAsync(model, accountId, WorkPriority.Interactive, options?.PreferReadyModel == true, ct);
         Finish? finish = null;
         await foreach (var chunk in session.GenerateAsync(request, ct))
         {
@@ -101,7 +101,7 @@ internal sealed class LlmClient(LlmGateway gateway, ModelRouter router, ICurrent
             request.ToolChoice = toolChoice;
         }
 
-        await using var session = await gateway.OpenAsync(model, accountId, WorkPriority.Interactive, ct);
+        await using var session = await gateway.OpenAsync(model, accountId, WorkPriority.Interactive, options?.PreferReadyModel == true, ct);
         var generation = await LlmGateway.CollectAsync(session.GenerateAsync(request, ct));
         return new LlmReply(
             generation.Text,

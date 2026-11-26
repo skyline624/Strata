@@ -1,4 +1,4 @@
-"""Cycle de vie d'au plus un checkpoint Qwen en VRAM."""
+"""Keep one Qwen checkpoint on GPU and park previously used modes on CPU."""
 
 import gc
 import logging
@@ -46,6 +46,7 @@ class QwenModelManager:
         self._lock = threading.RLock()
         self._model = None
         self._mode: Mode | None = None
+        self._parked: dict[Mode, Any] = {}
         self._state = "idle"
         self._last_used: float | None = None
         self._last_error: str | None = None
@@ -95,8 +96,28 @@ class QwenModelManager:
                     self._state = "ready"
                     self._last_used = self._clock()
 
+    def suspend(self) -> None:
+        with self._lock:
+            self._park_locked()
+
+    def _park_locked(self) -> None:
+        if self._model is None or self._mode is None:
+            return
+        if not callable(getattr(self._model, "suspend", None)):
+            self._unload_locked(final_state="idle")
+            return
+        self._model.suspend()
+        logger.info("Qwen TTS mode %s parked in RAM", self._mode.value)
+        self._parked[self._mode] = self._model
+        self._model = None
+        self._mode = None
+        self._last_used = None
+        self._cuda_cleanup()
+        self._state = "sleeping"
+
     def unload(self) -> None:
         with self._lock:
+            self._parked.clear()
             self._unload_locked(final_state="idle")
 
     def unload_if_idle(self) -> bool:
@@ -122,11 +143,15 @@ class QwenModelManager:
     def _ensure_loaded(self, mode: Mode) -> None:
         if self._model is not None and self._mode is mode:
             return
-        if self._model is not None:
-            self._unload_locked(final_state="idle")
         self._state = "loading"
         try:
-            self._model = self._loader(mode, self._model_ids[mode])
+            self._park_locked()
+            if model := self._parked.pop(mode, None):
+                model.resume()
+                self._model = model
+                logger.info("Qwen TTS mode %s resumed from RAM", mode.value)
+            else:
+                self._model = self._loader(mode, self._model_ids[mode])
             self._mode = mode
             self._state = "ready"
             self._last_error = None
@@ -154,6 +179,7 @@ class QwenModelAdapter:
     def __init__(self, model, mode: Mode, *, backend: str = "standard", chunk_size: int = 8,
                  sampling: dict | None = None, seed: int | None = None):
         self._model = model
+        self._base = None
         self._mode = mode
         self._backend = backend
         self._chunk_size = chunk_size
@@ -162,6 +188,51 @@ class QwenModelAdapter:
         if backend != "cuda_graphs":
             # qwen_tts expose le sous-talker a part ; faster_qwen3_tts le derive des parametres principaux.
             self._sampling.update({f"subtalker_{key}": value for key, value in self._sampling.items()})
+
+    def suspend(self) -> None:
+        import torch
+
+        torch.cuda.synchronize()
+        self._base = self._model.model if self._backend == "cuda_graphs" else self._model
+        self._model = None  # captured graphs, KV buffers and reference prompts may hold CUDA tensors
+        self._move_weights("cpu")
+
+    def resume(self) -> None:
+        import torch
+
+        device = "cuda:0"
+        self._move_weights(device)
+        if self._backend != "cuda_graphs":
+            self._model = self._base
+            return
+
+        from faster_qwen3_tts import FasterQwen3TTS
+        from faster_qwen3_tts.predictor_graph import PredictorGraph
+        from faster_qwen3_tts.talker_graph import TalkerGraph
+
+        model = self._base.model
+        talker = model.talker
+        config = model.config.talker_config
+        predictor = talker.code_predictor
+        dtype = torch.bfloat16
+        self._model = FasterQwen3TTS(
+            base_model=self._base,
+            predictor_graph=PredictorGraph(predictor, predictor.model.config, config.hidden_size,
+                                           device=device, dtype=dtype, do_sample=True, top_k=50, temperature=0.9),
+            talker_graph=TalkerGraph(talker.model, config, device=device, dtype=dtype, max_seq_len=2048),
+            device=device, dtype=dtype, max_seq_len=2048,
+        )
+
+    def _move_weights(self, target: str) -> None:
+        import torch
+
+        device = torch.device(target)
+        self._base.model.to(device)
+        self._base.device = device
+        tokenizer = getattr(self._base.model, "speech_tokenizer", None)
+        if tokenizer is not None:
+            tokenizer.model.to(device)
+            tokenizer.device = device
 
     def _reseed(self) -> None:
         """Meme graine avant chaque partie : l'intonation ne derive pas d'une partie a l'autre."""

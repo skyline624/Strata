@@ -152,6 +152,11 @@ class UnixTtsClient:
                 "invalid_worker_response", "La réponse du worker TTS est invalide."
             ) from exc
 
+    async def suspend(self) -> None:
+        response = await self._transport.request("POST", "/suspend", {}, self._load_timeout_s)
+        if response.status != 204:
+            raise self._error_from_response(response)
+
     async def unload(self, reason: str) -> None:
         response = await self._transport.request(
             "POST", "/unload", {"reason": reason}, self._load_timeout_s

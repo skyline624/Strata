@@ -10,6 +10,9 @@ public enum InstanceState
     Stopping,
     Stopped,
     Failed,
+    Suspending,
+    Sleeping,
+    Resuming,
 }
 
 public sealed class EngineStartException(string message) : Exception(message);

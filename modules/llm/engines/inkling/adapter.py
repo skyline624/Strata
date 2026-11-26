@@ -3,6 +3,7 @@
 import argparse
 import asyncio
 import json
+import os
 from pathlib import Path
 import signal
 import subprocess
@@ -14,6 +15,8 @@ import time
 import grpc
 import httpx
 
+from engine_memory import standby_socket
+
 from serveur_ia_engine.llm_bridge import openai_request, run_hosted
 from serveur_ia_engine.proto.engine.v1 import engine_pb2
 from serveur_ia_engine.proto.llm.v1 import llm_pb2, llm_pb2_grpc
@@ -21,7 +24,7 @@ from serveur_ia_engine.server import StateTracker
 
 
 MODEL = "inkling-2-mini"
-VERSION = "0.1.0"
+VERSION = "0.1.1"
 FINISH_REASONS = {
     "stop": llm_pb2.FINISH_REASON_STOP,
     "length": llm_pb2.FINISH_REASON_LENGTH,
@@ -63,6 +66,20 @@ class Inkling(llm_pb2_grpc.LlmServicer):
             transport=httpx.HTTPTransport(uds=self.socket),
             timeout=httpx.Timeout(120.0, connect=2.0),
         )
+
+    def suspend(self):
+        with self.client() as client:
+            reply = client.post("/sleep", params={"level": 1, "mode": "wait"}, timeout=100)
+            reply.raise_for_status()
+            if reply.json().get("status") != "sleeping":
+                raise RuntimeError("vLLM did not enter standby.")
+
+    def resume(self):
+        with self.client() as client:
+            reply = client.post("/wake_up", timeout=100)
+            reply.raise_for_status()
+            if reply.json().get("status") != "awake":
+                raise RuntimeError("vLLM did not wake from standby.")
 
     async def completions(self, body):
         async with httpx.AsyncClient(
@@ -156,6 +173,7 @@ def run_vllm(engine, model_dir):
     command = [
         str(Path(sys.executable).with_name("vllm")), "serve", str(model_dir),
         "--uds", engine.socket, "--served-model-name", MODEL,
+        "--enable-sleep-mode", "--sleep-mode-offload-cudagraph",
         "--tensor-parallel-size", "2", "--max-model-len", str(engine.context_length),
         "--dtype", "bfloat16", "--kv-cache-dtype", "auto",
         "--max-num-seqs", "6", "--max-num-batched-tokens", "1024", "--no-async-scheduling",
@@ -163,7 +181,7 @@ def run_vllm(engine, model_dir):
         "--speculative-config", '{"method":"dspark","num_speculative_tokens":7,"draft_sample_method":"probabilistic"}',
     ]
     # Keep vLLM and its workers in the process group owned by the Brain.
-    with subprocess.Popen(command) as process:
+    with subprocess.Popen(command, env={**os.environ, "VLLM_SERVER_DEV_MODE": "1"}) as process:
         try:
             with engine.client() as client:
                 while process.poll() is None:
@@ -204,10 +222,11 @@ def main():
     with TemporaryDirectory(prefix="sia-inkling-", dir="/tmp") as directory:
         state = StateTracker()
         engine = Inkling(str(Path(directory) / "vllm.sock"), args.context, state)
-        return run_hosted(
-            lambda: run_vllm(engine, args.models_dir / MODEL),
-            socket_path=args.socket, engine_id=args.engine_id, version=VERSION, bridge=engine, state=state,
-        )
+        with standby_socket(args.socket, engine.suspend, engine.resume):
+            return run_hosted(
+                lambda: run_vllm(engine, args.models_dir / MODEL),
+                socket_path=args.socket, engine_id=args.engine_id, version=VERSION, bridge=engine, state=state,
+            )
 
 
 if __name__ == "__main__":

@@ -1,5 +1,6 @@
 using ServeurIa.Core.Engines;
 using ServeurIa.Core.Profiles;
+using ServeurIa.Core.Scheduling;
 using ServeurIa.Infrastructure.Profiles;
 using ServeurIa.Infrastructure.Settings;
 using ServeurIa.Modules.Llm.Engine;
@@ -141,6 +142,29 @@ public class ModelRouterTests
         var (router, _, _) = NewRouter(Engine("inkling", 2, "inkling-2-mini"), Engine("maya", 2, "glm-5.3-flash"));
 
         Assert.Equal("glm-5.3-flash", await router.TranslationModelAsync(default));
+    }
+
+    [Fact]
+    public async Task ReadyModelRoutingUsesTheLoadedMayaModelBeforeTheConfiguredInklingDefault()
+    {
+        var (router, profiles, settings) = NewRouter(
+            Engine("maya", 2, "another-maya-model", "glm-5.3-flash"), Engine("inkling", 2, "inkling-2-mini"));
+        await settings.SetAsync(ModelRouter.DefaultModelKey, "inkling-2-mini", default);
+        var maya = new PlacedInstance(Guid.NewGuid(), "maya", "glm-5.3-flash", InstanceState.Ready, [0, 1], 0, 0, 0, 1, DateTimeOffset.UtcNow);
+
+        Assert.Equal(new ModelRoute("glm-5.3-flash", "maya", "glm-5.3-flash", false),
+            await router.ResolveReadyAsync([maya], default));
+        Assert.Null(await router.ResolveReadyAsync([maya with { State = InstanceState.Starting }], default));
+        Assert.Equal("inkling", (await router.ResolveAsync(null, default)).EngineId);
+
+        await profiles.SaveAsync(new Profile("restricted", "normal", new Dictionary<string, IReadOnlyList<string>>
+        {
+            ["0"] = ["maya"],
+            ["1"] = ["inkling"],
+        }), default);
+        await profiles.SetActiveAsync("restricted", default);
+
+        Assert.Null(await router.ResolveReadyAsync([maya], default));
     }
 
     [Fact]

@@ -118,6 +118,11 @@ def create_worker_app(
             },
         )
 
+    @app.post("/suspend", status_code=204)
+    async def suspend():
+        await asyncio.to_thread(manager.suspend)
+        return Response(status_code=204)
+
     @app.post("/unload", status_code=204)
     async def unload(payload: UnloadPayload):
         await asyncio.to_thread(manager.unload)

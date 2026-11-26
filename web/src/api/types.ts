@@ -86,7 +86,7 @@ export interface EngineManifestInfo {
   installed: boolean
 }
 
-export type InstanceState = 'Starting' | 'Ready' | 'Busy' | 'Stopping' | 'Failed' | 'Exited'
+export type InstanceState = 'Starting' | 'Ready' | 'Busy' | 'Stopping' | 'Failed' | 'Exited' | 'Sleeping'
 
 /** Why an engine in the `Stopping` state is being stopped. */
 export type StopReason = 'Eviction' | 'Idle' | 'Manual'

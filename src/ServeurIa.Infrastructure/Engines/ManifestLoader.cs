@@ -140,6 +140,7 @@ public static partial class ManifestLoader
             new EngineRequirements(new GpuRange(gpus.Min, gpus.Max), req.VramMibPerGpu, req.HostRamMib, req.MinComputeCapability, req.StartupTimeoutSeconds, req.MaxConcurrency, req.IdleTimeoutSeconds)
             {
                 PreferAvailableGpus = req.PreferAvailableGpus,
+                SupportsStandby = req.SupportsStandby,
             },
             profiles,
             models);
@@ -258,6 +259,8 @@ public static partial class ManifestLoader
         public int? IdleTimeoutSeconds { get; set; }
 
         public bool PreferAvailableGpus { get; set; }
+
+        public bool SupportsStandby { get; set; }
     }
 
     private sealed class ProfileDto

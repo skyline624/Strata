@@ -1,6 +1,6 @@
 id: voice
 module: audio
-version: 0.5.0
+version: 0.5.1
 runtime:
   kind: native
   command: ["/opt/venv-main/bin/python", "{engineDir}/studio_voice.py", "--socket", "{socket}"]
@@ -10,15 +10,17 @@ runtime:
     HF_HUB_OFFLINE: "1"
     NEMO_EXTRACTED_CACHE_DIR: "{dataDir}/cache/nemo-extracted"
     PYANNOTE_METRICS_ENABLED: "0"
+    TTS_IDLE_UNLOAD_S: "0"
     PYTHONDONTWRITEBYTECODE: "1"
     NUMBA_CACHE_DIR: "/tmp/serveuria-audio-numba"
 requirements:
   gpus: { min: 1, max: 1 }
   minComputeCapability: "8.0"
   vramMibPerGpu: 18000
-  hostRamMib: 12288
+  hostRamMib: 20480
   startupTimeoutSeconds: 180
-  idleTimeoutSeconds: 300
+  idleTimeoutSeconds: 0
+  supportsStandby: true
 profiles:
   normal: { args: [] }
 models:

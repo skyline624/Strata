@@ -9,7 +9,7 @@ from unittest import mock
 
 import studio_voice
 from qwen_tts_worker.domain import GenerateCommand, Mode
-from qwen_tts_worker.model_manager import QwenModelAdapter
+from qwen_tts_worker.model_manager import QwenModelAdapter, QwenModelManager
 from studio_voice import StateTracker, VoiceEngine, pb, plan_parts
 from transcription_server.tts.domain import TtsMode
 from transcription_server.tts.text import segment_text
@@ -78,6 +78,27 @@ class AdapterSamplingTests(unittest.TestCase):
         self.assertEqual(name, "generate_voice_design_streaming")
         self.assertEqual((options["temperature"], options["top_k"]), (0.7, 30))
         self.assertFalse([key for key in options if key.startswith("subtalker_")])
+
+
+class ModelResidencyTests(unittest.TestCase):
+    def test_two_tts_modes_reuse_initialized_weights_after_standby(self):
+        events = []
+
+        def load(mode, model):
+            events.append(("load", model))
+            return SimpleNamespace(suspend=lambda: events.append(("suspend", model)),
+                                   resume=lambda: events.append(("resume", model)))
+
+        manager = QwenModelManager({Mode.CLONE: "clone", Mode.CUSTOM: "custom"}, load, lambda: None, 0)
+        manager.load(Mode.CLONE)
+        manager.load(Mode.CUSTOM)
+        manager.suspend()
+        self.assertEqual(manager.health()["state"], "sleeping")
+        manager.load(Mode.CLONE)
+        manager.load(Mode.CUSTOM)
+        self.assertEqual(events, [("load", "clone"), ("suspend", "clone"), ("load", "custom"),
+                                  ("suspend", "custom"), ("resume", "clone"), ("suspend", "clone"),
+                                  ("resume", "custom")])
 
 
 class FakeClient:

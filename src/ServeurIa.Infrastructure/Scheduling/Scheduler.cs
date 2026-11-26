@@ -7,6 +7,7 @@ using ServeurIa.Core.Hosting;
 using ServeurIa.Core.Profiles;
 using ServeurIa.Core.Scheduling;
 using ServeurIa.Core.Settings;
+using ServeurIa.Infrastructure.Engines;
 
 namespace ServeurIa.Infrastructure.Scheduling;
 
@@ -39,6 +40,7 @@ public sealed class Scheduler : IScheduler, IAsyncDisposable
     private readonly ILogger<Scheduler> _logger;
     private readonly TimeProvider _time;
     private readonly SchedulerTimings _timings;
+    private readonly IEngineStandby _standby;
     private readonly Channel<Command> _commands = Channel.CreateUnbounded<Command>(new UnboundedChannelOptions { SingleReader = true });
     private readonly ConcurrentDictionary<Guid, Channel<SchedulerSnapshot>> _subscribers = new();
     private readonly Task _loop;
@@ -64,7 +66,8 @@ public sealed class Scheduler : IScheduler, IAsyncDisposable
         ISettingsStore settings,
         ILogger<Scheduler> logger,
         TimeProvider time,
-        SchedulerTimings? timings = null)
+        SchedulerTimings? timings = null,
+        IEngineStandby? standby = null)
     {
         _catalog = catalog;
         _supervisor = supervisor;
@@ -75,6 +78,7 @@ public sealed class Scheduler : IScheduler, IAsyncDisposable
         _time = time;
         _snapshot = new(_time.GetUtcNow(), "", [], [], []);
         _timings = timings ?? new SchedulerTimings();
+        _standby = standby ?? new UnixEngineStandby();
         _onEngineEvent = e => _commands.Writer.TryWrite(new EngineEventCommand(e));
         _onProfileChanged = () => _commands.Writer.TryWrite(new Reevaluate());
         _supervisor.Events += _onEngineEvent;
@@ -219,6 +223,9 @@ public sealed class Scheduler : IScheduler, IAsyncDisposable
                 break;
             case EngineEventCommand ev:
                 OnEngineEvent(ev.Event);
+                break;
+            case StandbyResult result:
+                OnStandbyResult(result);
                 break;
             case Reevaluate:
                 break;
@@ -387,12 +394,31 @@ public sealed class Scheduler : IScheduler, IAsyncDisposable
                 Claim(pending, _instances[reuse.InstanceId]);
                 break;
             case StartPlan { Evict.Count: > 0 } start:
-                // The request stays queued: the engines stop first, then the next evaluation starts it.
+                // Keep the request queued until actual VRAM has been released.
+                var ramForStandby = host.RamAvailableMib - start.Engine.Requirements.HostRamMib;
                 foreach (var id in start.Evict)
                 {
-                    Evict(_instances[id], StopReason.Eviction);
+                    var victim = _instances[id];
+                    if (victim.MemoryState is null && victim.Instance.State == InstanceState.Ready
+                        && victim.Leases == 0 && victim.Instance.GpuIndexes.Count > 0
+                        && _catalog.Find(victim.Instance.EngineId)?.Requirements.SupportsStandby == true
+                        && ramForStandby >= victim.HostRamMib)
+                    {
+                        ramForStandby -= victim.HostRamMib;
+                        ChangeStandby(victim, sleeping: true);
+                    }
+                    else
+                    {
+                        Evict(victim, StopReason.Eviction);
+                    }
                 }
 
+                break;
+            case StartPlan { ResumeId: { } resume }:
+                _queue.Remove(pending);
+                var waking = _instances[resume];
+                ChangeStandby(waking, sleeping: false);
+                Claim(pending, waking);
                 break;
             case StartPlan start:
                 _queue.Remove(pending);
@@ -407,7 +433,7 @@ public sealed class Scheduler : IScheduler, IAsyncDisposable
     {
         m.Leases++;
         pending.InstanceId = m.Instance.Id;
-        if (m.Instance.State == InstanceState.Ready)
+        if (m.MemoryState is null && m.Instance.State == InstanceState.Ready)
         {
             Grant(pending, m);
         }
@@ -437,6 +463,63 @@ public sealed class Scheduler : IScheduler, IAsyncDisposable
         {
             _logger.LogWarning(e, "cannot start engine {Engine}", start.Engine.Id);
             pending.Lease.TrySetException(e);
+        }
+    }
+
+    private void ChangeStandby(Managed m, bool sleeping)
+    {
+        m.MemoryState = sleeping ? InstanceState.Suspending : InstanceState.Resuming;
+        _ = Task.Run(async () =>
+        {
+            var ok = false;
+            try
+            {
+                await _standby.SetSleepingAsync(m.Instance, sleeping);
+                ok = true;
+            }
+            catch (Exception e)
+            {
+                _logger.LogWarning(e, "engine {Engine} standby transition failed; falling back to restart", m.Instance.EngineId);
+            }
+            _commands.Writer.TryWrite(new StandbyResult(m.Instance.Id, sleeping, ok));
+        });
+    }
+
+    private void OnStandbyResult(StandbyResult result)
+    {
+        if (!_instances.TryGetValue(result.InstanceId, out var m) || m.StopReason is not null)
+        {
+            return;
+        }
+
+        if (result.Success)
+        {
+            m.MemoryState = result.Sleeping ? InstanceState.Sleeping : null;
+            _logger.LogInformation("engine {Engine} ({Instance}) {Status}", m.Instance.EngineId, m.Instance.Id,
+                result.Sleeping ? "sleeping in RAM" : "resumed from RAM");
+        }
+
+        if (!result.Sleeping)
+        {
+            foreach (var pending in _awaitingReady.Where(p => p.InstanceId == m.Instance.Id).ToList())
+            {
+                _awaitingReady.Remove(pending);
+                if (result.Success)
+                {
+                    Grant(pending, m);
+                }
+                else
+                {
+                    Unclaim(pending);
+                    pending.InstanceId = null;
+                    _queue.Add(pending);
+                }
+            }
+        }
+
+        if (!result.Success)
+        {
+            Evict(m, StopReason.Eviction);
         }
     }
 
@@ -487,9 +570,9 @@ public sealed class Scheduler : IScheduler, IAsyncDisposable
             m.Instance.Id,
             m.Instance.EngineId,
             m.ModelId,
-            m.StopReason is not null ? InstanceState.Stopping : m.Instance.State,
+            m.StopReason is not null ? InstanceState.Stopping : m.MemoryState ?? m.Instance.State,
             m.Instance.GpuIndexes,
-            m.VramMibPerGpu,
+            m.MemoryState == InstanceState.Sleeping ? 0 : m.VramMibPerGpu,
             m.HostRamMib,
             m.Leases,
             m.MaxConcurrency,
@@ -501,7 +584,7 @@ public sealed class Scheduler : IScheduler, IAsyncDisposable
     {
         var gpus = host.Gpus.Select(g =>
         {
-            var owners = state.Instances.Where(i => i.Gpus.Contains(g.Index)).ToList();
+            var owners = state.Instances.Where(i => i.State != InstanceState.Sleeping && i.Gpus.Contains(g.Index)).ToList();
             var reserved = owners.Sum(i => i.VramMibPerGpu);
             return new GpuView(g.Index, g.Name, g.VramTotalMib, g.VramTotalMib - Math.Max(g.VramUsedMib, reserved), g.TemperatureC, [.. owners.Select(i => i.Id)]);
         });
@@ -536,6 +619,8 @@ public sealed class Scheduler : IScheduler, IAsyncDisposable
 
     private sealed record EngineEventCommand(EngineEvent Event) : Command;
 
+    private sealed record StandbyResult(Guid InstanceId, bool Sleeping, bool Success) : Command;
+
     private sealed record Reevaluate : Command;
 
     private sealed class Pending(WorkRequest request, DateTimeOffset enqueuedAt)
@@ -568,5 +653,7 @@ public sealed class Scheduler : IScheduler, IAsyncDisposable
         public DateTimeOffset LastUsed { get; set; } = lastUsed;
 
         public StopReason? StopReason { get; set; }
+
+        public InstanceState? MemoryState { get; set; }
     }
 }

@@ -1,6 +1,6 @@
 id: inkling
 module: llm
-version: 0.1.0
+version: 0.1.1
 runtime:
   kind: python-venv
   command:
@@ -22,6 +22,7 @@ requirements:
   maxConcurrency: 6
   startupTimeoutSeconds: 1200
   idleTimeoutSeconds: 0
+  supportsStandby: true
 profiles:
   normal:
     args: []

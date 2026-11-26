@@ -76,9 +76,15 @@ public sealed class LlmSession : IAsyncDisposable
 public sealed class LlmGateway(IScheduler scheduler, ModelRouter router)
 {
     /// <summary>Waits for an engine serving <paramref name="model"/> (starting it if needed) and returns the session that holds it.</summary>
-    public async Task<LlmSession> OpenAsync(string? model, Guid accountId, WorkPriority priority, CancellationToken ct)
+    public Task<LlmSession> OpenAsync(string? model, Guid accountId, WorkPriority priority, CancellationToken ct) =>
+        OpenAsync(model, accountId, priority, preferReady: false, ct);
+
+    internal async Task<LlmSession> OpenAsync(string? model, Guid accountId, WorkPriority priority, bool preferReady, CancellationToken ct)
     {
-        var route = await router.ResolveAsync(model, ct);
+        var ready = preferReady && string.IsNullOrWhiteSpace(model)
+            ? await router.ResolveReadyAsync(scheduler.Snapshot.Instances, ct)
+            : null;
+        var route = ready ?? await router.ResolveAsync(model, ct);
         var lease = await scheduler.AcquireAsync(new WorkRequest(Guid.NewGuid(), ModelRouter.Module, route.EngineId, route.ModelId, priority, accountId), ct);
         var session = new LlmSession(route, lease);
         try

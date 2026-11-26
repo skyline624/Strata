@@ -18,7 +18,7 @@ public abstract record Plan;
 public sealed record ReusePlan(Guid InstanceId) : Plan;
 
 /// <summary>Start the engine on these cards, after stopping <see cref="Evict"/> (idle instances) when not empty.</summary>
-public sealed record StartPlan(EngineManifest Engine, IReadOnlyList<int> GpuIndexes, IReadOnlyList<Guid> Evict) : Plan;
+public sealed record StartPlan(EngineManifest Engine, IReadOnlyList<int> GpuIndexes, IReadOnlyList<Guid> Evict, Guid? ResumeId = null) : Plan;
 
 public sealed record WaitPlan(string Reason) : Plan;
 
@@ -39,7 +39,7 @@ public static class PlacementPlanner
 
         var reuse = state.Instances
             .Where(i => i.EngineId == engine.Id
-                && i.State is InstanceState.Starting or InstanceState.Ready
+                && i.State is InstanceState.Starting or InstanceState.Ready or InstanceState.Resuming
                 && i.Leases < i.MaxConcurrency
                 && (request.ModelId is null || i.ModelId is null || i.ModelId == request.ModelId)
                 && state.Profile.AllowsAll(engine.Id, i.Gpus))
@@ -58,16 +58,22 @@ public static class PlacementPlanner
             return new RejectPlan(impossible);
         }
 
-        // LRU first. Starting instances without a lease are idle too (their request was cancelled).
+        var sleeping = state.Instances.FirstOrDefault(i => i.EngineId == engine.Id
+            && i.State == InstanceState.Sleeping
+            && (request.ModelId is null || i.ModelId is null || i.ModelId == request.ModelId)
+            && state.Profile.AllowsAll(engine.Id, i.Gpus));
+
+        // Sleeping engines can be stopped for RAM pressure, but the one we intend to wake is never a victim.
         var idle = state.Instances
-            .Where(i => i.Leases == 0 && i.State is InstanceState.Starting or InstanceState.Ready)
+            .Where(i => i.Id != sleeping?.Id && i.Leases == 0
+                && i.State is InstanceState.Starting or InstanceState.Ready or InstanceState.Sleeping)
             .OrderBy(i => i.LastUsedAt)
             .ToList();
 
         for (var k = 0; k <= idle.Count; k++)
         {
             var evict = idle.Take(k).ToList();
-            if (TryPlace(state, need, evict) is null)
+            if (TryPlace(state, need, evict, sleeping) is null)
             {
                 continue;
             }
@@ -76,13 +82,13 @@ public static class PlacementPlanner
             for (var i = evict.Count - 1; i >= 0; i--)
             {
                 var without = evict.Where((_, j) => j != i).ToList();
-                if (TryPlace(state, need, without) is not null)
+                if (TryPlace(state, need, without, sleeping) is not null)
                 {
                     evict = without;
                 }
             }
 
-            return new StartPlan(engine, TryPlace(state, need, evict)!, [.. evict.Select(e => e.Id)]);
+            return new StartPlan(engine, TryPlace(state, need, evict, sleeping)!, [.. evict.Select(e => e.Id)], sleeping?.Id);
         }
 
         return new WaitPlan(WhyWait(state, need, idle));
@@ -155,12 +161,18 @@ public static class PlacementPlanner
     }
 
     /// <summary>Cards for the engine once <paramref name="evict"/> are stopped, or null if it does not fit.</summary>
-    private static List<int>? TryPlace(PlacementState state, Need need, List<PlacedInstance> evict)
+    private static List<int>? TryPlace(PlacementState state, Need need, List<PlacedInstance> evict, PlacedInstance? sleeping)
     {
         var freedRam = evict.Sum(e => (long)e.HostRamMib);
-        if (need.HostRamMib > state.Host.RamAvailableMib + freedRam)
+        if (sleeping is null && need.HostRamMib > state.Host.RamAvailableMib + freedRam)
         {
             return null;
+        }
+
+        if (sleeping is not null)
+        {
+            var available = Candidates(state, need, evict).Where(c => c.FreeMib >= need.VramMib).Select(c => c.Index).ToHashSet();
+            return sleeping.Gpus.All(available.Contains) ? [.. sleeping.Gpus] : null;
         }
 
         var requirements = need.Engine.Requirements;

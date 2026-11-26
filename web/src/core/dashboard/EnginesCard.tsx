@@ -21,6 +21,7 @@ const TONES: Record<InstanceState, Tone> = {
   Stopping: 'warn',
   Failed: 'danger',
   Exited: 'neutral',
+  Sleeping: 'neutral',
 }
 
 export function EnginesCard({ scheduler }: { scheduler: UseQueryResult<SchedulerSnapshot> }) {
