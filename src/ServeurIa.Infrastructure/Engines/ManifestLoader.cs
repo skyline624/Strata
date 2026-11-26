@@ -115,6 +115,16 @@ public static partial class ManifestLoader
             errors.Add("requirements.idleTimeoutSeconds must be >= 0 (0 = never unload)");
         }
 
+        if (req.StandbyWakeVramMibPerGpu is { } wake && (wake <= 0 || wake > req.VramMibPerGpu))
+        {
+            errors.Add("requirements.standbyWakeVramMibPerGpu must be positive and no larger than vramMibPerGpu");
+        }
+
+        if (req.StandbyResidentVramMibPerGpu < 0 || req.StandbyResidentVramMibPerGpu > req.VramMibPerGpu)
+        {
+            errors.Add("requirements.standbyResidentVramMibPerGpu must be between zero and vramMibPerGpu");
+        }
+
         if (req.MinComputeCapability is { } cc && !ComputeCapabilityPattern().IsMatch(cc))
         {
             errors.Add($"requirements.minComputeCapability '{cc}' must look like 8.6");
@@ -141,6 +151,8 @@ public static partial class ManifestLoader
             {
                 PreferAvailableGpus = req.PreferAvailableGpus,
                 SupportsStandby = req.SupportsStandby,
+                StandbyWakeVramMibPerGpu = req.StandbyWakeVramMibPerGpu,
+                StandbyResidentVramMibPerGpu = req.StandbyResidentVramMibPerGpu,
             },
             profiles,
             models);
@@ -261,6 +273,10 @@ public static partial class ManifestLoader
         public bool PreferAvailableGpus { get; set; }
 
         public bool SupportsStandby { get; set; }
+
+        public int? StandbyWakeVramMibPerGpu { get; set; }
+
+        public int StandbyResidentVramMibPerGpu { get; set; }
     }
 
     private sealed class ProfileDto

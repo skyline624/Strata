@@ -105,6 +105,38 @@ public class PlacementPlannerTests
     }
 
     [Fact]
+    public void AnAsleepEngineUsesItsWakeBudgetOnItsOriginalCards()
+    {
+        var inkling = Engine("inkling", "llm", gpuMin: 2, gpuMax: 2, vramMib: 23000);
+        inkling = inkling with { Requirements = inkling.Requirements with { StandbyWakeVramMibPerGpu = 21504 } };
+        var sleeping = Instance(inkling, [0, 1], state: InstanceState.Sleeping) with { VramMibPerGpu = 0 };
+        var host = Host([Gpu(0, usedMib: 2200), Gpu(1, usedMib: 1000)]);
+
+        var resume = Assert.IsType<StartPlan>(PlacementPlanner.Plan(State(host, [sleeping], catalog: [inkling]), Request("llm")));
+        Assert.Equal(sleeping.Id, resume.ResumeId);
+        Assert.Equal([0, 1], resume.GpuIndexes);
+        Assert.Empty(resume.Evict);
+        Assert.IsType<WaitPlan>(PlacementPlanner.Plan(State(host, catalog: [inkling]), Request("llm")));
+    }
+
+    [Fact]
+    public void AnAsleepCudaContextCanBeReclaimedForAColdEngine()
+    {
+        var inkling = Engine("inkling", "llm", gpuMin: 2, gpuMax: 2, vramMib: 23000);
+        var voice = Engine("voice", "audio");
+        var maya = Engine("maya", "llm", gpuMin: 2, gpuMax: 2, vramMib: 22900);
+        var sleepingInkling = Instance(inkling, [0, 1], state: InstanceState.Sleeping) with { VramMibPerGpu = 1024 };
+        var sleepingVoice = Instance(voice, [0], state: InstanceState.Sleeping) with { VramMibPerGpu = 896 };
+        var host = Host([Gpu(0, usedMib: 2000), Gpu(1, usedMib: 1100)]);
+
+        var start = Assert.IsType<StartPlan>(PlacementPlanner.Plan(State(host, [sleepingInkling, sleepingVoice],
+            catalog: [inkling, voice, maya]), Request("llm", engineId: "maya")));
+
+        Assert.Single(start.Evict);
+        Assert.Equal([0, 1], start.GpuIndexes.Order());
+    }
+
+    [Fact]
     public void ReusesAReadyInstanceOfTheEngine()
     {
         var ready = Instance(Whisper, [1]);

@@ -171,7 +171,8 @@ public static class PlacementPlanner
 
         if (sleeping is not null)
         {
-            var available = Candidates(state, need, evict).Where(c => c.FreeMib >= need.VramMib).Select(c => c.Index).ToHashSet();
+            var wakeVram = need.Engine.Requirements.StandbyWakeVramMibPerGpu ?? need.VramMib;
+            var available = Candidates(state, need, evict).Where(c => c.FreeMib >= wakeVram).Select(c => c.Index).ToHashSet();
             return sleeping.Gpus.All(available.Contains) ? [.. sleeping.Gpus] : null;
         }
 

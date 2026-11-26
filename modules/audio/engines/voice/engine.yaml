@@ -21,6 +21,7 @@ requirements:
   startupTimeoutSeconds: 180
   idleTimeoutSeconds: 0
   supportsStandby: true
+  standbyResidentVramMibPerGpu: 896
 profiles:
   normal: { args: [] }
 models:

@@ -44,6 +44,12 @@ public sealed record EngineRequirements(
     public bool PreferAvailableGpus { get; init; }
 
     public bool SupportsStandby { get; init; }
+
+    /// <summary>Extra VRAM needed for wake-up, excluding allocations retained during standby.</summary>
+    public int? StandbyWakeVramMibPerGpu { get; init; }
+
+    /// <summary>VRAM held by the engine's CUDA context while its weights are in RAM.</summary>
+    public int StandbyResidentVramMibPerGpu { get; init; }
 }
 
 /// <summary>Extra command-line arguments for a profile.</summary>

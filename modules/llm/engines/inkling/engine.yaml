@@ -23,6 +23,8 @@ requirements:
   startupTimeoutSeconds: 1200
   idleTimeoutSeconds: 0
   supportsStandby: true
+  standbyResidentVramMibPerGpu: 1024
+  standbyWakeVramMibPerGpu: 21504 # Measured about 19.1 GiB reclaimed per 3090; leave headroom on wake.
 profiles:
   normal:
     args: []

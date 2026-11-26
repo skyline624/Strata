@@ -455,6 +455,7 @@ public sealed class Scheduler : IScheduler, IAsyncDisposable
                 pending.Request.EstimatedVramMib ?? requirements.VramMibPerGpu,
                 requirements.HostRamMib,
                 requirements.MaxConcurrency,
+                requirements.StandbyResidentVramMibPerGpu,
                 _time.GetUtcNow());
             _instances[instance.Id] = managed;
             Claim(pending, managed);
@@ -572,7 +573,7 @@ public sealed class Scheduler : IScheduler, IAsyncDisposable
             m.ModelId,
             m.StopReason is not null ? InstanceState.Stopping : m.MemoryState ?? m.Instance.State,
             m.Instance.GpuIndexes,
-            m.MemoryState == InstanceState.Sleeping ? 0 : m.VramMibPerGpu,
+            m.MemoryState == InstanceState.Sleeping ? m.StandbyResidentVramMibPerGpu : m.VramMibPerGpu,
             m.HostRamMib,
             m.Leases,
             m.MaxConcurrency,
@@ -636,7 +637,7 @@ public sealed class Scheduler : IScheduler, IAsyncDisposable
         public Guid? InstanceId { get; set; }
     }
 
-    private sealed class Managed(EngineInstance instance, string? modelId, int vramMibPerGpu, int hostRamMib, int maxConcurrency, DateTimeOffset lastUsed)
+    private sealed class Managed(EngineInstance instance, string? modelId, int vramMibPerGpu, int hostRamMib, int maxConcurrency, int standbyVramMibPerGpu, DateTimeOffset lastUsed)
     {
         public EngineInstance Instance { get; } = instance;
 
@@ -645,6 +646,8 @@ public sealed class Scheduler : IScheduler, IAsyncDisposable
         public int VramMibPerGpu { get; } = vramMibPerGpu;
 
         public int HostRamMib { get; } = hostRamMib;
+
+        public int StandbyResidentVramMibPerGpu { get; } = standbyVramMibPerGpu;
 
         public int MaxConcurrency { get; } = maxConcurrency;
 
