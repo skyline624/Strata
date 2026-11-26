@@ -1,9 +1,10 @@
-"""Install isolated native module runtimes on a Linux systemd host. Docker is used only to build/extract artifacts."""
+"""Install isolated native module runtimes on a Linux systemd host."""
 
 import argparse
 import hashlib
 import json
 import os
+import platform
 import pwd
 from pathlib import Path
 import re
@@ -11,14 +12,16 @@ import secrets
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 
 DEPLOY = Path(__file__).resolve().parents[1]
-SEARX = "searxng/searxng:2026.11.23-a7163d091@sha256:a7fc607aa6723f5a8982105bcc5ffba4d1b9fc7c6922a31a88d6e4cba49ef12a"
+SEARX_BUNDLE = DEPLOY / "searxng" / "bundle" / "linux-amd64.tar.xz"
+SEARX_BUNDLE_SHA256 = "850f58a5292b0dd811ba4016fbbc45b75a6edf3f81dba68ae1ae729495ccaf8a"
 CRAWL = "unclecode/crawl4ai:0.9.2@sha256:bd36741e7bdd35ddc1a05d9183e1d6d8cefb61dd640d944a25d026b76e917690"
 ENGINES = {
     "searxng": (
-        SEARX,
+        None,
         "/usr/local/searxng",
         "/usr/sbin/python3",
         "/tmp/searx.sock /usr/local/searxng/.venv/bin/granian --uds /tmp/searx.sock --interface wsgi searx.webapp:app",
@@ -60,7 +63,32 @@ def call(*args):
     return subprocess.check_output(args, text=True).strip()
 
 
+def install_searxng(root):
+    if platform.machine() != "x86_64":
+        raise RuntimeError("The bundled SearXNG runtime requires Linux x86-64.")
+    target = root / "images" / SEARX_BUNDLE_SHA256
+    if target.is_dir():
+        return target
+
+    with SEARX_BUNDLE.open("rb") as archive:
+        if hashlib.file_digest(archive, "sha256").hexdigest() != SEARX_BUNDLE_SHA256:
+            raise RuntimeError("The bundled SearXNG runtime failed its SHA-256 check.")
+        archive.seek(0)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=target.parent) as temp:
+            stage = Path(temp) / "root"
+            stage.mkdir()
+            # This pinned filesystem must preserve its ownership and root-relative symlinks.
+            with tarfile.open(fileobj=archive, mode="r:xz") as bundle:
+                bundle.extractall(stage, numeric_owner=True, filter="fully_trusted")
+            stage.rename(target)
+    return target
+
+
 def install_image(engine, root):
+    if engine == "searxng":
+        return install_searxng(root)
+
     image = ENGINES[engine][0]
     if engine == "yacy":
         subprocess.run(

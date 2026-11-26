@@ -1,5 +1,5 @@
 # SearXNG settings shipped with serveur-ia (the Search module). Mounted read-only on /etc/searxng/settings.yml.
-# Everything not listed here keeps the defaults of the official image. No secret here: the secret key comes from
+# Everything not listed here keeps the defaults of the bundled runtime. The secret key comes from
 # the SEARXNG_SECRET environment variable (written to .env by deploy/install.sh --search).
 #
 # SearXNG only answers the brain over the internal network, so the limiter (bot protection) stays off. The engines
@@ -7,7 +7,7 @@
 # science, it, news, social media). Engines that fail from such addresses are left out: google, qwant, startpage,
 # google scholar, google news and reuters (access denied or CAPTCHA), reddit (no engine in the image), mojeek.
 # Results vary with your connection and the engines' mood: the "unresponsive_engines" field of a search shows what
-# fails right now (GET /api/search/health in serveur-ia). Add or remove engines here and restart the searxng container.
+# fails right now (GET /api/search/health in serveur-ia). Reapply this configuration with the native module installer.
 use_default_settings:
   engines:
     # Only these engines exist; the other ~200 of the image are dropped (fewer outgoing requests, nothing unexpected).

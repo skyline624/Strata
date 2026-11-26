@@ -1,6 +1,6 @@
 # Moteurs natifs de Recherche et d’OSINT
 
-Sur un hôte Linux avec systemd, `deploy/install.sh --search --osint --build` installe les cinq moteurs et lance le conteneur du Studio. Docker sert à assembler les systèmes de fichiers des moteurs à l’installation. Les processus SearXNG, Chromium/Playwright, Crawl4AI, Qdrant et SpiderFoot sont ensuite lancés à la demande des modules, par systemd sur l’hôte.
+Sur un hôte Linux avec systemd, `deploy/install.sh --search --osint --build` installe les cinq moteurs et lance le conteneur du Studio. Le dépôt fournit SearXNG et ses dépendances dans `deploy/searxng/bundle` pour Linux x86-64. L’installateur vérifie et extrait cette archive localement. Docker assemble les systèmes de fichiers des autres moteurs à l’installation. Les processus SearXNG, Chromium/Playwright, Crawl4AI, Qdrant et SpiderFoot sont ensuite lancés à la demande des modules, par systemd sur l’hôte.
 
 Chaque module ouvre un socket Unix de contrôle privé. systemd démarre le moteur sous son propre compte de service, dans un système de fichiers en lecture seule. Dès que le moteur écoute, le module relaie son API sur une adresse de boucle locale du Studio. À l’arrêt du Studio, la connexion de contrôle se ferme et le moteur reçoit SIGTERM. Si le moteur tombe, le module se reconnecte. Les cinq sockets de contrôle sont rétablis par systemd au démarrage de l’hôte.
 

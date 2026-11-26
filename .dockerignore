@@ -8,6 +8,7 @@
 web/dist
 legacy
 deploy/legacy
+deploy/searxng/bundle
 docs
 tests
 out

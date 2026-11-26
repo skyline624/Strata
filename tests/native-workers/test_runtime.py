@@ -1,8 +1,10 @@
 import asyncio
 import importlib.util
 from pathlib import Path
+import platform
 import tempfile
 import unittest
+from unittest.mock import patch
 
 SCRIPTS = Path(__file__).resolve().parents[2] / "deploy" / "modules"
 
@@ -53,3 +55,26 @@ class MigrationTests(unittest.TestCase):
             (p / "index").write_bytes(b"old")
             (p / "collection").rmdir()
             self.assertNotEqual(initial, inventory(p))
+
+
+@unittest.skipUnless(platform.system() == "Linux" and platform.machine() == "x86_64", "Linux x86-64 runtime")
+class SearxngBundleTests(unittest.TestCase):
+    def test_installs_from_the_checkout_without_running_docker(self):
+        installer = load("install")
+        with tempfile.TemporaryDirectory() as directory, patch.object(installer.subprocess, "run") as run:
+            target = installer.install_image("searxng", Path(directory))
+            self.assertTrue((target / "usr/local/searxng/searx/engines/ahmia.py").is_file())
+            self.assertTrue((target / "usr/local/searxng/.venv/bin/granian").is_file())
+            self.assertEqual(target, installer.install_image("searxng", Path(directory)))
+            run.assert_not_called()
+
+    def test_corrupt_archive_does_not_install_a_runtime(self):
+        installer = load("install")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            archive = root / "broken.tar.xz"
+            archive.write_bytes(b"corrupt archive")
+            with patch.object(installer, "SEARX_BUNDLE", archive):
+                with self.assertRaisesRegex(RuntimeError, "SHA-256"):
+                    installer.install_image("searxng", root)
+            self.assertFalse((root / "images").exists())

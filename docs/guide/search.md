@@ -11,7 +11,8 @@ The console exposes research, history, raw search, a page reader and administrat
 deploy/install.sh --search            # Windows: deploy\install-wsl.ps1 -Search
 ```
 
-The installer provisions both runtimes and keeps the SearXNG secret in the deployment configuration. Give the calling key the `search` scope.
+The installer provisions both runtimes and keeps the SearXNG secret in the deployment configuration. On Linux x86-64, it
+installs SearXNG and its dependencies from the bundle included in the repository. Give the calling key the `search` scope.
 
 ## What runs where
 
@@ -32,7 +33,7 @@ engines and every `.onion` address go through the proxy, and without it they are
 Administrators read and change them with `GET/PUT /api/search/settings` (and in the console): obey `robots.txt` (on by
 default; also applied to `fetch_page`), requests per minute per key, the pause between two requests to one site, how long
 researches are kept (0 keeps them), and whether the browser is used. SearXNG's own engine list is in
-`deploy/searxng/settings.yml`: edit it and `docker compose restart searxng`.
+`deploy/searxng/settings.yml`. Apply changes through the [native module installer](../modules/native-workers.md).
 
 ## Optional local YaCy index
 
