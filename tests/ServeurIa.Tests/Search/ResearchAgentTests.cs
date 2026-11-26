@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.Json;
 using Microsoft.Extensions.Options;
 using ServeurIa.Core.Llm;
 using ServeurIa.Core.Web;
@@ -201,7 +202,7 @@ public class ResearchAgentTests
     }
 
     [Fact]
-    public async Task WhenNoPageCanBeReadTheSnippetsAreTheSources()
+    public async Task UnreadPagesDoNotBecomeSources()
     {
         var provider = new FakeProvider(_ => new SearchResponse(
             [FakeProvider.Result("https://a.example/1", "One", "Paris is the capital of France and its largest city by far."), FakeProvider.Result("https://b.example/2", "Two", "Lyon is on the Rhone.")], []));
@@ -210,8 +211,81 @@ public class ResearchAgentTests
 
         var result = await agent.RunAsync(Guid.NewGuid(), Request("What is the capital of France?"), new RecordingProgress(), CancellationToken.None);
 
-        Assert.Equal("https://a.example/1", result.Sources[0].Url);
-        Assert.Contains("Paris is the capital", llm.Prompt(1).User, StringComparison.Ordinal);
+        Assert.Empty(result.Sources);
+        Assert.Contains("No readable result.", result.Warnings);
+        Assert.Single(llm.Calls);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task OnionCandidatesAreRankedWithWebCandidatesWithinTheReadBudget(bool validRanking)
+    {
+        const string onion = "http://abcdefghijklmnopqrstuvwxyz234567abcdefghijklmnopqrstuvwxyz2345.onion/paris";
+        var web = Enumerable.Range(1, 12).Select(i => $"https://source{i}.example/paris").ToArray();
+        var onionCandidates = Enumerable.Range(1, 4).Select(i => $"{onion}-{i}").Append(onion).ToArray();
+        var pages = new FakePages();
+        foreach (var url in web.Concat(onionCandidates))
+        {
+            pages.Html(url, Paris);
+        }
+
+        var provider = new FakeProvider(q => q.Categories!.Contains("onions") ? Results(onionCandidates) : Results(web));
+        var llm = new ScriptedLlm((messages, options) =>
+        {
+            if (options?.Json != true)
+            {
+                return "Paris [1].";
+            }
+
+            var prompt = messages[0].text;
+            if (!prompt.StartsWith("Rank search candidates", StringComparison.Ordinal))
+            {
+                return PlanFr;
+            }
+
+            using var ranked = JsonDocument.Parse(messages[^1].text);
+            var candidates = ranked.RootElement.GetProperty("candidates").EnumerateArray().ToArray();
+            Assert.Equal(17, candidates.Length);
+            var id = Assert.Single(candidates, x => x.GetProperty("title").GetString()!.EndsWith(onion, StringComparison.Ordinal)).GetProperty("id").GetInt32();
+            return validRanking ? $$"""{"ids":[0,999,"fake",{{id}},{{id}}]}""" : """{"ids":"invalid"}""";
+        });
+        var (agent, _, _) = Build(llm, pages, provider);
+
+        var result = await agent.RunAsync(Guid.NewGuid(), Request(sources: ["web", "onion"]), new RecordingProgress(), CancellationToken.None);
+
+        Assert.Equal(2, provider.Queries.Count(q => q.Categories!.SequenceEqual(["general"]) && q.MaxResults == 12));
+        Assert.Equal(2, provider.Queries.Count(q => q.Categories!.SequenceEqual(["onions"]) && q.MaxResults == 5));
+        var fetches = pages.Fetches.Select(f => f.Url.AbsoluteUri).ToList();
+        Assert.Equal(4, fetches.Count);
+        if (validRanking)
+        {
+            Assert.Contains(onion, fetches);
+        }
+        else
+        {
+            Assert.DoesNotContain(onion, fetches);
+            Assert.Contains(web[0], fetches);
+        }
+
+        Assert.All(result.Sources, source => Assert.Contains(source.Url, fetches));
+        Assert.Equal(3, llm.Calls.Count);
+    }
+
+    [Fact]
+    public async Task OnionOnlySearchDoesNotQueryGeneralWeb()
+    {
+        var provider = new FakeProvider();
+        var (agent, _, _) = Build(Llm("unused"), new FakePages(), provider);
+
+        await agent.RunAsync(Guid.NewGuid(), Request(sources: ["onion"]), new RecordingProgress(), CancellationToken.None);
+
+        Assert.Equal(2, provider.Queries.Count);
+        Assert.All(provider.Queries, query =>
+        {
+            Assert.Equal(["onions"], query.Categories);
+            Assert.Equal(5, query.MaxResults);
+        });
     }
 
     [Fact]
