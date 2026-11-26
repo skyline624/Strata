@@ -54,6 +54,15 @@ passes the URL to the brain through Compose. If the host and the container reach
 override for engine queries. The brain uses `SERVEURIA_SEARCH__TORPROXYURL` to read `.onion` pages and reports proxy
 connectivity in `/api/search/health`. The installer gives SearXNG an extra ten seconds for the proxy.
 
+When the host's `tor@default.service` listens on a Docker bridge IPv4 address, install the startup rule on that host:
+
+```bash
+sudo bash deploy/install-tor-boot.sh 192.168.16.1
+```
+
+Use the bridge address configured in Tor's `SocksPort`. The rule starts Docker first and waits until the address
+exists before launching Tor. It takes effect on the next service start.
+
 Both direct reads and research accept `onion://` and translate it to `http://` before opening a SOCKS5 tunnel. The reader
 keeps the size, time and content-type limits. It refuses a redirect to a destination outside `.onion`, including the
 public Web, so that a read started through Tor cannot continue over a direct connection. For `.onion` pages the reader
@@ -63,8 +72,12 @@ uses the downloaded content and skips browser rendering, robots.txt and the per-
 
 SearXNG keeps Ahmia's index of the Tor network as the `ahmia` engine. It only answers when a query names it — pass the
 `onion` category to `POST /api/search/query`, the `onion` source to a research, or `categories: ["onion"]` to the
-`web_search` MCP tool. Its results are `.onion` addresses; the reader fetches them through the Tor proxy as above. When
-Tor is not configured, `onion` queries come back empty (the engine cannot reach its source).
+`web_search` MCP tool. Ahmia can return both `.onion` and public-Web addresses. The reader fetches `.onion` pages through
+the Tor proxy. When Tor is unavailable, Ahmia cannot reach its source.
+
+When Onion is selected for a research session, up to five Ahmia candidates per query join the candidates from the
+other selected categories. The model can rank them by title and snippet within the selected mode's reading budget.
+The synthesis can cite pages the module successfully read.
 
 The module also enforces Ahmia's public blocklist: the addresses Ahmia bans (child sexual abuse material) are refused,
 and no `.onion` result is shown or fetched until the blocklist itself has been verified at startup and every 24 hours
