@@ -155,8 +155,8 @@ export function RawPage() {
             <div className={r.resbar}>
               <p className={s.muted} role="status">
                 {t('search.raw.summary', { count: results.length, seconds: new Intl.NumberFormat(i18n.language, { maximumFractionDigits: 1 }).format(data.elapsedMs / 1000) })}
-                {meta?.numberOfResults != null && <> · {t('search.raw.totalFound', { count: meta.numberOfResults })}</>}
-                {meta?.queryDurationMs != null && <> · {t('search.raw.searxngTime', { ms: meta.queryDurationMs })}</>}
+                {typeof meta?.numberOfResults === 'number' && <> · {t('search.raw.totalFound', { count: meta.numberOfResults })}</>}
+                {typeof meta?.queryDurationMs === 'number' && <> · {t('search.raw.searxngTime', { ms: meta.queryDurationMs })}</>}
                 {data.unresponsiveEngines.length > 0 && (
                   <>
                     {' '}
