@@ -1,5 +1,8 @@
 """Engine decisions that need no GPU: memory estimate, image-to-image schedule, input fitting, PNG writing."""
 
+import sys
+from types import SimpleNamespace
+
 import pytest
 from serveur_ia_engine.proto.image.v1 import image_pb2
 
@@ -60,20 +63,13 @@ def test_a_start_image_of_another_size_is_refused():
         qwen.start_from(FakeScheduler(), 40, 0.8, 1, FakeTensor((1, 16, 32, 32)), FakeTensor((1, 16, 64, 64)))
 
 
-def test_tensor_helpers_accept_none_a_tensor_or_a_list():
+def test_tensor_transfer_accepts_none_a_tensor_or_a_list():
     class T:
         def to(self, device):
             return f"to:{device}"
 
-        def detach(self):
-            return self
-
-        def cpu(self):
-            return "cpu"
-
-    assert qwen._to(None, "d") is None and qwen._cpu(None) is None
+    assert qwen._to(None, "d") is None
     assert qwen._to(T(), "d") == "to:d" and qwen._to([T(), T()], "d") == ["to:d", "to:d"]
-    assert qwen._cpu(T()) == "cpu" and qwen._cpu([T()]) == ["cpu"]
 
 
 def test_start_image_is_centre_cropped_to_the_size_asked():
@@ -114,3 +110,56 @@ def test_unmount_offloads_the_models_and_never_hides_the_original_error():
     qwen.QwenImageEngine._unmount(Broken())  # best effort: no exception out of a finally block
     qwen.QwenImageEngine._unmount(None)
     assert calls == [[]]
+
+
+def test_second_card_keeps_encoder_and_dit_resident_and_reuses_the_vae():
+    gib = qwen.GIB
+    resident = {"text_encoder": qwen.Resident(None, 0, 16 * gib), "vae": qwen.Resident(None, 0, gib)}
+    assert qwen.choose_placement([7 * gib, 24 * gib], resident, {"dit": 13 * gib}, 5 * gib) == qwen.Placement(1, ())
+    resident["dit"] = qwen.Resident(None, 1, 13 * gib)
+    assert qwen.choose_placement([7 * gib, 11 * gib], resident, {"vae": gib}, 4 * gib) == qwen.Placement(0, ())
+    assert qwen.choose_placement([7 * gib, 11 * gib], resident, {"dit": 13 * gib}, 5 * gib) == qwen.Placement(1, ())
+
+
+def test_single_card_evicts_only_the_weights_needed_for_room():
+    gib = qwen.GIB
+    resident = {"text_encoder": qwen.Resident(None, 0, 16 * gib), "vae": qwen.Resident(None, 0, gib)}
+    assert qwen.choose_placement([7 * gib], resident, {"dit": 13 * gib}, 5 * gib) == qwen.Placement(0, ("text_encoder",))
+    assert qwen.choose_placement([7 * gib], resident, {"dit": 13 * gib}, 15 * gib).streamed
+
+def test_decode_reuses_a_resident_vae_between_requests(monkeypatch):
+    loads, active = [], []
+    vae = object()
+
+    class Pipeline:
+        def __init__(self, **kwargs):
+            pass
+
+        def download_and_load_models(self, configs, vram_limit):
+            loads.append(configs)
+            return SimpleNamespace(fetch_model=lambda name: vae)
+
+        def load_models_to_device(self, names):
+            active.append(tuple(names))
+
+        def check_vram_management_state(self):
+            return True
+
+    cuda = SimpleNamespace(
+        device_count=lambda: 1, mem_get_info=lambda _: (24 * qwen.GIB, 24 * qwen.GIB), set_device=lambda _: None,
+    )
+    monkeypatch.setitem(sys.modules, "torch", SimpleNamespace(cuda=cuda, bfloat16="bf16"))
+    monkeypatch.setitem(sys.modules, "diffsynth.core", SimpleNamespace(ModelConfig=lambda **kwargs: kwargs))
+    monkeypatch.setitem(sys.modules, "diffsynth.pipelines.qwen_image_21", SimpleNamespace(QwenImage21Pipeline=Pipeline))
+    monkeypatch.setattr(qwen, "TEXT_ENCODER_BYTES", 0)
+    engine = qwen.QwenImageEngine(ModelPaths())
+    engine._weights = {file: file.path for file in (*qwen.catalog.TEXT_ENCODER, qwen.catalog.VAE)}
+    job = SimpleNamespace(metrics={})
+
+    first = engine._pipeline(job, "decode", ["vae"])
+    engine._unmount(first)
+    second = engine._pipeline(job, "decode", ["vae"])
+
+    assert first.vae is second.vae is vae
+    assert len(loads) == 1 and active == [("vae",)]
+    assert job.metrics["placement"]["decode.vae"]["mode"] == "resident"

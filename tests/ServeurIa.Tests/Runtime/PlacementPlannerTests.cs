@@ -82,6 +82,29 @@ public class PlacementPlannerTests
     }
 
     [Fact]
+    public void APreferredSecondGpuUsesSpareCapacityWithoutEvictingOtherEngines()
+    {
+        var image = Engine("image-qwen", "image", gpuMax: 2, vramMib: 18500);
+        image = image with { Requirements = image.Requirements with { PreferAvailableGpus = true } };
+        var request = Request(module: "image");
+        var voice = Engine("voice", "audio", vramMib: 8000);
+
+        var free = Assert.IsType<StartPlan>(PlacementPlanner.Plan(State(catalog: [image, voice]), request));
+        Assert.Equal([0, 1], free.GpuIndexes);
+
+        var occupied = Instance(voice, [1], leases: 1);
+        var one = Assert.IsType<StartPlan>(PlacementPlanner.Plan(State(instances: [occupied], catalog: [image, voice]), request));
+        Assert.Equal([0], one.GpuIndexes);
+        Assert.Empty(one.Evict);
+
+        var idle0 = Instance(voice, [0]);
+        var idle1 = Instance(voice, [1]);
+        var evict = Assert.IsType<StartPlan>(PlacementPlanner.Plan(State(instances: [idle0, idle1], catalog: [image, voice]), request));
+        Assert.Single(evict.GpuIndexes);
+        Assert.Single(evict.Evict);
+    }
+
+    [Fact]
     public void ReusesAReadyInstanceOfTheEngine()
     {
         var ready = Instance(Whisper, [1]);

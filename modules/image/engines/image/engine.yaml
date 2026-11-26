@@ -10,11 +10,11 @@
 # their git blob id but no sha256 (hence the script): scripts/fetch-processor.sh downloads them, checks them against the pinned ids and prints the
 # sha256 lines at the end of "files" below. The engine reads them from {modelsDir}/qwen-image-2.1/processor/.
 # Budget: studio-sequences docs/plans/2026-09-24-qualification-modules.md (RTX 3090 24 GiB, worker capped at 24 GiB RAM):
-# peak VRAM 16.4 GiB encoding, 14.0 GiB denoising 1024x1024 / 40 steps, 7.2 GiB decoding; the models are mounted one stage
-# at a time, so the budget is the encoder peak plus a margin. Re-measure on the server ("peak_vram_gib" in the result metrics).
+# Baseline on one card (1024x1024 / 40 steps): 16.4 GiB encoding, 14.0 GiB denoising and 7.2 GiB decoding.
+# The engine now measures its assigned GPUs before each stage and keeps weights resident when possible.
 id: image-qwen
 module: image
-version: 0.1.1
+version: 0.1.2
 runtime:
   kind: python-venv
   command:
@@ -33,12 +33,14 @@ runtime:
     DIFFSYNTH_SKIP_DOWNLOAD: "True"
     TOKENIZERS_PARALLELISM: "false"
 requirements:
-  gpus: { min: 1, max: 1 }   # one card at a time (measured); the other stays free for another engine
+  gpus: { min: 1, max: 2 }
+  preferAvailableGpus: true
   vramMibPerGpu: 18500   # measured RTX 3090: 17.6 GB on the card (nvidia-smi, CUDA context included) for 1024x1024 with a reference; bigger images stream the DiT (20 GiB)
   hostRamMib: 8000       # measured: process RSS 3.3 GiB idle, 5.3 GiB peak (weights go through the page cache, not counted)
   minComputeCapability: "8.0"   # BF16 and the int8 attention kernels (sageattention) need Ampere or later
   startupTimeoutSeconds: 300    # measured 45 s (imports, CUDA context, 24 GiB read into the page cache)
   maxConcurrency: 1
+  idleTimeoutSeconds: 0 # Keep resident weights available until another task needs the VRAM.
 profiles:
   normal:
     args: []

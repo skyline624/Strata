@@ -163,12 +163,16 @@ public static class PlacementPlanner
             return null;
         }
 
+        var requirements = need.Engine.Requirements;
+        // Optional GPUs can use spare capacity, never force an eviction just to expand the placement.
+        var gpuCount = need.GpuMin == 0 || (requirements.PreferAvailableGpus && evict.Count == 0)
+            ? requirements.Gpus.Max
+            : need.GpuMin;
         var chosen = Candidates(state, need, evict)
             .Where(c => c.FreeMib >= need.VramMib)
             .OrderByDescending(c => c.FreeMib)
             .ThenBy(c => c.Index)
-            // A zero minimum permits CPU fallback. Use an available card without evicting for it.
-            .Take(need.GpuMin == 0 ? need.Engine.Requirements.Gpus.Max : need.GpuMin)
+            .Take(gpuCount)
             .Select(c => c.Index)
             .ToList();
         return chosen.Count < need.GpuMin ? null : chosen;

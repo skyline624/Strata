@@ -51,7 +51,9 @@ def test_manifest_follows_the_loader_rules():
 
 
 def test_manifest_requirements_and_licence():
-    assert "gpus: { min: 1, max: 1 }" in TEXT and "maxConcurrency: 1" in TEXT
+    assert "gpus: { min: 1, max: 2 }" in TEXT
+    assert "preferAvailableGpus: true" in TEXT and "maxConcurrency: 1" in TEXT
+    assert "idleTimeoutSeconds: 0" in TEXT
     assert re.search(r"vramMibPerGpu: \d+", TEXT) and re.search(r"hostRamMib: \d+", TEXT)
     assert re.search(r"startupTimeoutSeconds: [1-9]\d*", TEXT)
     assert "license: { id: qwen-research," in TEXT and "Qwen-Image-2.1/blob/" in TEXT and "non-commercial" in TEXT

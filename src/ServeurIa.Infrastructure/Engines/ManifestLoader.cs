@@ -137,7 +137,10 @@ public static partial class ManifestLoader
             dto.Module ?? "",
             dto.Version ?? "",
             new EngineRuntime(kind, runtime?.Command ?? [], runtime?.WorkingDir, runtime?.Env ?? []),
-            new EngineRequirements(new GpuRange(gpus.Min, gpus.Max), req.VramMibPerGpu, req.HostRamMib, req.MinComputeCapability, req.StartupTimeoutSeconds, req.MaxConcurrency, req.IdleTimeoutSeconds),
+            new EngineRequirements(new GpuRange(gpus.Min, gpus.Max), req.VramMibPerGpu, req.HostRamMib, req.MinComputeCapability, req.StartupTimeoutSeconds, req.MaxConcurrency, req.IdleTimeoutSeconds)
+            {
+                PreferAvailableGpus = req.PreferAvailableGpus,
+            },
             profiles,
             models);
     }
@@ -253,6 +256,8 @@ public static partial class ManifestLoader
         public int MaxConcurrency { get; set; } = 1;
 
         public int? IdleTimeoutSeconds { get; set; }
+
+        public bool PreferAvailableGpus { get; set; }
     }
 
     private sealed class ProfileDto

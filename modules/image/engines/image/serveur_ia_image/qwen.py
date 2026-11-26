@@ -1,16 +1,8 @@
 """Qwen-Image 2.1 engine (port of studio-sequences `moteurs/qwen_image.py`).
 
-One call is three GPU stages, each building its own pipeline and giving its memory back before the next:
-
-1. encode: the VAE reads the references, the Qwen3-VL text encoder reads the prompt (with the references), and the VAE
-   encodes the image-to-image source. Done once for the whole batch: the `count` images differ only by their seed.
-2. denoise: the DiT denoises the `count` images one after the other (seed + i), LoRA hot-loaded first.
-3. decode: the VAE decodes each latent; the PNG is written and announced (`ImageEvent.image`) as soon as it is ready.
-
-The old project ran each stage in a fresh process; one process with `release_gpu()` between the stages gives the memory
-back the same way. Each model is mounted whole on the card with the most free VRAM, or streamed from the page cache when
-it does not fit (serveur_ia_diffsynth.jobs.vram_limit_gib); a second card is only used as the freer choice, nothing is
-split across the two.
+The encoder, DiT and VAE run in separate stages. Models that fit can stay
+on the GPUs reserved by the brain and be reused across stages and requests.
+Large stages keep the streamed placement when they cannot fit whole.
 """
 
 from __future__ import annotations
@@ -18,6 +10,7 @@ from __future__ import annotations
 import logging
 import os
 from dataclasses import dataclass
+from itertools import combinations
 from pathlib import Path
 from typing import Any
 
@@ -38,7 +31,6 @@ VRAM_MARGIN = int(1.5 * GIB)
 # Components: name -> (files, DiffSynth model-pool name, weight bytes, working memory while it computes). Working
 # memory is the old project's estimate, to re-fit on the "peak_vram_gib" metric.
 TEXT_ENCODER_BYTES = sum(f.bytes for f in catalog.TEXT_ENCODER)
-DIT_BYTES = sum(f.bytes for f in catalog.DIT_SHARDS)
 ENCODER_WORK, VAE_WORK = 4 * GIB, 4 * GIB
 DIT_WORK_BASE, DIT_WORK_PER_MPX = 3 * GIB, int(1.5 * GIB)
 # Above this the VAE works by tiles to bound its working memory.
@@ -50,12 +42,47 @@ POOL_NAMES = {"text_encoder": "qwen_image_21_text_encoder", "dit": "qwen_image_2
 
 @dataclass(slots=True)
 class Encoded:
-    """What the encode stage hands to the denoise stage (CPU tensors)."""
+    """What the encode stage hands to the denoise stage."""
 
     positive: dict[str, Any]
     negative: dict[str, Any]  # empty without guidance
     edit_latents: Any
     start_latents: Any
+
+
+@dataclass(slots=True)
+class Resident:
+    model: Any
+    device: int
+    size: int
+
+
+@dataclass(frozen=True, slots=True)
+class Placement:
+    device: int
+    evict: tuple[str, ...]
+    streamed: bool = False
+
+
+def choose_placement(free: list[int], resident: dict[str, Resident], needed: dict[str, int], work: int) -> Placement:
+    """Prefer reusing whole models and minimize weight transfers when a whole stage fits."""
+    whole: list[tuple[int, int, int, Placement]] = []
+    streamed: list[tuple[int, Placement]] = []
+    for device, available in enumerate(free):
+        local = {name: model for name, model in resident.items() if model.device == device}
+        missing = sum(size for name, size in needed.items() if name not in local)
+        removable = [name for name in local if name not in needed]
+        for count in range(len(removable) + 1):
+            for evict in combinations(removable, count):
+                freed = sum(local[name].size for name in evict)
+                headroom = available + freed - missing - work - VRAM_MARGIN
+                if headroom >= 0:
+                    whole.append((missing + freed, -headroom, device, Placement(device, evict)))
+
+        # Streaming uses the card with the most room after its resident weights are released.
+        streamed.append((available + sum(model.size for model in local.values()), Placement(device, tuple(local), True)))
+
+    return min(whole, key=lambda choice: choice[:3])[3] if whole else max(streamed, key=lambda choice: choice[0])[1]
 
 
 # --- decisions without a GPU (tested) -------------------------------------------------------------------------------
@@ -100,10 +127,6 @@ def _to(value, device):
     return None if value is None else [v.to(device) for v in value] if isinstance(value, list) else value.to(device)
 
 
-def _cpu(value):
-    return None if value is None else [v.detach().cpu() for v in value] if isinstance(value, list) else value.detach().cpu()
-
-
 # --- engine ---------------------------------------------------------------------------------------------------------
 
 
@@ -116,6 +139,8 @@ class QwenImageEngine:
         self._weights: dict[Any, Path] = {}
         self._dit: list[Path] = []
         self._processor_dir: Path | None = None
+        self._processor = None
+        self._resident: dict[str, Resident] = {}
 
     # --- lifecycle -----------------------------------------------------------------------------------------------
 
@@ -150,13 +175,20 @@ class QwenImageEngine:
             engine="qwen", steps=plan.steps, count=plan.count, size=[plan.width, plan.height], guidance=plan.guidance,
             image_to_image=plan.start is not None, references=[r.role or "reference" for r in plan.references],
             loras=len(plan.loras))
-        references, start = self._read_inputs(plan)
-        encoded = self._encode(job, references, start)
-        del references, start
-        latents = self._denoise(job, encoded)
-        del encoded
-        images = self._decode(job, latents)
-        return GenerationOutput(tuple(images), job.metrics)
+        try:
+            references, start = self._read_inputs(plan)
+            encoded = self._encode(job, references, start)
+            del references, start
+            latents = self._denoise(job, encoded)
+            del encoded
+            images = self._decode(job, latents)
+            return GenerationOutput(tuple(images), job.metrics)
+        except BaseException:
+            try:
+                self._discard(tuple(self._resident))
+            except Exception:
+                log.warning("could not release Qwen's resident models after failure", exc_info=True)
+            raise
 
     @staticmethod
     def _read_inputs(plan: GenerationPlan):
@@ -176,45 +208,93 @@ class QwenImageEngine:
     # --- pipeline ------------------------------------------------------------------------------------------------
 
     def _pipeline(self, job: Job, stage: str, names: list[str], dit_work: int = 0):
-        """A pipeline holding only the components `names`, each placed for the free VRAM of the freest card."""
+        """Build the stage around resident models and load only the missing components."""
         import time
 
         import torch
         from diffsynth.core import ModelConfig
         from diffsynth.pipelines.qwen_image_21 import QwenImage21Pipeline
 
-        free = [torch.cuda.mem_get_info(i)[0] for i in range(torch.cuda.device_count())]
-        index = max(range(len(free)), key=free.__getitem__)
-        torch.cuda.set_device(index)
-        # An explicit index: a bare 'cuda' is resolved to GPU 0 by safetensors.
-        device = f"cuda:{index}"
+        class StagePipeline(QwenImage21Pipeline):
+            def __init__(self, **kwargs):
+                super().__init__(**kwargs)
+                self.resident_names: set[str] = set()
+
+            def load_models_to_device(self, model_names):
+                # DiffSynth normally offloads the other children on every stage transition.
+                super().load_models_to_device([*dict.fromkeys([*model_names, *self.resident_names])])
+
         files = {
             "text_encoder": ([self._weights[f] for f in catalog.TEXT_ENCODER], TEXT_ENCODER_BYTES, ENCODER_WORK),
-            "dit": (self._dit, DIT_BYTES, dit_work),
+            "dit": (self._dit, sum(path.stat().st_size for path in self._dit), dit_work),
             "vae": ([self._weights[catalog.VAE]], catalog.VAE.bytes, VAE_WORK),
         }
-        pipe = QwenImage21Pipeline(device=device, torch_dtype=torch.bfloat16)
-        available = free[index]
+        free = [torch.cuda.mem_get_info(i)[0] for i in self._devices()]
+        needed = {name: files[name][1] for name in names}
+        work = max(files[name][2] for name in names)
+        placement = choose_placement(free, self._resident, needed, work)
+        index = placement.device
+        torch.cuda.set_device(index)
+        device = f"cuda:{index}"
         started = time.monotonic()
-        for name in names:
-            paths, size, work = files[name]
-            limit = vram_limit_gib(size, work, available, margin_bytes=VRAM_MARGIN)
-            if limit is None:
-                available -= size  # mounted whole: what is left is for the next component
-            chosen = [str(p) for p in paths]
-            config = ModelConfig(path=chosen if len(chosen) > 1 else chosen[0], **placement_config(limit is None, device))
-            pool = pipe.download_and_load_models([config], vram_limit=limit)
-            model = pool.fetch_model(POOL_NAMES[name])
-            if model is None:
-                raise RuntimeError(f"DiffSynth did not recognise the files of {name} as Qwen-Image-2.1: {chosen}")
-            setattr(pipe, name, model)
-            job.metrics.setdefault("placement", {})[f"{stage}.{name}"] = {
-                "device": index, "mode": "whole" if limit is None else "streamed"}
-            log.info("%s.%s on cuda:%d (%s)", stage, name, index, "whole" if limit is None else "streamed")
-            del pool
-        job.metrics.setdefault("load_s", {})[stage] = round(time.monotonic() - started, 1)
-        pipe.vram_management_enabled = pipe.check_vram_management_state()
-        return pipe
+        self._discard((*placement.evict, *(name for name in names
+                                          if name in self._resident and self._resident[name].device != index)))
+        available = torch.cuda.mem_get_info(index)[0]
+        pipe = StagePipeline(device=device, torch_dtype=torch.bfloat16)
+        try:
+            for name in names:
+                paths, size, _ = files[name]
+                cached = self._resident.get(name)
+                if cached is not None:
+                    model, mode = cached.model, "resident"
+                    pipe.resident_names.add(name)
+                else:
+                    limit = vram_limit_gib(size, work, available, margin_bytes=VRAM_MARGIN)
+                    chosen = [str(p) for p in paths]
+                    config = ModelConfig(path=chosen if len(chosen) > 1 else chosen[0],
+                                         **placement_config(limit is None, device))
+                    pool = pipe.download_and_load_models([config], vram_limit=limit)
+                    model = pool.fetch_model(POOL_NAMES[name])
+                    if model is None:
+                        raise RuntimeError(f"DiffSynth did not recognise the files of {name} as Qwen-Image-2.1: {chosen}")
+                    if limit is None:
+                        available -= size
+                        # Stages that stream a component release their transient allocations at the end.
+                        if not placement.streamed:
+                            pipe.resident_names.add(name)
+                            self._resident[name] = Resident(model, index, size)
+                    mode = "whole" if limit is None else "streamed"
+                setattr(pipe, name, model)
+                job.metrics.setdefault("placement", {})[f"{stage}.{name}"] = {"device": index, "mode": mode}
+                log.info("%s.%s on cuda:%d (%s)", stage, name, index, mode)
+
+            pipe.vram_management_enabled = pipe.check_vram_management_state()
+            return pipe
+        except BaseException:
+            pipe.resident_names.clear()
+            pipe.vram_management_enabled = pipe.check_vram_management_state()
+            self._unmount(pipe)
+            raise
+        finally:
+            job.metrics.setdefault("load_s", {})[stage] = round(time.monotonic() - started, 3)
+
+    def _discard(self, names: tuple[str, ...]) -> None:
+        if not names:
+            return
+
+        import torch
+        from diffsynth.pipelines.qwen_image_21 import QwenImage21Pipeline
+
+        for name in dict.fromkeys(names):
+            entry = self._resident.pop(name, None)
+            if entry is not None:
+                with torch.cuda.device(entry.device):
+                    holder = QwenImage21Pipeline(device=f"cuda:{entry.device}", torch_dtype=torch.bfloat16)
+                    setattr(holder, name, entry.model)
+                    holder.vram_management_enabled = holder.check_vram_management_state()
+                    self._unmount(holder)
+                    del holder, entry
+        release_gpu()
 
     @staticmethod
     def _unmount(pipe) -> None:
@@ -248,7 +328,9 @@ class QwenImageEngine:
             pipe = shared = positive = negative = None
             try:
                 pipe = self._pipeline(job, "encode", names)
-                pipe.processor = AutoProcessor.from_pretrained(str(self._processor_dir))
+                if self._processor is None:
+                    self._processor = AutoProcessor.from_pretrained(str(self._processor_dir))
+                pipe.processor = self._processor
                 shared = {
                     "cfg_scale": plan.guidance, "edit_image": references or None, "height": plan.height,
                     "width": plan.width, "tiled": False, "tile_size": TILE, "tile_stride": TILE_STRIDE,
@@ -263,11 +345,10 @@ class QwenImageEngine:
                     pipe.load_models_to_device(["vae"])
                     start_latents = pipe.vae.encode(
                         pipe.preprocess_image(start), tiled=plan.pixels > TILING_PIXELS, tile_size=TILE, tile_stride=TILE_STRIDE)
-                pipe.load_models_to_device([])
                 return Encoded(
-                    positive={k: _cpu(positive.get(k)) for k in PROMPT_OUTPUTS},
-                    negative={k: _cpu(negative.get(k)) for k in PROMPT_OUTPUTS} if plan.guidance != 1.0 else {},
-                    edit_latents=_cpu(shared.get("edit_latents")), start_latents=_cpu(start_latents))
+                    positive={k: positive.get(k) for k in PROMPT_OUTPUTS},
+                    negative={k: negative.get(k) for k in PROMPT_OUTPUTS} if plan.guidance != 1.0 else {},
+                    edit_latents=shared.get("edit_latents"), start_latents=start_latents)
             finally:
                 self._unmount(pipe)
                 pipe = shared = positive = negative = start_latents = None  # noqa: F841
@@ -292,7 +373,8 @@ class QwenImageEngine:
                 with torch.no_grad():
                     for seed in plan.seeds:
                         latents.append(self._denoise_one(pipe, plan, encoded, seed, advance))
-                pipe.load_models_to_device([])
+                if plan.loras:
+                    pipe.clear_lora(verbose=0)
                 job.leave()
             except BaseException:
                 job.abort()
@@ -305,7 +387,7 @@ class QwenImageEngine:
 
     @staticmethod
     def _denoise_one(pipe, plan: GenerationPlan, encoded: Encoded, seed: int, advance) -> Any:
-        """The denoising loop of QwenImage21Pipeline.__call__ without its decode; returns the latents on the CPU."""
+        """The denoising loop of QwenImage21Pipeline.__call__ without its decode; keeps the latents on the denoising device."""
         from diffsynth.pipelines.qwen_image_21 import (
             QwenImage21Unit_InputImageEmbedder, QwenImage21Unit_KVCacheInitializer, QwenImage21Unit_NoiseInitializer,
         )
@@ -331,7 +413,7 @@ class QwenImageEngine:
             noise = pipe.cfg_guided_model_fn(
                 pipe.model_fn, plan.guidance, shared, positive, negative, **models, timestep=instant, progress_id=step)
             shared["latents"] = pipe.step(pipe.scheduler, progress_id=step, noise_pred=noise, **shared)
-        return shared["latents"].detach().cpu()
+        return shared["latents"].detach()
 
     # --- stage 3: decode -----------------------------------------------------------------------------------------
 
@@ -358,7 +440,6 @@ class QwenImageEngine:
                     if index + 1 < plan.count:
                         job.report(index + 1, plan.count, "decode")
                         job.check()
-                pipe.load_models_to_device([])
             finally:
                 self._unmount(pipe)
                 pipe = decoded = None  # noqa: F841

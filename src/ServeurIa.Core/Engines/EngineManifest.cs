@@ -39,7 +39,10 @@ public sealed record EngineRequirements(
     string? MinComputeCapability,
     int StartupTimeoutSeconds,
     int MaxConcurrency = 1,
-    int? IdleTimeoutSeconds = null);
+    int? IdleTimeoutSeconds = null)
+{
+    public bool PreferAvailableGpus { get; init; }
+}
 
 /// <summary>Extra command-line arguments for a profile.</summary>
 public sealed record EngineProfile(IReadOnlyList<string> Args);
