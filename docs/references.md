@@ -25,6 +25,7 @@ Everything needed to rebuild the engines exactly as they ran on the reference ho
 
 ## Maya (LLM engine)
 
+- Current integrated source: `https://github.com/skyline624/project-maya`, branch `drama3`, commit `0e53db515da995df0c075e0ffb069b950db1adf4` (v1.1.86), tree `8bdf6db316061097586aafb67c4d85346dba85e6`. The details below describe the historical reference-host snapshot, not the new build.
 - Upstream: `https://github.com/mw00/project-maya`, commit `22fc101f2c109b7e7174c975ff3c2d8e9ce0a867` (v1.1.56, 2026-11-06). Derived from Strata (CMake project `strata` 0.1.27), MIT.
 - Build: `maya-toolchain:cuda13-nvtx` image, CMake + Ninja, `-DSTRATA_ENABLE_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=86 -DSTRATA_NATIVE_EXPERTS=ON -DSTRATA_GGML_DIR=third_party/llama.cpp`, targets `maya-ds4 maya` (see `/mnt/donnees/maya/compiler-v1.1.56.sh`).
 - Working config: `source-v1.1.56/maya-maya-s24.json` — binary `build/maya`, `--glm-pack models/Maya-S24/pack`, context 262144, both GPUs, env `STRATA_GLM_CPU_SHARED=1`, model name `glm-5.3-flash`.
