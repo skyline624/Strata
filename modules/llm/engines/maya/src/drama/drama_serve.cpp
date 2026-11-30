@@ -1,6 +1,6 @@
-// src/drama/drama_serve.cpp - maya-drama --serve: JSON lines on stdin/stdout, see include/strata/drama/drama_serve.hpp.
+// src/drama/drama_serve.cpp - maya-drama --serve: JSON lines on stdin/stdout, see include/maya/drama/drama_serve.hpp.
 // The prefill, the frame loop and the .codes files repeat drama_main.cpp's (generate); they are kept apart so that file stays the parity tool.
-#include "strata/drama/drama_serve.hpp"
+#include "maya/drama/drama_serve.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -19,11 +19,11 @@
 #include <vector>
 
 #include "drama_sampling.hpp"
-#include "strata/drama/drama_forward.hpp"
-#include "strata/drama/drama_model.hpp"
-#include "strata/drama/drama_tower.hpp"
+#include "maya/drama/drama_forward.hpp"
+#include "maya/drama/drama_model.hpp"
+#include "maya/drama/drama_tower.hpp"
 
-namespace strata::drama {
+namespace maya::drama {
 namespace {
 
 double ms_since(std::chrono::steady_clock::time_point t0) { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(); }
@@ -119,7 +119,9 @@ void reply(const std::string& line) {
     std::fflush(stdout);
 }
 
+#if defined(__GNUC__) || defined(__clang__)
 std::string fmt(const char* f, ...) __attribute__((format(printf, 1, 2)));
+#endif
 std::string fmt(const char* f, ...) {
     char b[1024];
     va_list ap;
@@ -382,4 +384,4 @@ int serve_main(int argc, char** argv) {
     return 0;
 }
 
-} // namespace strata::drama
+} // namespace maya::drama

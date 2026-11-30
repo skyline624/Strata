@@ -3,7 +3,7 @@
 // Per layer: S slots of one expert blob [gate | up | down].  Slot choice = LFU with aging (counters halved every 32768 events of the layer, ties: the least
 // recently used slot goes first), counters kept for every expert, resident or not.  The host tier is one pinned copy of every expert of the parts that need it
 // (a resident expert is duplicated there: nothing is ever copied back, an evicted expert is already in RAM).
-#include "strata/drama/expert_pool.hpp"
+#include "maya/drama/expert_pool.hpp"
 
 #include <cuda_runtime.h>
 
@@ -13,7 +13,7 @@
 #include <thread>
 #include <tuple>
 
-namespace strata::drama {
+namespace maya::drama {
 
 namespace {
 
@@ -392,4 +392,4 @@ std::vector<std::string> ExpertPool::report() const {
     return v;
 }
 
-} // namespace strata::drama
+} // namespace maya::drama

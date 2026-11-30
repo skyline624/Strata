@@ -53,7 +53,7 @@ byte-identical to what `tools/vision/glm5next_mmproj.py` makes from the last sha
 python3 tools/vision/glm5next_mmproj.py --ckpt <dir with config.json, processor_config.json, model.safetensors.index.json and the last shard>   --out mmproj-GLM-5.3-Flash-F16.gguf --gguf-py third_party/llama.cpp/gguf-py
 ```
 
-### Enable images on a Maya that is already installed (same version 1.1.56, so no new artifact install: it would answer 409)
+### Historical: enabling images on the 1.1.56 installation
 
 1. `scripts/build.sh` (or take `build/maya-vision` and the libraries from the artifact built by `deploy/engines/build-artifact-maya.sh`) and copy
    `build/maya-vision` to `<engines>/maya/1.1.56/build/`.
@@ -68,14 +68,14 @@ python3 tools/vision/glm5next_mmproj.py --ckpt <dir with config.json, processor_
 
 ```sh
 cd modules/llm/engines/maya
-CUDA_VISIBLE_DEVICES=0,1 STRATA_GLM_CPU_SHARED=1 .venv/bin/python -m serve.grpc_adapter --socket /tmp/sia-maya.sock \
+CUDA_VISIBLE_DEVICES=0,1 MAYA_GLM_CPU_SHARED=1 .venv/bin/python -m serve.grpc_adapter --socket /tmp/sia-maya.sock \
   --engine-id maya --profile normal --config $PWD/config/maya-s24.json --models-dir <modelsDir> --data-dir <dataDir>
 .venv/bin/python ../tests/gpu_smoke.py --socket /tmp/sia-maya.sock --shutdown
 ```
 
 Game profile: `--config $PWD/config/maya-s24.game.json`. Add `--vision` to the smoke test to send a picture (the encoder starts on it).
 
-## Measured (2x RTX 3090, driver 615, CUDA 13.0 build, 2026-11-16)
+## Historical measurements (v1.1.56, 2x RTX 3090, driver 615, CUDA 13.0, 2026-11-16)
 
 | | normal (ctx 262144, KV streaming 32768) | game (ctx 65536, 6 GiB reserve) |
 |---|---|---|

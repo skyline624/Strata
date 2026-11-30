@@ -37,11 +37,11 @@ docker run --rm --cpus "$CPUS" --memory "$MEMORY" --pids-limit 4096 --user "$(id
   -e HOME=/tmp/build-home -e ARCH="$ARCH" -e CMAKE="$CMAKE" -e ENGINE="$ENGINE" -e JOBS="$CPUS" \
   -v "$ENGINE":"$ENGINE" -v "$VENV":"$VENV":ro -w "$ENGINE" --entrypoint /bin/sh "$IMAGE" -c '
   set -eu; mkdir -p "$HOME"
-  "$CMAKE" -G Ninja -S . -B build -DCMAKE_BUILD_TYPE=Release -DSTRATA_ENABLE_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=$ARCH \
-    -DSTRATA_NATIVE_EXPERTS=ON -DSTRATA_BUILD_TESTS=OFF -DCMAKE_CUDA_COMPILER=/usr/local/cuda/bin/nvcc \
-    -DCUDAToolkit_ROOT=/usr/local/cuda-13.0 -DSTRATA_GGML_DIR="$ENGINE/third_party/llama.cpp"
+  "$CMAKE" -G Ninja -S . -B build -DCMAKE_BUILD_TYPE=Release -DMAYA_ENABLE_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=$ARCH \
+    -DMAYA_NATIVE_EXPERTS=ON -DMAYA_BUILD_TESTS=OFF -DCMAKE_CUDA_COMPILER=/usr/local/cuda/bin/nvcc \
+    -DCUDAToolkit_ROOT=/usr/local/cuda-13.0 -DMAYA_GGML_DIR="$ENGINE/third_party/llama.cpp"
   "$CMAKE" --build build --target maya-ds4 maya -j "$JOBS"
-  "$CMAKE" -G Ninja -S tools/vision -B build/_vision -DCMAKE_BUILD_TYPE=Release -DLLAMA_DIR="$ENGINE/third_party/llama.cpp"     -DSTRATA_VISION_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=$ARCH -DCMAKE_CUDA_COMPILER=/usr/local/cuda/bin/nvcc     -DCUDAToolkit_ROOT=/usr/local/cuda-13.0
+  "$CMAKE" -G Ninja -S tools/vision -B build/_vision -DCMAKE_BUILD_TYPE=Release -DLLAMA_DIR="$ENGINE/third_party/llama.cpp"     -DMAYA_VISION_TOWERS=glm5next -DMAYA_VISION_CUDA=ON -DGGML_CUDA_NCCL=OFF -DCMAKE_CUDA_ARCHITECTURES=$ARCH -DCMAKE_CUDA_COMPILER=/usr/local/cuda/bin/nvcc     -DCUDAToolkit_ROOT=/usr/local/cuda-13.0
   "$CMAKE" --build build/_vision --target maya-vision -j "$JOBS"
   cp build/_vision/bin/maya-vision build/maya-vision
   # CUDA runtime libraries the host does not have (the driver supplies libcuda only).

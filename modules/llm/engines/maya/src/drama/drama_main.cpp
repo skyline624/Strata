@@ -22,14 +22,14 @@
 #include <vector>
 
 #include "drama_sampling.hpp"
-#include "strata/drama/drama_forward.hpp"
-#include "strata/drama/drama_model.hpp"
-#include "strata/drama/drama_serve.hpp"
-#include "strata/drama/drama_tower.hpp"
+#include "maya/drama/drama_forward.hpp"
+#include "maya/drama/drama_model.hpp"
+#include "maya/drama/drama_serve.hpp"
+#include "maya/drama/drama_tower.hpp"
 
 namespace {
 
-using namespace strata::drama;
+using namespace maya::drama;
 
 int usage() {
     std::puts("usage: maya-drama --check --model <backbone.gguf> --mmproj <mmproj.gguf> [--devs 0,1] [--layer-split 20] [--verify]\n"
@@ -155,11 +155,11 @@ bool write_codes(const std::string& path, const std::vector<int32_t>& codes, std
 }
 
 // .out: "DRO1", u32 n_rows, u32 n_embd, u32 n_out; per row n_embd f32 h (after output_norm), then n_out f32 logits
-int dump(strata::drama::DramaModel& m, const std::string& rows_path, const std::string& out_path, int ctx) {
+int dump(maya::drama::DramaModel& m, const std::string& rows_path, const std::string& out_path, int ctx) {
     std::vector<Row> rows;
     std::string err;
     if (!read_rows(rows_path, (uint32_t) m.geometry().n_embd, rows, err)) return fail(err);
-    strata::drama::DramaRunner r(m);
+    maya::drama::DramaRunner r(m);
     if (!r.init(ctx, err) || !setup_experts(r, err)) return fail(err);
     r.reset();
     FILE* f = std::fopen(out_path.c_str(), "wb");
@@ -569,7 +569,7 @@ int replay(DramaModel& m, const GenOpts& o) {
 } // namespace
 
 int main(int argc, char** argv) {
-    if (strata::drama::serve_requested(argc, argv)) return strata::drama::serve_main(argc, argv); // J6: the service, its own options
+    if (maya::drama::serve_requested(argc, argv)) return maya::drama::serve_main(argc, argv); // J6: the service, its own options
     bool check = false, verify = false, do_dump = false, do_gen = false, do_tdump = false, do_replay = false;
     int ctx = 4096;
     GenOpts go;
@@ -624,7 +624,7 @@ int main(int argc, char** argv) {
     go.out = out_path;
     go.ctx = ctx == 4096 ? 0 : ctx; // 0: sized by the mode
 
-    strata::drama::DramaModel m;
+    maya::drama::DramaModel m;
     std::string err;
     if (!m.load(model, mmproj, devs, split, err, check)) return fail(err); // only --check uploads the experts itself; the runners' pool owns them (J5)
     for (const auto& l : m.geometry().describe()) std::printf("INFO %s\n", l.c_str());

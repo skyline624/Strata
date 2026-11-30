@@ -7,7 +7,7 @@
 //           rope: GGML_ROPE_TYPE_NORMAL (adjacent pairs) on the first 64 dims, theta 1e7, position = row index, causal over every row so far
 //   x''   = x' + down(silu(gate(ln2 * rms(x'))) * up(...)),  x = out_norm * rms(x'')
 // Layers 0..3 take code0; layer 4 + ih takes the code the previous head gave (code0 for ih = 0) and its output feeds head ih (code ih + 1).
-#include "strata/drama/drama_tower.hpp"
+#include "maya/drama/drama_tower.hpp"
 
 #include <cuda_runtime.h>
 
@@ -20,7 +20,7 @@
 #include "drama_kernels.hpp"
 #include "drama_sampling.hpp"
 
-namespace strata::drama {
+namespace maya::drama {
 
 namespace {
 
@@ -375,4 +375,4 @@ std::vector<std::string> TowerRunner::report() const {
     return {b};
 }
 
-} // namespace strata::drama
+} // namespace maya::drama

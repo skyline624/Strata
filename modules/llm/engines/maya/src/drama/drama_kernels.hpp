@@ -10,7 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace strata::drama::k {
+namespace maya::drama::k {
 
 // out[r] = x[r] * rsqrt(mean(x[r]^2) + eps) * w   for `rows` independent vectors of n (in place allowed)
 void rmsnorm(cudaStream_t s, const float* x, const float* w, float* out, int n, int rows, float eps);
@@ -44,4 +44,4 @@ void gdn_delta(cudaStream_t s, float* S, const float* qkv, const float* alpha, c
                int n_head, int n_group);
 void gdn_outnorm(cudaStream_t s, float* o, const float* z, const float* w, int n_head, float eps);        // rms(o) * w * silu(z), in place
 
-} // namespace strata::drama::k
+} // namespace maya::drama::k

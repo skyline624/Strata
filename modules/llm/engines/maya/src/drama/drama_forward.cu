@@ -3,7 +3,7 @@
 // Layer (qwen35moe, llama.cpp src/models/qwen35moe.cpp): x += mix(rms(x) * attn_norm); x += ffn(rms(x) * post_attention_norm), where mix is
 // the gated delta-net (30 layers) or the full attention (every 4th) and ffn is softmax top-8 routed Q8_0 experts + a sigmoid-gated shared
 // expert.  One stream per device; the layers of a part run on its stream, the residual hops devices at the boundary.
-#include "strata/drama/drama_forward.hpp"
+#include "maya/drama/drama_forward.hpp"
 
 #include <cuda_runtime.h>
 
@@ -16,7 +16,7 @@
 
 #include "drama_kernels.hpp"
 
-namespace strata::drama {
+namespace maya::drama {
 
 namespace {
 
@@ -384,4 +384,4 @@ std::vector<std::string> DramaRunner::report() const {
     return v;
 }
 
-} // namespace strata::drama
+} // namespace maya::drama

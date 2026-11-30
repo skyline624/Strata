@@ -3,7 +3,7 @@
 // Every tensor goes to VRAM in its GGUF type, one arena per part (one cudaMalloc, 256-byte aligned sub-allocations).
 // The reads of a part run in their own thread through a pinned double buffer: the DMA of chunk i overlaps the page-in
 // of chunk i+1 from the mmap.
-#include "strata/drama/drama_model.hpp"
+#include "maya/drama/drama_model.hpp"
 
 #include <cuda_runtime.h>
 
@@ -18,7 +18,7 @@
 #include <tuple>
 #include <utility>
 
-namespace strata::drama {
+namespace maya::drama {
 
 namespace {
 
@@ -27,7 +27,9 @@ constexpr uint64_t kAlign = 256, kChunk = 64ull << 20, kCheckBytes = 4096;
 enum Cat { kExperts, kDense, kTower, kHead, kNCat };
 const char* const kCatName[kNCat] = {"experts", "dense", "tower", "head"};
 
+#if defined(__GNUC__) || defined(__clang__)
 std::string str(const char* fmt, ...) __attribute__((format(printf, 1, 2)));
+#endif
 std::string str(const char* fmt, ...) {
     char b[512];
     va_list ap;
@@ -42,20 +44,20 @@ double gib(uint64_t b) { return (double) b / (1024.0 * 1024 * 1024); }
 
 // ================================ geometry ================================
 
-bool DramaGeometry::from_gguf(const strata::GgufFile& bb, const strata::GgufFile& tw, DramaGeometry& o, std::string& err) {
-    const strata::MetaValue* arch = bb.get("general.architecture");
+bool DramaGeometry::from_gguf(const maya::GgufFile& bb, const maya::GgufFile& tw, DramaGeometry& o, std::string& err) {
+    const maya::MetaValue* arch = bb.get("general.architecture");
     if (!arch || arch->s != "qwen35moe") {
         err = "backbone architecture is '" + (arch ? arch->s : std::string("?")) + "', expected 'qwen35moe'";
         return false;
     }
-    const strata::MetaValue* pt = tw.get("clip.gen.audio.projector_type");
+    const maya::MetaValue* pt = tw.get("clip.gen.audio.projector_type");
     if (!pt || pt->s != "drama3_gen") {
         err = "mmproj clip.gen.audio.projector_type is '" + (pt ? pt->s : std::string("?")) + "', expected 'drama3_gen'";
         return false;
     }
     bool ok = true;
-    const auto num = [&](const strata::GgufFile& g, const char* key) -> double {
-        const strata::MetaValue* v = g.get(key);
+    const auto num = [&](const maya::GgufFile& g, const char* key) -> double {
+        const maya::MetaValue* v = g.get(key);
         if (!v || !v->is_num()) {
             if (ok) err = std::string("missing metadata ") + key;
             ok = false;
@@ -113,8 +115,8 @@ bool DramaGeometry::from_gguf(const strata::GgufFile& bb, const strata::GgufFile
     if (!err.empty()) return false;
 
     // per-layer kind
-    strata::MetaValue rec;
-    if (!bb.get_full("qwen35moe.attention.recurrent_layers", rec) || rec.type != strata::MetaType::ARRAY || rec.items.size() != (size_t) o.n_layer) {
+    maya::MetaValue rec;
+    if (!bb.get_full("qwen35moe.attention.recurrent_layers", rec) || rec.type != maya::MetaType::ARRAY || rec.items.size() != (size_t) o.n_layer) {
         err = "qwen35moe.attention.recurrent_layers missing or not one entry per layer";
         return false;
     }
@@ -127,10 +129,10 @@ bool DramaGeometry::from_gguf(const strata::GgufFile& bb, const strata::GgufFile
         }
     }
     // what only the tensors tell
-    const strata::TensorInfo* ow = bb.find("output.weight");
-    const strata::TensorInfo* qn = tw.find("a.gen.code.blk.0.attn_q_norm.weight");
-    const strata::TensorInfo* ce = tw.find("a.gen.code.embd.weight");
-    const strata::TensorInfo* ch = tw.find("a.gen.code.head.weight");
+    const maya::TensorInfo* ow = bb.find("output.weight");
+    const maya::TensorInfo* qn = tw.find("a.gen.code.blk.0.attn_q_norm.weight");
+    const maya::TensorInfo* ce = tw.find("a.gen.code.embd.weight");
+    const maya::TensorInfo* ch = tw.find("a.gen.code.head.weight");
     if (!ow || ow->shape.size() != 2) { err = "output.weight missing or not 2-D"; return false; }
     if (!qn || qn->shape.size() != 1) { err = "a.gen.code.blk.0.attn_q_norm.weight missing or not 1-D"; return false; }
     if (!ce || ce->shape.size() != 3 || ce->shape[1] != (uint64_t) kSemanticCount) { err = "a.gen.code.embd.weight missing or not [n_embd, 4096, n_codebooks]"; return false; }
@@ -160,7 +162,7 @@ std::vector<std::string> DramaGeometry::describe() const {
 // ================================ model ================================
 
 struct DramaModel::Impl {
-    std::unique_ptr<strata::GgufFile> bb, tw;
+    std::unique_ptr<maya::GgufFile> bb, tw;
     struct Part {
         int dev = 0, l0 = 0, l1 = 0;
         uint8_t* base = nullptr;
@@ -279,14 +281,14 @@ bool DramaModel::load(const std::string& backbone_path, const std::string& mmpro
     const auto t0 = clk::now();
     Impl& m = *m_;
     try {
-        m.bb.reset(new strata::GgufFile(backbone_path));
-        m.tw.reset(new strata::GgufFile(mmproj_path));
-        const strata::GgufFile &bb = *m.bb, &tw = *m.tw;
+        m.bb.reset(new maya::GgufFile(backbone_path));
+        m.tw.reset(new maya::GgufFile(mmproj_path));
+        const maya::GgufFile &bb = *m.bb, &tw = *m.tw;
         if (!DramaGeometry::from_gguf(bb, tw, g_, err)) return false;
         const DramaGeometry& g = g_;
 
         // semantic ids are not in the metadata: the tokenizer must agree with the constants
-        strata::MetaValue toks;
+        maya::MetaValue toks;
         if (!bb.get_full("tokenizer.ggml.tokens", toks) || toks.items.size() < (size_t) kSemanticBegin + kSemanticCount) {
             err = "tokenizer.ggml.tokens missing or shorter than the semantic range end " + std::to_string(kSemanticBegin + kSemanticCount);
             return false;
@@ -296,7 +298,7 @@ bool DramaModel::load(const std::string& backbone_path, const std::string& mmpro
             err = "tokens[" + std::to_string(kSemanticBegin) + "] is '" + t_first + "' and tokens[" + std::to_string(kSemanticBegin + kSemanticCount - 1) + "] is '" + t_last + "', not <|semantic:0|> .. <|semantic:4095|>";
             return false;
         }
-        if (const strata::MetaValue* eos = bb.get("tokenizer.ggml.eos_token_id"); eos && eos->u != (uint64_t) kEosId) {
+        if (const maya::MetaValue* eos = bb.get("tokenizer.ggml.eos_token_id"); eos && eos->u != (uint64_t) kEosId) {
             err = "tokenizer.ggml.eos_token_id is " + std::to_string(eos->u) + ", expected " + std::to_string(kEosId);
             return false;
         }
@@ -320,10 +322,10 @@ bool DramaModel::load(const std::string& backbone_path, const std::string& mmpro
 
         // ---- plan: check every tensor, give it an arena offset ----
         uint64_t checked = 0;
-        const auto chk = [&](const strata::GgufFile& f, const std::string& name, uint32_t type, std::vector<uint64_t> shape) -> const strata::TensorInfo& {
-            const strata::TensorInfo* t = f.find(name);
+        const auto chk = [&](const maya::GgufFile& f, const std::string& name, uint32_t type, std::vector<uint64_t> shape) -> const maya::TensorInfo& {
+            const maya::TensorInfo* t = f.find(name);
             if (!t) throw std::runtime_error("tensor " + name + " is missing");
-            if (t->type != type) throw std::runtime_error("tensor " + name + " is " + t->type_name() + ", expected " + strata::ggml_type_name(type));
+            if (t->type != type) throw std::runtime_error("tensor " + name + " is " + t->type_name() + ", expected " + maya::ggml_type_name(type));
             if (t->shape != shape) {
                 std::string a, b;
                 for (auto d : t->shape) a += (a.empty() ? "" : ",") + std::to_string(d);
@@ -331,16 +333,16 @@ bool DramaModel::load(const std::string& backbone_path, const std::string& mmpro
                 throw std::runtime_error("tensor " + name + " has shape [" + a + "], expected [" + b + "]");
             }
             int el = 0, by = 0;
-            if (!strata::block_geometry(type, el, by) || t->shape[0] % (uint64_t) el) throw std::runtime_error("tensor " + name + ": row length not a whole number of blocks");
+            if (!maya::block_geometry(type, el, by) || t->shape[0] % (uint64_t) el) throw std::runtime_error("tensor " + name + ": row length not a whole number of blocks");
             const uint64_t bytes = t->elements() / (uint64_t) el * (uint64_t) by;
             if (f.data_start() + t->offset + bytes > f.file_size())
                 throw std::runtime_error("tensor " + name + " ends past the end of the file (" + std::to_string(f.data_start() + t->offset + bytes) + " > " + std::to_string(f.file_size()) + ")");
             ++checked;
             return *t;
         };
-        const auto bytes_of = [&](const strata::TensorInfo& t) {
+        const auto bytes_of = [&](const maya::TensorInfo& t) {
             int el = 0, by = 0;
-            strata::block_geometry(t.type, el, by);
+            maya::block_geometry(t.type, el, by);
             return t.elements() / (uint64_t) el * (uint64_t) by;
         };
         const auto alloc = [&](int part, Cat cat, uint64_t bytes) {
@@ -350,8 +352,8 @@ bool DramaModel::load(const std::string& backbone_path, const std::string& mmpro
             p.cat[cat] += bytes;
             return off;
         };
-        const auto add = [&](const strata::GgufFile& f, int part, Cat cat, const std::string& name, uint32_t type, std::vector<uint64_t> shape, DTensor& dst, int n_expert = 0) {
-            const strata::TensorInfo& t = chk(f, name, type, std::move(shape));
+        const auto add = [&](const maya::GgufFile& f, int part, Cat cat, const std::string& name, uint32_t type, std::vector<uint64_t> shape, DTensor& dst, int n_expert = 0) {
+            const maya::TensorInfo& t = chk(f, name, type, std::move(shape));
             const uint64_t bytes = bytes_of(t), off = alloc(part, cat, bytes);
             dst.bytes = bytes;
             m.fixes.push_back({&dst, part, off});
@@ -408,7 +410,7 @@ bool DramaModel::load(const std::string& backbone_path, const std::string& mmpro
         {
             const int last = n - 1;
             add(bb, last, kHead, "output_norm.weight", kF32, {E}, head_.output_norm);
-            const strata::TensorInfo& ow = chk(bb, "output.weight", kBF16, {E, (uint64_t) g.n_vocab});
+            const maya::TensorInfo& ow = chk(bb, "output.weight", kBF16, {E, (uint64_t) g.n_vocab});
             const uint64_t row = E * 2, rows = 1 + (uint64_t) kSemanticCount, off = alloc(last, kHead, rows * row);
             const uint8_t* src = bb.tensor_data(ow);
             head_.lm_head.bytes = rows * row;
@@ -549,4 +551,4 @@ std::vector<std::string> DramaModel::report() const {
     return v;
 }
 
-} // namespace strata::drama
+} // namespace maya::drama

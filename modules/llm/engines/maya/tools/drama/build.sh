@@ -17,13 +17,13 @@ RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-ins
 DOCKERFILE
 fi
 
-# STRATA_NATIVE_EXPERTS=OFF: maya-drama links no ggml (the default targets' CPU experts), so llama.cpp is not fetched
+# MAYA_NATIVE_EXPERTS=OFF: maya-drama links no ggml (the default targets' CPU experts), so llama.cpp is not fetched
 docker run --rm --cpus "$CPUS" --memory "$MEMORY" --pids-limit 4096 --user "$(id -u):$(id -g)" \
   -e HOME=/tmp/build-home -e ARCH="$ARCH" -e WERROR="$WERROR" -e JOBS="$CPUS" \
   -v "$ENGINE":"$ENGINE" -w "$ENGINE" --entrypoint /bin/sh "$IMAGE" -c '
   set -eu; mkdir -p "$HOME"
-  cmake -G Ninja -S . -B build-drama -DCMAKE_BUILD_TYPE=Release -DSTRATA_ENABLE_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=$ARCH \
-    -DSTRATA_NATIVE_EXPERTS=OFF -DSTRATA_BUILD_TESTS=OFF -DSTRATA_WERROR=$WERROR -DCMAKE_CUDA_COMPILER=/usr/local/cuda/bin/nvcc \
+  cmake -G Ninja -S . -B build-drama -DCMAKE_BUILD_TYPE=Release -DMAYA_ENABLE_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=$ARCH \
+    -DMAYA_NATIVE_EXPERTS=OFF -DMAYA_BUILD_TESTS=OFF -DMAYA_WERROR=$WERROR -DCMAKE_CUDA_COMPILER=/usr/local/cuda/bin/nvcc \
     -DCUDAToolkit_ROOT=/usr/local/cuda-13.0
   cmake --build build-drama --target maya-drama -j "$JOBS"
   # the CUDA runtime libraries it links, which the host does not have (the driver supplies libcuda only)

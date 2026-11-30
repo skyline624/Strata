@@ -18,7 +18,7 @@
 #define DRAMA_HD
 #endif
 
-namespace strata::drama {
+namespace maya::drama {
 
 enum class SamplingMode { Official, Llama };
 
@@ -200,4 +200,4 @@ private:
     std::deque<int> hist_;
 };
 
-} // namespace strata::drama
+} // namespace maya::drama

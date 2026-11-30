@@ -1,12 +1,12 @@
 # Maya (GLM-5.3-Flash, Maya-S24 IQ2_XXS_S) behind the gRPC adapter serve/grpc_adapter.py. Needs both cards.
-# Install once (v1.1.56 ships no venv; requirements.txt is Maya's own PY_PACKAGES, pinned):
+# Install once (the artifact ships no venv; requirements.txt is Maya's own PY_PACKAGES, pinned):
 #   python3 -m venv .venv && .venv/bin/pip install -r requirements.txt -e ../../../../engines/python-sdk
 # The binaries build/maya and build/maya-vision (images) come from scripts/build.sh (README.serveur-ia.md); the pack under {dataDir}/maya-s24/pack is made from the GGUF files by
-# Maya's own tools. Revision = head of "main" on 2026-11-16 (the files match the hashes in maya.py).
-# Profile "game": same engine with a 65536-token context and 6 GiB of VRAM kept free (measured: about 18.3 GB per card).
+# Maya's own tools. The model files retain their pinned revision across engine updates.
+# Profile "game": 65536-token context and 6 GiB VRAM reserve; figures below were measured on v1.1.56.
 id: maya
 module: llm
-version: 1.1.56
+version: 1.1.86
 runtime:
   kind: python-venv
   command:
@@ -24,7 +24,7 @@ runtime:
   workingDir: "{engineDir}"
   env:
     # One CPU reserve for both GPUs (bench 2026-10-29: 22.1 tok/s against 21.2).
-    STRATA_GLM_CPU_SHARED: "1"
+    MAYA_GLM_CPU_SHARED: "1"
 requirements:
   gpus: { min: 2, max: 2 }
   vramMibPerGpu: 22900   # measured on 2x RTX 3090, normal profile (game: about 18300)

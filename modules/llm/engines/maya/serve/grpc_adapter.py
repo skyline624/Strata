@@ -34,7 +34,8 @@ class MayaBridge(LlmBridge):
         return self.svc
 
     def _chat(self, svc, req):
-        return openai_to_messages(req, deepseek=getattr(svc.template, "deepseek", False))
+        return openai_to_messages(req, deepseek=getattr(svc.template, "deepseek", False),
+                                  glm_dsa=getattr(svc.template, "glm_dsa", False))
 
     def events(self, request, cancel):
         svc = self._service()
@@ -50,8 +51,9 @@ class MayaBridge(LlmBridge):
         except RuntimeError as e:   # the engine is starting, restarting or gone
             raise EngineNotReady(str(e)) from e
         if kw.get("_prefill"):   # a required tool call starts the answer
-            req = {**req, "_prefill": kw["_prefill"]}
-        req = {**req, "_blocked": kw.get("_blocked"), "_think_resume": kw.get("_think_resume")}
+            req = {**req, "_prefill": kw["_prefill"], "_starts": kw.get("_starts")}
+        req = {**req, "_blocked": kw.get("_blocked"), "_think_resume": kw.get("_think_resume"),
+               "_think_max": kw.get("_think_max"), "_think_after": kw.get("_think_after")}
         return with_prompt_tokens(svc.run(ids, thinking, tools, max_new, req, cancel), len(ids))
 
     def count(self, request):

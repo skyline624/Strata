@@ -5,7 +5,7 @@
 
 #include <cfloat>
 
-namespace strata::drama::k {
+namespace maya::drama::k {
 
 namespace {
 
@@ -364,4 +364,4 @@ void gdn_delta(cudaStream_t s, float* S, const float* qkv, const float* alpha, c
 }
 void gdn_outnorm(cudaStream_t s, float* o, const float* z, const float* w, int n_head, float eps) { gdn_outnorm_k<<<n_head, kS, 0, s>>>(o, z, w, eps); }
 
-} // namespace strata::drama::k
+} // namespace maya::drama::k
