@@ -73,7 +73,7 @@ public sealed partial class EngineSupervisor : IEngineSupervisor, IAsyncDisposab
         Directory.CreateDirectory(socketDir);
         var socket = Path.Combine(socketDir, $"{engineId}-{Guid.NewGuid().ToString("N")[..8]}.sock");
         var instance = new EngineInstance(engineId, profile, gpuIndexes, socket);
-        var process = new Process { StartInfo = BuildStartInfo(manifest, profile, gpuIndexes, socket, instance.Id, modelsJson), EnableRaisingEvents = true };
+        var process = new Process { StartInfo = BuildStartInfo(manifest, profile, gpuIndexes, socket, instance.Id, modelsJson, modelId), EnableRaisingEvents = true };
         var run = new Running(instance, manifest, process);
         process.OutputDataReceived += (_, e) => OnLine(run, e.Data, LogLevel.Information);
         process.ErrorDataReceived += (_, e) => OnLine(run, e.Data, LogLevel.Warning);
@@ -375,7 +375,7 @@ public sealed partial class EngineSupervisor : IEngineSupervisor, IAsyncDisposab
         return null;
     }
 
-    private ProcessStartInfo BuildStartInfo(EngineManifest manifest, string profile, IReadOnlyList<int> gpus, string socket, Guid instanceId, string? modelsJson)
+    private ProcessStartInfo BuildStartInfo(EngineManifest manifest, string profile, IReadOnlyList<int> gpus, string socket, Guid instanceId, string? modelsJson, string? modelId)
     {
         var dataDir = Path.GetFullPath(_options.DataDir);
         var modelsDir = string.IsNullOrEmpty(_options.ModelsDir) ? Path.Combine(dataDir, "models") : _options.ModelsDir;
@@ -429,6 +429,10 @@ public sealed partial class EngineSupervisor : IEngineSupervisor, IAsyncDisposab
         psi.Environment["SERVEURIA_ENGINE_ID"] = manifest.Id;
         psi.Environment["SERVEURIA_INSTANCE_ID"] = instanceId.ToString("N");
         psi.Environment["SERVEURIA_PROFILE"] = profile;
+        if (modelId is { Length: > 0 })
+        {
+            psi.Environment["SERVEURIA_MODEL_ID"] = modelId;
+        }
         psi.Environment["SERVEURIA_SOCKET"] = socket;
         psi.Environment["SERVEURIA_DATA_DIR"] = dataDir;
         psi.Environment["SERVEURIA_MODELS_DIR"] = modelsDir;

@@ -1543,7 +1543,7 @@ struct Model::Impl {
     };
     std::unique_ptr<EgAhead> eg_pre;
     std::vector<uint8_t> eg_q6k;   // Engram layer li's row format: 1 ggml Q6_K (superblocks of 256), 2 IQ4_NL (blocks of
-                                   // 32), 0 FP8
+                                   // 32), 3 Q5_K (superblocks of 256), 4 Q3_K (Sakura's, superblocks of 256), 0 FP8
     std::atomic<int64_t> eg_rows_n{0}, eg_hits_n{0}, eg_reads_n{0}, eg_wait_ns{0}, eg_io_ns{0};
     std::atomic<int64_t> eg_pf_rows_n{0}, eg_pf_hits_n{0}, eg_pf_reads_n{0}, eg_pf_wait_ns{0}, eg_pf_io_ns{0};
     uint16_t* h_emb = nullptr;        // the window's embedding rows
@@ -4753,7 +4753,7 @@ struct Model::Impl {
                 for (int li = 0; li < pk.eg_layers; ++li) {
                     const Tensor* tw = pk.get("layers." + std::to_string(g.eg_layers[(size_t) li]) + ".engram.embed.weight");
                     if (tw == nullptr || (tw->dtype != "Q6_K" && tw->dtype != "Q5_K" && tw->dtype != "IQ4_NL" &&
-                                          tw->dtype != "MXFP8" && tw->dtype != "F8_E4M3")) {
+                                          tw->dtype != "Q3_K" && tw->dtype != "MXFP8" && tw->dtype != "F8_E4M3")) {
                         err = "Engram RAM: unsupported table type"; return false;
                     }
                     if (!eg_io.pin_range(paths[(size_t) tw->file], tw->file, tw->off, tw->bytes, err)) return false;
@@ -4775,17 +4775,28 @@ struct Model::Impl {
                 const Tensor* tw = pk.get("layers." + std::to_string(g.eg_layers[(size_t) li]) + ".engram.embed.weight");
                 const bool q6k = tw != nullptr && tw->dtype == "Q6_K", iq4 = tw != nullptr && tw->dtype == "IQ4_NL";
                 const bool q5k = tw != nullptr && tw->dtype == "Q5_K";   // (unsloth's UD-IQ2_XXS, UD-Q2_K_XL)
-                if (((q6k || q5k) && pk.eg_hd % 256 != 0) || (iq4 && pk.eg_hd % 32 != 0)) {
+                const bool q3k = tw != nullptr && tw->dtype == "Q3_K";   // (Sakura's repack of the tables, one 110-byte
+                                                                         // superblock a 256 values, its scales inside)
+                if (((q6k || q5k || q3k) && pk.eg_hd % 256 != 0) || (iq4 && pk.eg_hd % 32 != 0)) {
                     err = "Engram layer " + std::to_string(g.eg_layers[(size_t) li]) + ": " + tw->dtype + " rows of " +
                           std::to_string(pk.eg_hd) + " values (not whole blocks)";
                     return false;
                 }
-                if (tw != nullptr && !q6k && !q5k && !iq4 && tw->dtype != "MXFP8" && tw->dtype != "F8_E4M3") {
+                if (tw != nullptr && !q6k && !q5k && !iq4 && !q3k && tw->dtype != "MXFP8" && tw->dtype != "F8_E4M3") {
                     err = "Engram layer " + std::to_string(g.eg_layers[(size_t) li]) + ": tables in " + tw->dtype +
-                          " (the engine reads Q6_K, Q5_K, IQ4_NL, MXFP8 or FP8)";
+                          " (the engine reads Q6_K, Q5_K, IQ4_NL, Q3_K, MXFP8 or FP8)";
                     return false;
                 }
-                eg_q6k.push_back(q6k ? 1 : iq4 ? 2 : q5k ? 3 : 0);
+                if (q3k && tw->shape.size() == 2) {   // (the repack's payload: whole 110-byte rows, nothing beside them)
+                    const uint64_t want = (uint64_t) tw->shape[0] * eg_block_row_bytes(4, pk.eg_hd);
+                    if (tw->bytes != want) {
+                        err = "Engram layer " + std::to_string(g.eg_layers[(size_t) li]) + ": Q3_K payload of " +
+                              std::to_string(tw->bytes) + " bytes, " + std::to_string(want) + " for " +
+                              std::to_string(tw->shape[0]) + " rows";
+                        return false;
+                    }
+                }
+                eg_q6k.push_back(q6k ? 1 : iq4 ? 2 : q5k ? 3 : q3k ? 4 : 0);
             }
             if (o.verbose)
                 std::fprintf(stderr, "ds4: Engram rows read on %d threads, issued with the tokens, collected before "
@@ -11112,7 +11123,8 @@ struct Model::Impl {
         const Tensor* ts = pk.get(P + "scale");
         const bool mx8 = tw->dtype == "MXFP8";   // (a GGUF: the scales between the codes, one per 32)
         const int bfmt = eg_q6k[(size_t) li];        // (a GGUF's block rows, their scales inside: 1 Q6_K superblocks
-                                                     //  of 256, 2 IQ4_NL blocks of 32, 3 Q5_K superblocks of 256)
+                                                     //  of 256, 2 IQ4_NL blocks of 32, 3 Q5_K superblocks of 256,
+                                                     //  4 Q3_K (Sakura's) superblocks of 256)
         std::unordered_map<uint64_t, int> first;   // a row this batch reads already -> its read
         if (!defer_dups) first.reserve((size_t) T * cols);
         int64_t hits = 0;

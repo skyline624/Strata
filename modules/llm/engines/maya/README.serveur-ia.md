@@ -64,6 +64,32 @@ python3 tools/vision/glm5next_mmproj.py --ckpt <dir with config.json, processor_
    (it hashes all the files again; downloading instead would fetch the GGUFs again).
 5. Stop the idle Maya instance (`POST /api/scheduler/instances/{id}/stop`); the next request starts it with the encoder.
 
+## DeepSeek-V4.1-Flash (Maya-XS IQ1_S) and the Sakura Q3_K patch
+
+A second model on the same engine: `deepseek-v4.1-flash-maya-xs` runs on `build/maya-ds4` with `config/maya-ds4-xs.json`
+(the adapter picks it by `SERVEURIA_MODEL_ID`, which the supervisor sets from the started model; it falls back to
+`SERVEURIA_MODELS_JSON` for a brain predating that variable: an unimported model gets none and glm's names glm). The downloaded model
+(`peasantsmith/DeepSeek-V4.1-Flash-1017-Maya-GGUF`, revision `c273fcbdd…`) keeps the official layout and metadata but its
+Engram tables (shards 4-5) are **Sakura's repack in Q3_K** (110 bytes per 256-value row, ggml type 11) instead of Maya's
+Q6_K ones (210 bytes), and stock maya-ds4 refuses Q3_K. The patch, adapted from the Sakura patch for maya v1.1.22 to
+1.1.86's fmt-based engram decode (`fmt == 4`), is ours, on top of the untouched subtree:
+
+- `src/ds4/ds4_q6k.cuh` — `q3k_value()` (a Q3_K superblock of 256, same values as ggml's `dequantize_row_q3_K`) and the
+  `fmt == 4` branches in `eg_block_value` / `eg_block_row_bytes`;
+- `src/ds4/ds4_model.cu` — accepts `Q3_K` for the RAM tables and the EgBatch validation, `eg_q6k` gets `4`;
+- `src/ds4/ds4_packinfo.cpp` — the pack reader accepts `Q3_K`.
+
+The pack (`tools/ds4/pack_gguf.py --model <the Maya-XS dir> --drafter <dir>/dspark/dspark-xs2.json`, then rewrite
+`model_dir` in `ds4.txt` to the container path `/models/deepseek-v4.1-flash-maya-xs/Maya-XS`) references the five shards in
+place (nothing copied; the drafter `dspark/dspark-xs2.bin`, 4.25 GB, sits beside `Maya-XS/`). The engine manifest lists the
+official hashes for shards 1-3 and the Sakura ones for 4-5, so import the model by `fileMap` — downloading would fetch the
+Q6_K pair. Import (and the manifest itself) need a brain restart to show up.
+
+Measured 2026-11-30 (2x RTX 3090, context 262144): READY in 146.8 s; VRAM 22.8/23.7 GB; RSS 80 GB; a 150,878-token
+prompt read in 2.6 s (103.5 tok/s, 150,605 reused from the KV prefix cache); 22.0 tok/s generating with DSpark (275 of
+394 drafts kept, 67-96% acceptance by position), expert cache 79.1% hit. The Q3_K Engram tables load with no reader
+message beyond the warnings.
+
 ## Run by hand (what the brain does) and smoke test
 
 ```sh

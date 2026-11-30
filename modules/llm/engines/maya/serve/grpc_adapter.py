@@ -74,6 +74,8 @@ def main(argv=None) -> int:
     ap.add_argument("--engine-id", default=None)
     ap.add_argument("--profile", default=None)   # informational: the profile's args are already in --config
     ap.add_argument("--config", help="JSON config template; {engineDir} {modelsDir} {dataDir} are expanded")
+    ap.add_argument("--ds4-config", help="the config for DeepSeek-V4.1 (build/maya-ds4): used instead of --config when "
+                                         "the brain started this instance for the deepseek model (SERVEURIA_MODEL_ID)")
     ap.add_argument("--models-dir", default="")
     ap.add_argument("--data-dir", default=None)
     a, rest = ap.parse_known_args(argv)
@@ -95,8 +97,17 @@ def main(argv=None) -> int:
     if a.config:
         data = a.data_dir or tempfile.mkdtemp(prefix="serveur-ia-")
         values = {"engineDir": str(Path(__file__).resolve().parents[1]), "modelsDir": a.models_dir, "dataDir": data}
+        # The brain's started model decides (one engine serves two: glm-5.3-flash here, deepseek on build/maya-ds4).
+        chosen = a.config
+        # SERVEURIA_MODEL_ID comes from the supervisor. The fallback covers a brain predating it: an unimported model
+        # gets no SERVEURIA_MODELS_JSON at all, and an imported one has the model id in its file name (glm's always
+        # names glm, so the absence only means deepseek here).
+        models_json = os.environ.get("SERVEURIA_MODELS_JSON", "")
+        if a.ds4_config and (os.environ.get("SERVEURIA_MODEL_ID", "").startswith("deepseek-v4.1-flash")
+                             or "deepseek" in os.path.basename(models_json) or not models_json):
+            chosen = a.ds4_config
         rendered = Path(data) / "config" / f"{a.engine_id or "maya"}.json"
-        args += ["--config", render_config(a.config, str(rendered), values, os.environ.get("CUDA_VISIBLE_DEVICES"))]
+        args += ["--config", render_config(chosen, str(rendered), values, os.environ.get("CUDA_VISIBLE_DEVICES"))]
     return run_hosted(lambda: server.main(args + rest), socket_path=a.socket, engine_id=a.engine_id,
                       version=server.MAYA_VERSION or "unknown", bridge=bridge, state=state)
 

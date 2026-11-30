@@ -146,16 +146,37 @@ inline void q6k_values(const uint8_t* b, float* y) {
         }
 }
 
-// value e of an Engram row in format fmt (1 Q6_K, 2 IQ4_NL, 3 Q5_K; the row's blocks from its start)
+// one value of a Maya Q3_K superblock (256 values, 110 bytes: ql[96] the low 2 bits of 4 values a byte, scales[8] a
+// 16-value group's low nibble, scales2[4] the group's high 2 bits, d F16), as the Sakura repack of the Engram tables
+// holds them - the same values ggml's dequantize_row_q3_K computes (its reference: llama.cpp
+// c7fc5094179bf8a9c73c18593db714f8da41a402), with Maya's 256-value rows and no type relabelling.
+constexpr int kQ3kBytes = 110;
+
+__device__ __forceinline__ float q3k_value(const uint8_t* __restrict__ b, int i) {
+    const int group = i >> 4;
+    const int packed = b[96 + (group & 7)];
+    const int low = group < 8 ? packed & 15 : packed >> 4;
+    const int high = (b[104 + (group & 3)] >> (2 * (group >> 2))) & 3;
+    const int scale = (low | (high << 4)) - 32;
+    const int qlow = (b[32 + (i >> 7) * 32 + (i & 31)] >> (2 * ((i & 127) >> 5))) & 3;
+    const int q = qlow - ((b[i & 31] & (1 << (i >> 5))) ? 0 : 4);
+    const float d = __half2float(__ushort_as_half((unsigned short) (b[108] | (b[109] << 8))));
+    return __fmul_rn(__fmul_rn(d, (float) scale), (float) q);
+}
+
+// value e of an Engram row in format fmt (1 Q6_K, 2 IQ4_NL, 3 Q5_K, 4 Q3_K; the row's blocks from its start)
 __device__ __forceinline__ float eg_block_value(const uint8_t* __restrict__ row, int e, int fmt) {
     return fmt == 1   ? q6k_value(row + (size_t) (e / 256) * kQ6kBytes, e % 256)
            : fmt == 3 ? q5k_value(row + (size_t) (e / 256) * kQ5kBytes, e % 256)
+           : fmt == 4 ? q3k_value(row + (size_t) (e / 256) * kQ3kBytes, e % 256)
                       : iq4nl_value(row + (size_t) (e / 32) * kIq4nlBytes, e % 32);
 }
 
 // the bytes of an Engram row of hd values in a GGUF block format (fmt as above), its scales inside
 inline uint32_t eg_block_row_bytes(int fmt, int hd) {
-    return (uint32_t) (fmt == 1 ? hd / 256 * kQ6kBytes : fmt == 3 ? hd / 256 * kQ5kBytes : hd / 32 * kIq4nlBytes);
+    return (uint32_t) (fmt == 1 ? hd / 256 * kQ6kBytes : fmt == 3 ? hd / 256 * kQ5kBytes
+                                                                 : fmt == 4 ? hd / 256 * kQ3kBytes
+                                                                            : hd / 32 * kIq4nlBytes);
 }
 
 }  // namespace maya::ds4
