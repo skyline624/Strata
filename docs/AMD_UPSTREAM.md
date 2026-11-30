@@ -1,13 +1,13 @@
 # Shared AMD backport audit
 
-Compared Maya v1.0.4 (`70e0746`) plus this branch's GLM HIP port with Strata
+Compared Maya v1.0.4 (`70e0746`) plus this branch's GLM HIP port with the upstream engine
 [`d5ea713`](https://github.com/Niko1221/Strata/tree/d5ea7133741e67743c0e886bb426c0ce8d69cf6c).
 The publication fixes below were merged in v1.0.7 (#2). Broader backend
 updates require their own GLM validation.
 
 ## Publication fixes applied
 
-Strata [issue #697](https://github.com/Niko1221/Strata/issues/697) reports that
+Upstream [issue #697](https://github.com/Niko1221/Strata/issues/697) reports that
 the mapped-memory doorbell store can remain invisible to the CPU until stream
 synchronization on gfx1201. Upstream uses a volatile ring store and a HIP-only
 `__threadfence_system()` after the store in both shared doorbell kernels.
@@ -37,8 +37,8 @@ See [AMD_RDNA4.md](AMD_RDNA4.md) for build and validation commands.
 | Shared component | Upstream change and integration requirement |
 | --- | --- |
 | `cmake/hip_backend.cmake` | Applied: upstream architecture lists, semicolon/space parsing, and compiled architecture metadata. Normalization also removes empty entries and duplicates before compiler use. |
-| `src/core/device.cu` and `include/strata/core/device.hpp` | Applied: exact base-architecture checks against the compiled list, wave32 check, and actual/build architecture diagnostics. Broader upstream device-list helpers are separate. |
-| `include/strata/hip_compat/` | Use the upstream headers as the base, retaining Maya's GLM mappings for occupancy, stream legacy, profiling, SGEMM/batched SGEMM, error codes and `__grid_constant__`. Replacing them without those additions breaks GLM compilation. |
+| `src/core/device.cu` and `include/maya/core/device.hpp` | Applied: exact base-architecture checks against the compiled list, wave32 check, and actual/build architecture diagnostics. Broader upstream device-list helpers are separate. |
+| `include/maya/hip_compat/` | Use the upstream headers as the base, retaining Maya's GLM mappings for occupancy, stream legacy, profiling, SGEMM/batched SGEMM, error codes and `__grid_constant__`. Replacing them without those additions breaks GLM compilation. |
 | `intrinsics.hpp` | Applied: upstream RDNA4 dot4 guard, byte permutation, SWAR byte operations and older-HIP warp synchronization. Packed-byte and GLM reference checks pass on both discrete cards. |
 | AMD setup detection | Applied: gfx1201 eligibility and fallback name; Maya uses the shared supported-architecture list. Unified-memory detection and wider installer helper consolidation are separate. |
 | hipBLASLt table loader and tables | Added upstream gfx1201 tables for versions 100202/100500. The loader keeps its architecture/version checks. Maya's GLM prompt projections now reuse that loader with separate per-architecture GLM tables. |
@@ -59,13 +59,13 @@ with them.
 
 ## Compiler and model boundaries
 
-Strata [issue #1180](https://github.com/Niko1221/Strata/issues/1180) concerns
+Upstream [issue #1180](https://github.com/Niko1221/Strata/issues/1180) concerns
 its fused native expert prompt kernel and `waves_per_eu(8)`. That source is
 absent from Maya, and no such setting was found in Maya's source tree. It is
 not a reason to disable Maya's different GLM kernels without evidence.
 The synthetic GPU checks do not establish full-model quantized-expert
 or draft verification correctness. The first real request remains necessary.
 
-Strata [issue #1389](https://github.com/Niko1221/Strata/issues/1389) measures
+Upstream [issue #1389](https://github.com/Niko1221/Strata/issues/1389) measures
 Qwen prompt performance. Its profiling and tuning method is useful once GLM
 runs; its token rates are not Maya benchmarks.

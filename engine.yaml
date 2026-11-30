@@ -1,0 +1,50 @@
+# Maya (GLM-5.3-Flash, Maya-S24 IQ2_XXS_S) behind the gRPC adapter serve/grpc_adapter.py. Needs both cards.
+# Install once (the artifact ships no venv; requirements.txt is Maya's own PY_PACKAGES, pinned):
+#   python3 -m venv .venv && .venv/bin/pip install -r requirements.txt -e ../../../../engines/python-sdk
+# The binaries build/maya and build/maya-vision (images) come from scripts/build.sh (README.serveur-ia.md); the pack under {dataDir}/maya-s24/pack is made from the GGUF files by
+# Maya's own tools. The model files retain their pinned revision across engine updates.
+# Profile "game": 65536-token context and 6 GiB VRAM reserve; figures below were measured on v1.1.56.
+id: maya
+module: llm
+version: 1.1.86
+runtime:
+  kind: python-venv
+  command:
+    - "{engineDir}/.venv/bin/python"
+    - "-m"
+    - "serve.grpc_adapter"
+    - "--socket"
+    - "{socket}"
+    - "--config"
+    - "{engineDir}/config/maya-s24.json"
+    - "--models-dir"
+    - "{modelsDir}"
+    - "--data-dir"
+    - "{dataDir}"
+  workingDir: "{engineDir}"
+  env:
+    # One CPU reserve for both GPUs (bench 2026-10-29: 22.1 tok/s against 21.2).
+    MAYA_GLM_CPU_SHARED: "1"
+requirements:
+  gpus: { min: 2, max: 2 }
+  vramMibPerGpu: 22900   # measured on 2x RTX 3090, normal profile (game: about 18300)
+  hostRamMib: 65536   # measured: 61 GB of RAM lost on the host (the process maps about 65 GB)
+  minComputeCapability: "8.6"
+  startupTimeoutSeconds: 1200  # 126-131 s warm, 553 s seen cold on 2026-11-16 (under investigation)
+  idleTimeoutSeconds: 0        # stay loaded; another engine needing the GPUs still evicts it
+profiles:
+  normal:
+    args: []
+  game:
+    args: ["--config", "{engineDir}/config/maya-s24.game.json"]
+models:
+  - id: glm-5.3-flash
+    repo: peasantsmith/GLM-5.3-Flash-Maya-GGUF
+    revision: 5ca1df1d2436bd1ab270b169c5ea6c47aad23641
+    license: { id: mit, url: "https://opensource.org/license/mit" }
+    files:
+      - { path: Maya-S24/GLM-5.3-Flash-Maya-S24-IQ2_XXS_S-00001-of-00003.gguf, bytes: 46886573024, sha256: 8ebd5c74bcf65ece2a8699b7b6fd2b8d177f350ed252cee252fdd99b86a0138c }
+      - { path: Maya-S24/GLM-5.3-Flash-Maya-S24-IQ2_XXS_S-00002-of-00003.gguf, bytes: 46982144736, sha256: 4bd445da3a0128a9c5b32228c924e0a622aa4a132c7a8dc9a2c207a4beea8e34 }
+      - { path: Maya-S24/GLM-5.3-Flash-Maya-S24-IQ2_XXS_S-00003-of-00003.gguf, bytes: 832958464, sha256: a6fd4e88007ac49b431c7d02be34e43ab7a09224d53a0c52782327613cb41917 }
+      - { path: vision/mmproj-GLM-5.3-Flash-F16.gguf, bytes: 1128046944, sha256: 3627575df16bd152db0f3fd7e488d270b33f3a9e6c7fa3b1b8ac381faafde882 }
+      - { path: vision/GLM-5.3-Flash-vocab.gguf, bytes: 9426880, sha256: 8f53cb1bd2e631c14ef413e3284735d9e53f3c508d07a6f609e705b487105912 }
