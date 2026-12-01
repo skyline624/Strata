@@ -1,7 +1,0 @@
-services:
-  serveur-ia:
-    environment:
-      SERVEURIA_OSINT__NATIVESPIDERFOOT: "true"
-      SERVEURIA_Osint__SpiderFootUrl: http://127.0.0.1:15001
-    volumes:
-      - ${SERVEURIA_HOME:?}/module-runtimes/sockets:/run/studio-modules:ro

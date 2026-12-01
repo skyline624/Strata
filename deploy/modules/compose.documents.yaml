@@ -1,8 +1,0 @@
-services:
-  serveur-ia:
-    environment:
-      SERVEURIA_OSINT__NATIVEDOCUMENTS: "true"
-      SERVEURIA_Osint__ExtractorUrl: http://127.0.0.1:11235
-      SERVEURIA_Osint__IndexUrl: http://127.0.0.1:16333
-    volumes:
-      - ${SERVEURIA_HOME:?}/module-runtimes/sockets:/run/studio-modules:ro

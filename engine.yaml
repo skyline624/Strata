@@ -1,0 +1,45 @@
+# Strata (Qwen3.8-Flash-Next, ISTA IQ3_S) behind the gRPC adapter serve/grpc_adapter.py.
+# Install once: python3 -m venv .venv && .venv/bin/pip install -r terminal/requirements.txt -e ../../../../engines/python-sdk
+# The binaries (build/strata, build/strata-vision) come from scripts/build.sh (README.serveur-ia.md). The profile "game" swaps the JSON config
+# template: smaller context, VRAM kept for the game, fewer slots. Templates expand {engineDir} {modelsDir} {dataDir}.
+id: strata
+module: llm
+version: 0.1.70
+runtime:
+  kind: python-venv
+  command:
+    - "{engineDir}/.venv/bin/python"
+    - "-m"
+    - "serve.grpc_adapter"
+    - "--socket"
+    - "{socket}"
+    - "--config"
+    - "{engineDir}/config/ista-iq3_s.json"
+    - "--models-dir"
+    - "{modelsDir}"
+    - "--data-dir"
+    - "{dataDir}"
+  workingDir: "{engineDir}/terminal"
+  env: {}
+requirements:
+  # Both cards: the config templates ("gpu": [0, 1]) and every measurement below are for two 3090s; one card was never run.
+  gpus: { min: 2, max: 2 }
+  vramMibPerGpu: 23200   # measured on 2x RTX 3090, normal profile (game: about 21000 with an image)
+  hostRamMib: 73728   # measured: 69 GB of RAM lost on the host (the process maps about 94 GB)
+  minComputeCapability: "8.6"
+  startupTimeoutSeconds: 1200  # 83-154 s warm, 553 s seen cold on 2026-11-16 (under investigation)
+  idleTimeoutSeconds: 0        # stay loaded; another engine needing the GPUs still evicts it
+profiles:
+  normal:
+    args: []
+  game:
+    args: ["--config", "{engineDir}/config/ista-iq3_s.game.json"]
+models:
+  - id: qwen3.8-flash-next-iq3s
+    repo: ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF
+    revision: ed59f92082b1e93c0e96d60a8b11aab089b52f09
+    license: { id: apache-2.0, url: "https://www.apache.org/licenses/LICENSE-2.0" }
+    files:
+      - { path: IQ3_S/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00001-of-00002.gguf, bytes: 54817524224, sha256: 4c1eb2ceb4915e1192f4f386021897bde56a97f40a0bb78bb86465e0f7d2aca3 }
+      - { path: IQ3_S/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00002-of-00002.gguf, bytes: 28800138432, sha256: 316b46f3a2dbd68c900f43136ab9449f9dcc3725dfd8c794847c204bc161e113 }
+      - { path: mmproj-Qwen3.8-Flash-Next-BF16.gguf, bytes: 907543008, sha256: b1a82259702816a5330d7bd7607cd9676b11780e79ff7348c21103ff3ce49bd0 }
