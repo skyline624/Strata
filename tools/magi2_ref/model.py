@@ -343,8 +343,14 @@ def attention_block(x, lw: LayerWeights, ctx: Ctx):
 def dense_mlp(x, lw: LayerWeights, ctx: Ctx):  # R:2467 MLP
     nm = 3 if lw.mm else 1
     h = rms_norm(x, lw.t("mlp.pre_norm.weight"), ctx.cfg.eps, x.dtype, ctx.mod, nm)
+    if ctx.tap_on:
+        ctx.taps["mlp_h"] = h.float()  # entrée du MLP après pre_norm (jalon J2)
     h = apply_linear(h, lw.per_modality("mlp.up_gate_proj"), ctx, ctx.pol.dense)
+    if ctx.tap_on:
+        ctx.taps["mlp_up"] = h.float()
     h = swiglu7(h, ctx.pol.act)
+    if ctx.tap_on:
+        ctx.taps["mlp_act"] = h.float()
     return apply_linear(h, lw.per_modality("mlp.down_proj"), ctx, ctx.pol.dense)
 
 
@@ -389,6 +395,8 @@ def moe_mlp(x, lw: LayerWeights, ctx: Ctx):
     cfg, a = ctx.cfg, ctx.pol.act
     n = x.shape[0]
     h = rms_norm(x, lw.t("mlp.pre_norm.weight"), cfg.eps, x.dtype, ctx.mod, 3)
+    if ctx.tap_on:
+        ctx.taps["mlp_h"] = h.float()  # entrée du MoE après pre_norm (jalon J2)
     moe_in = apply_linear(h, [lw.cr("mlp.split_linear")], ctx, ctx.pol.dense)
     xh = moe_in.view(n, cfg.moe_heads, 256)
     probs, idx, scores = route(xh, lw, cfg)

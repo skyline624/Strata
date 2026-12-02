@@ -5,7 +5,7 @@
 //
 // `checksum` prints one CRC-32 (zlib polynomial) per tensor of the layer, taken from the mapped file and, unless --host-only,
 // from the bytes read back from the GPU after the upload.  tools/magi2_ref/check_checksums.py computes the same CRC-32 with
-// Python's zlib, from the files alone.  Exit status: 0 all good, 1 a checksum differs, 2 usage or I/O error.
+// Python's zlib, from the files alone.  J2 adds test-ops, test-mlp, test-moe, bench-gemm, bench-moe (ops_test.cu).  Exit status: 0 all good, 1 a checksum differs, 2 usage or I/O error.
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "gpu.hpp"
+#include "ops_cli.hpp"
 #include "weights.hpp"
 
 using namespace magi2;
@@ -192,6 +193,7 @@ int main(int argc, char** argv) {
     try {
         if (!a.empty() && a[0] == "inspect" && a.size() >= 2) return cmd_inspect({a.begin() + 1, a.end()});
         if (!a.empty() && a[0] == "checksum" && a.size() >= 2) return cmd_checksum({a.begin() + 1, a.end()});
+        if (!a.empty() && is_ops_command(a[0])) return run_ops_command(a);
     } catch (const std::exception& e) {
         std::fprintf(stderr, "strata-magi2: %s\n", e.what());
         return 2;

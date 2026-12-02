@@ -975,12 +975,12 @@ if(STRATA_ENABLE_CUDA OR STRATA_ENABLE_HIP)
   endif()
 
   # MAGI-2 preview: a fourth engine path in its own executable, built from src/magi2 only (no strata_* library, no ggml).  J1: safetensors
-  # reader, per-layer weight table, one layer to one GPU.  POSIX mmap, so Linux; sm_86 (RTX 3090) is in the default architectures above.
+  # reader, per-layer weight table, one layer to one GPU.  J2: int8 kernels (kernels.cu) and their tests/benchmarks (ops_test.cu).  POSIX mmap, so Linux; sm_86 (RTX 3090) is in the default architectures above.
   if(STRATA_BUILD_MAGI2 AND NOT STRATA_ENABLE_HIP AND NOT STRATA_HIP_GFX906)
     if(NOT UNIX)
       message(FATAL_ERROR "STRATA_BUILD_MAGI2 needs Linux (POSIX mmap)")
     endif()
-    add_executable(strata-magi2 src/magi2/main.cpp src/magi2/safetensors.cpp src/magi2/weights.cpp src/magi2/gpu.cu)
+    add_executable(strata-magi2 src/magi2/main.cpp src/magi2/safetensors.cpp src/magi2/weights.cpp src/magi2/gpu.cu src/magi2/kernels.cu src/magi2/ops_test.cu)
     target_include_directories(strata-magi2 PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/magi2 ${_strata_gpu_include_directories})
     target_link_libraries(strata-magi2 PRIVATE strata_warnings ${_strata_gpu_runtime_target})
   endif()

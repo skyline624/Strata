@@ -17,6 +17,7 @@ comparés. Source suivie : `inference/model/magi2_preview.py` de SandAI-org/MAGI
 | `test_convrot.py` | Tests unitaires (H H = I, mode (a) = déquantifier puis multiplier, W8A8/W8A16 proches, poids réels) |
 | `sandai_check.py` | Validation contre le **vrai** module SandAI exécuté sur CPU (voir plus bas) |
 | `make_goldens.py` | Génère les goldens et `report.json` |
+| `make_goldens_j2.py` | Jalon J2 : `j2_<politique>.safetensors` = entrée de la branche MLP/MoE après `pre_norm` (`layerN_mlp_h`) et taps `layerN_mlp_up`, `layerN_mlp_act` (couches denses), pour `test-mlp` / `test-moe` de `strata-magi2` (couches 0, 2, 39 ; politiques `port`, `sandai`) |
 | `layerwise_precision.py` | Erreur d'une couche à entrée identique, politiques bf16 contre fp32 |
 | `results/` | `sandai_check_results.json`, `report.json`, `report_layerwise.json` (mesures de ce README) |
 
