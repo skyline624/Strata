@@ -18,8 +18,10 @@ comparés. Source suivie : `inference/model/magi2_preview.py` de SandAI-org/MAGI
 | `sandai_check.py` | Validation contre le **vrai** module SandAI exécuté sur CPU (voir plus bas) |
 | `make_goldens.py` | Génère les goldens et `report.json` |
 | `make_goldens_j2.py` | Jalon J2 : `j2_<politique>.safetensors` = entrée de la branche MLP/MoE après `pre_norm` (`layerN_mlp_h`) et taps `layerN_mlp_up`, `layerN_mlp_act` (couches denses), pour `test-mlp` / `test-moe` de `strata-magi2` (couches 0, 2, 39 ; politiques `port`, `sandai`) |
+| `make_goldens_j3.py` | Jalon J3 (attention) : `j3_<politique>.safetensors` (cas minuscule, couches 0, 2, 39) et `j3_long_<politique>.safetensors` (N = 3970, couches 0 et 2) : entrée du bloc attention et taps intermédiaires, pour `test-attention` de `strata-magi2` |
+| `sandai_check_j3.py` | Compare ces taps au vrai `layer.attention` de SandAI (mêmes entrées `attn_in`, politique `sandai`) -> `results/sandai_check_j3_results.json` |
 | `layerwise_precision.py` | Erreur d'une couche à entrée identique, politiques bf16 contre fp32 |
-| `results/` | `sandai_check_results.json`, `report.json`, `report_layerwise.json` (mesures de ce README) |
+| `results/` | `sandai_check_results.json`, `sandai_check_j3_results.json`, `report.json`, `report_layerwise.json` (mesures de ce README) |
 
 ## Exécution (serveur, CPU uniquement, aucun GPU)
 
@@ -107,6 +109,30 @@ Les `convrot_*` ci-dessous donnent les opérations unitaires.
 `y_exact`, `y_w8a16`, `y_w8a8` (gate : x `[6,256]` -> `[6,1280]` ; down : x `[6,1280]` -> `[6,256]`, 5 blocs de 256) ;
 `rope.{bands [16], coords_video_3x5x7 [105,9], table_video_3x5x7 [105,96], q_in/q_out [105,24,128]}` ; `rmsnorm.{x,w,y}` ; `swiglu7.{x [10,64],y [10,32]}` ;
 `sinkhorn.{in,out}` `[10,4,4]` ; `attn.{q,k,v [40,24,128], sinks [24], out, out_no_sink_reference}`.
+
+## Goldens J3 (attention) : `j3_<politique>.safetensors`, `j3_long_<politique>.safetensors`
+
+Commande : `python make_goldens_j3.py --long-policies port,sandai` puis `python sandai_check_j3.py` (serveur, CPU, `OMP_NUM_THREADS=8`).
+- `j3_{port,sandai}` (9,06 Mo) : cas minuscule (N = 49), couches 0, 2, 39, rejoué depuis `forward_<politique>` ; `attn_out` rejoué = golden J0 (erreur 0).
+- `j3_long_{port,sandai}` (489 899 888 octets) : video `[48,5,24,32]` (3840) + audio `[77,64]` + texte `[53,5120]` = **N = 3970**, `t_int = 731`,
+  `torch.Generator().manual_seed(0)` (video, audio, texte tirés dans cet ordre), couches 0 (multimodale) et 2 ; entrée = `pre_adapter` -> bf16 -> mHC attn (la même pour les deux couches, pas de chaînage).
+- Tenseurs en **bf16** (valeurs déjà bf16, vérifié ; fp32 sinon, aucun cas ici). Clés : `layer{i}_attn_in [N,3072]`, `_attn_h [N,3072]` (après pre_norm),
+  `_attn_g [N,24]`, `_attn_qkv [N,9216]` (avant split), `_attn_q_post`, `_attn_k_post [N,24,128]` (après RMSNorm, RoPE et cast bf16 : l'entrée de l'attention),
+  `_attn_core [N,3072]` (sortie de l'attention avant porte), `_attn_gated [N,3072]` (après `*sigmoid(g)` et cast, avant `linear_proj`), `_attn_out [N,3072]` ;
+  plus `modality int32 [N]`, `coords fp32 [N,9]`, `rope fp32 [N,96]` (`[sin48|cos48]`). Ordre des tokens : video | audio | texte.
+- Temps CPU (8 threads) : cas minuscule < 1 s par couche ; cas long `port` 12 s (attention) + 0,3 s (mHC) par couche, `sandai` 8 s.
+
+**Parité contre `layer.attention` de SandAI** (même `attn_in`, `flash_attn_with_sink` -> SDPA par groupes de 4 têtes ; `results/sandai_check_j3_results.json`) :
+`attn_h`, `attn_g`, `attn_qkv`, `attn_q_post`, `attn_k_post` : **égalité exacte (0)** sur toutes les couches et tous les cas. Les trois derniers taps ne diffèrent que
+par l'arrondi bf16 du noyau d'attention (SDPA contre mon softmax) :
+| cas / couche | attn_core L2 rel | attn_core max/max\|ref\| | attn_gated L2 rel | attn_out L2 rel | attn_out max/max\|ref\| |
+|---|---|---|---|---|---|
+| tiny 0 | 2,5e-5 | 1,4e-3 | 3,6e-6 | 4,3e-5 | 8,9e-4 |
+| tiny 2 | 1,0e-5 | 4,7e-4 | 1,1e-5 | 7,5e-5 | 1,9e-3 |
+| tiny 39 | 3,2e-5 | 1,9e-3 | 3,9e-5 | 8,4e-5 | 2,9e-4 |
+| long 0 | 3,0e-5 | 2,8e-3 | 2,0e-5 | 5,2e-5 | 7,6e-4 |
+| long 2 | 2,5e-5 | 2,3e-3 | 3,0e-5 | 1,2e-4 | 3,0e-3 |
+Ces écarts sont des différences d'un ulp bf16 (max_abs 0,004 à 0,03 pour des valeurs ~10) sur quelques éléments ; la parité `port` n'est pas comparée à SandAI (autre politique) mais ses goldens ont le même code.
 
 ## Erreurs mesurées (cas minuscule, entrée = bruit gaussien, pas des données réelles)
 

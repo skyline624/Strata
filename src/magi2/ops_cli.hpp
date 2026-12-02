@@ -1,4 +1,4 @@
-// src/magi2/ops_cli.hpp - the J2 subcommands (ops_test.cu): test-ops, test-mlp, test-moe, bench-gemm, bench-moe.
+// src/magi2/ops_cli.hpp - the J2 subcommands (ops_test.cu): test-ops, test-mlp, test-moe, bench-gemm, bench-moe, and the J3 test-attn, bench-attn.
 #pragma once
 
 #include <string>

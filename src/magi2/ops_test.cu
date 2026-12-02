@@ -5,6 +5,9 @@
 //   strata-magi2 test-moe   <index.json> <goldens dir> --layer 2..37         [--policy ...] [--heads-per-pass P | --full-bank 1] [--gpu K] [--budget-mib M]
 //   strata-magi2 bench-gemm [--rows M] [--iters I] [--gpu K] [--budget-mib M]
 //   strata-magi2 bench-moe  [--tokens N] [--iters I] [--gpu K] [--budget-mib M]
+//   strata-magi2 test-attn  <index.json> <goldens dir> [--case tiny|long|both] [--layers 0,2,39] [--policy port|sandai|both] [--bn 32|64]
+//                           [--gpu K | --gpus 0,1] [--budget-mib M]
+//   strata-magi2 bench-attn [--tokens N] [--iters I] [--bn 32|64] [--flash-only 1] [--check 1] [--gpu K] [--budget-mib M]   (N = 60000 needs --budget-mib 1700)
 //
 // Every command allocates through magi2::k::Dev, which refuses to go past --budget-mib (default 900): the GPUs are shared.
 // test-mlp / test-moe read, next to the J0 goldens, `j2_<policy>.safetensors` (tools/magi2_ref/make_goldens_j2.py): the input of the MLP
@@ -1108,10 +1111,293 @@ int cmd_bench_moe(const Opts& o) {
     return 0;
 }
 
+// ======================================================================================================================================
+// J3: test-attn (parity with the tools/magi2_ref/make_goldens_j3.py goldens) and bench-attn
+// ======================================================================================================================================
+struct AttnLayerW {
+    Dev<float> qn, kn, sinks;
+    int nmod = 1;
+    std::vector<DLin> qkv, proj;
+};
+AttnLayerW load_attn(const Model& m, int L) {
+    const std::string pre = "block.layers." + std::to_string(L) + ".attention.";
+    AttnLayerW w;
+    w.qn = load_f32(m, pre + "q_norm.weight");
+    w.kn = load_f32(m, pre + "k_norm.weight");
+    w.sinks = load_f32(m, pre + "sinks");
+    if (w.sinks.size() != 24 || w.qn.size() % 128 || w.kn.size() != w.qn.size()) throw std::runtime_error("attention norm / sink tensors have an unexpected size");
+    w.nmod = int(w.qn.size() / 128);
+    const bool mm = m.find(pre + "linear_qkv.0.weight") >= 0;
+    for (int mo = 0; mo < (mm ? 3 : 1); ++mo) {
+        const std::string s = mm ? "." + std::to_string(mo) : "";
+        w.qkv.push_back(load_lin(m, pre + "linear_qkv" + s));
+        w.proj.push_back(load_lin(m, pre + "linear_proj" + s));
+    }
+    return w;
+}
+
+std::vector<int> parse_ints(const std::string& s) {
+    std::vector<int> v;
+    for (size_t p = 0; p < s.size();) {
+        v.push_back(std::atoi(s.c_str() + p));
+        const size_t c = s.find(',', p);
+        p = c == std::string::npos ? s.size() : c + 1;
+    }
+    return v;
+}
+
+// Tolerances (rel L2) and why: q/k are fp32 math rounded once to bf16 like the reference (a flipped rounding changes one element by 2^-8
+// relative, the L2 stays < 1e-4): 2e-3.  The flash output differs from the reference by the bf16 rounding of P (relative 2^-9 per weight,
+// random, it averages out over the keys) and by rounding flips of the output: expected scale a few 1e-3, 1e-2 leaves a factor ~3 and
+// still catches any real mistake (a wrong sink, mask, scale or fragment gives O(0.1 .. 1)).  linear_qkv / linear_proj are the J2 W8A8
+// kernels against goldens that are W8A8 (port) or bf16 (sandai): the same 2e-2 as test-mlp.
+constexpr double kTolRope = 1e-5, kTolPrep = 2e-3, kTolFlash = 1e-2, kTolGemm = 2e-2;
+
+int attn_layer(const Model& m, const Gold& gd, int L, const std::string& label, int bn, Cap* cap) {
+    constexpr int ld = 9216, W = 3072, H = 24;
+    const std::string key = "layer" + std::to_string(L) + "_attn_";
+    if (!gd.has(key + "qkv")) { std::printf("%s layer %d: not in the goldens, skipped\n", label.c_str(), L); return 0; }
+    const int N = int(gd.shape(key + "h")[0]);
+    AttnLayerW w = load_attn(m, L);
+    const std::vector<int64_t> modv = gd.i64("modality");
+    const std::vector<Seg> segs = segments(modv);
+    Dev<int32_t> dmod = dev_from(std::vector<int32_t>(modv.begin(), modv.end()));
+    std::vector<const DLin*> qkvp, projp;
+    for (auto& l : w.qkv) qkvp.push_back(&l);
+    for (auto& l : w.proj) projp.push_back(&l);
+    int rc = 0;
+    const std::string tag = label + " layer " + std::to_string(L);
+    auto chk = [&](const char* what, const Err& e, double tol) {
+        show(tag + " " + what, e);
+        if (e.rel_l2 > tol) { std::printf("      ^ OVER TOLERANCE %.1e\n", tol); rc = 1; }
+    };
+    std::printf("%s: N=%d tokens, %zu modality segments, norm slices %d, key tile %d\n", tag.c_str(), N, segs.size(), w.nmod, bn);
+
+    // 1. the RoPE table from the coordinates
+    Dev<float> coords = dev_from(gd.f32("coords")), bands = load_f32(m, "pre_adapter.rope.bands"), rope(size_t(N) * 96);
+    k::rope_table(coords, bands, N, rope, nullptr);
+    Dev<float> rope_g = dev_from(gd.f32("rope"));
+    k::ck(cudaDeviceSynchronize(), "rope_table");
+    chk("rope table", cmp(host_f32(rope, size_t(N) * 96), gd.f32("rope")), kTolRope);
+
+    // 2. linear_qkv (J2 GEMM) from the golden pre_norm output
+    DenseScratch sc;
+    {
+        Dev<bf16> h = dev_bf16(gd.f32(key + "h")), qkv(size_t(N) * ld);
+        dense_seg(sc, qkvp, segs, h, qkv);
+        k::ck(cudaDeviceSynchronize(), "linear_qkv");
+        chk("linear_qkv (J2 GEMM)", cmp(host_bf16(qkv, size_t(N) * ld), gd.f32(key + "qkv")), kTolGemm);
+    }
+
+    // 3. prologue on the golden qkv with the golden table
+    const std::vector<float> qkv_g = gd.f32(key + "qkv"), qp = gd.f32(key + "q_post"), kp = gd.f32(key + "k_post");
+    {
+        Dev<bf16> buf = dev_bf16(qkv_g);
+        k::attn_prep(buf, ld, N, H, w.qn, w.kn, w.nmod, dmod, rope_g, nullptr);
+        k::ck(cudaDeviceSynchronize(), "attn_prep");
+        const std::vector<float> got = host_bf16(buf, size_t(N) * ld);
+        std::vector<float> q(size_t(N) * W), kk(size_t(N) * W);
+        for (int n = 0; n < N; ++n) {
+            std::copy(got.begin() + size_t(n) * ld, got.begin() + size_t(n) * ld + W, q.begin() + size_t(n) * W);
+            std::copy(got.begin() + size_t(n) * ld + W, got.begin() + size_t(n) * ld + 2 * W, kk.begin() + size_t(n) * W);
+        }
+        chk("q after RMSNorm + RoPE", cmp(q, qp), kTolPrep);
+        chk("k after RMSNorm + RoPE", cmp(kk, kp), kTolPrep);
+    }
+
+    // 4. flash attention on the golden q_post / k_post / v
+    std::vector<float> fin = qkv_g;
+    for (int n = 0; n < N; ++n) {
+        std::copy(qp.begin() + size_t(n) * W, qp.begin() + size_t(n + 1) * W, fin.begin() + size_t(n) * ld);
+        std::copy(kp.begin() + size_t(n) * W, kp.begin() + size_t(n + 1) * W, fin.begin() + size_t(n) * ld + W);
+    }
+    Dev<bf16> fb = dev_bf16(fin), gate = dev_bf16(gd.f32(key + "g")), core(size_t(N) * W), alt(size_t(N) * W);
+    k::FlashArgs fa;
+    fa.q = fb; fa.k = fb.get() + W; fa.v = fb.get() + 2 * W; fa.ldq = fa.ldk = fa.ldv = ld;
+    fa.sinks = w.sinks; fa.out = core; fa.ldo = W; fa.N = N; fa.heads = H;
+    k::flash_attn(fa, bn, nullptr);
+    k::ck(cudaDeviceSynchronize(), "flash_attn");
+    const std::vector<float> core_g = gd.f32(key + "core");
+    const std::vector<float> core_h = host_bf16(core, size_t(N) * W);
+    chk("flash core (before gate)", cmp(core_h, core_g), kTolFlash);
+    {   // is the golden sensitive to the sink?  the same kernel without it must be far away
+        fa.sinks = nullptr; fa.out = alt;
+        k::flash_attn(fa, bn, nullptr);
+        k::ck(cudaDeviceSynchronize(), "flash_attn (no sink)");
+        const Err e = cmp(host_bf16(alt, size_t(N) * W), core_g);
+        std::printf("      (sanity: without the sink the same kernel is %.2e away from the golden: that is how much the check sees the sink)\n", e.rel_l2);
+        fa.sinks = w.sinks;
+    }
+    fa.gate = gate; fa.ldg = H; fa.out = alt;
+    k::flash_attn(fa, bn, nullptr);
+    k::ck(cudaDeviceSynchronize(), "flash_attn (gate)");
+    chk("flash gated", cmp(host_bf16(alt, size_t(N) * W), gd.f32(key + "gated")), kTolFlash);
+
+    // 5. linear_proj (J2 GEMM) from the golden gated output
+    {
+        Dev<bf16> gg = dev_bf16(gd.f32(key + "gated")), po(size_t(N) * W);
+        dense_seg(sc, projp, segs, gg, po);
+        k::ck(cudaDeviceSynchronize(), "linear_proj");
+        chk("linear_proj (J2 GEMM)", cmp(host_bf16(po, size_t(N) * W), gd.f32(key + "out")), kTolGemm);
+    }
+
+    // 6. the whole branch from the golden qkv: prologue (own table) -> flash + gate -> proj
+    {
+        Dev<bf16> cb = dev_bf16(qkv_g), cg(size_t(N) * W), co(size_t(N) * W);
+        k::attn_prep(cb, ld, N, H, w.qn, w.kn, w.nmod, dmod, rope, nullptr);
+        k::FlashArgs c = fa;
+        c.q = cb; c.k = cb.get() + W; c.v = cb.get() + 2 * W; c.out = cg;
+        k::flash_attn(c, bn, nullptr);
+        dense_seg(sc, projp, segs, cg, co);
+        k::ck(cudaDeviceSynchronize(), "chain");
+        const std::vector<float> gated_h = host_bf16(cg, size_t(N) * W), out_h = host_bf16(co, size_t(N) * W);
+        chk("chain: gated", cmp(gated_h, gd.f32(key + "gated")), kTolFlash);
+        chk("chain: attention branch output", cmp(out_h, gd.f32(key + "out")), kTolGemm);
+        if (cap) { cap->push_back(core_h); cap->push_back(gated_h); cap->push_back(out_h); }
+    }
+    return rc;
+}
+
+int test_attn_on(const Opts& o, int gpu, Cap* cap) {
+    if (o.pos.size() != 2) throw std::runtime_error("usage: test-attn <index.json> <goldens dir> [--case tiny|long|both] [--layers 0,2,39] [--policy port|sandai|both] [--bn 32|64]");
+    const std::string dir = o.pos[1], which = o.get("--case", "both");
+    const int bn = o.geti("--bn", 64);
+    if (which != "tiny" && which != "long" && which != "both") throw std::runtime_error("--case: tiny, long or both");
+    if (bn != 32 && bn != 64) throw std::runtime_error("--bn: 32 or 64");
+    Model m({o.pos[0]});
+    setup_device(o, gpu);
+    int rc = 0;
+    for (const bool is_long : {false, true}) {
+        if (which == (is_long ? "tiny" : "long")) continue;
+        const std::vector<int> layers = parse_ints(o.get("--layers", is_long ? "0,2" : "0,2,39"));
+        for (const std::string& pol : policies(o)) {
+            const std::string file = dir + "/j3_" + (is_long ? "long_" : "") + pol + ".safetensors";
+            Gold gd(file);
+            std::printf("[%s, policy %s] golden %s\n", is_long ? "long" : "tiny", pol.c_str(), file.c_str());
+            for (int L : layers) rc |= attn_layer(m, gd, L, std::string(is_long ? "long/" : "tiny/") + pol, bn, cap);
+        }
+    }
+    std::printf("test-attn: %s (tolerances: rope %.0e, q/k %.0e, flash %.0e, GEMMs %.0e rel L2)\n", rc ? "OVER TOLERANCE" : "within tolerance", kTolRope, kTolPrep,
+                kTolFlash, kTolGemm);
+    return rc;
+}
+int cmd_test_attn(const Opts& o) { return on_gpus(o, [&](int g, Cap* c) { return test_attn_on(o, g, c); }); }
+
+__device__ __forceinline__ uint32_t hash32(uint32_t x) {
+    x ^= x >> 16; x *= 0x7feb352dU; x ^= x >> 15; x *= 0x846ca68bU; x ^= x >> 16;
+    return x;
+}
+__global__ void fill_gauss_kernel(bf16* p, size_t n, uint32_t seed) {   // ~N(0, 1): sum of four uniforms
+    const size_t i = size_t(blockIdx.x) * blockDim.x + threadIdx.x;
+    if (i >= n) return;
+    const uint32_t a = hash32(uint32_t(i) + seed * 0x9E3779B9u), b = hash32(a ^ 0x68E31DA4u);
+    const float s = float(a & 0xffff) + float(a >> 16) + float(b & 0xffff) + float(b >> 16);
+    p[i] = __float2bfloat16_rn((s * (1.0f / 65536.0f) - 2.0f) * 1.7320508f);
+}
+__global__ void fill_unit_kernel(float* p, size_t n, uint32_t seed) {   // U(-1, 1)
+    const size_t i = size_t(blockIdx.x) * blockDim.x + threadIdx.x;
+    if (i >= n) return;
+    p[i] = float(hash32(uint32_t(i) + seed * 0x9E3779B9u) >> 8) * (2.0f / 16777216.0f) - 1.0f;
+}
+// fp32 reference for a few query rows: one block per (row, head), thread d owns output channel d; keys by chunks of 128 with an online softmax
+__global__ void naive_attn_kernel(const bf16* q, const bf16* k, const bf16* v, int ld, int N, const float* sinks, const int* rows, int heads, float* out) {
+    __shared__ float qs[128], lg[128];
+    const int row = rows[blockIdx.x], h = blockIdx.y, d = threadIdx.x;
+    qs[d] = __bfloat162float(q[size_t(row) * ld + h * 128 + d]);
+    float m = sinks[h], l = 1.0f, acc = 0.0f;
+    for (int j0 = 0; j0 < N; j0 += 128) {
+        float dot = -INFINITY;
+        if (j0 + d < N) {
+            dot = 0.0f;
+            const bf16* kr = k + size_t(j0 + d) * ld + h * 128;
+            for (int c = 0; c < 128; ++c) dot += qs[c] * __bfloat162float(kr[c]);
+            dot *= 0.08838834764831845f;
+        }
+        lg[d] = dot;
+        __syncthreads();
+        float cm = -INFINITY;
+        for (int i = 0; i < 128; ++i) cm = fmaxf(cm, lg[i]);
+        const float mn = fmaxf(m, cm), alpha = expf(m - mn);
+        acc *= alpha;
+        l *= alpha;
+        for (int i = 0; i < 128 && j0 + i < N; ++i) {
+            const float p = expf(lg[i] - mn);
+            l += p;
+            acc += p * __bfloat162float(v[size_t(j0 + i) * ld + h * 128 + d]);
+        }
+        m = mn;
+        __syncthreads();
+    }
+    out[(size_t(blockIdx.x) * heads + h) * 128 + d] = acc / l;
+}
+
+int cmd_bench_attn(const Opts& o) {
+    const int N = o.geti("--tokens", 60000), iters = o.geti("--iters", 3), bn = o.geti("--bn", 64);
+    const bool flash_only = o.geti("--flash-only", 0) != 0, check = o.geti("--check", 1) != 0;
+    if (N < 1 || iters < 1 || (bn != 32 && bn != 64)) throw std::runtime_error("bench-attn: --tokens >= 1, --iters >= 1, --bn 32|64");
+    setup_device(o);
+    constexpr int ld = 9216, H = 24, W = 3072;
+    // 3090 dense fp16/bf16 tensor peak at boost. NVIDIA lists 71 with fp32 accumulation, but this kernel (f32 accumulators) measured
+    // 92 TFLOPS at ~1675 MHz, so fp32 accumulation is not half rate here: 142 is the ceiling to compare against.
+    constexpr double kPeakTflops = 142.0;
+    Dev<bf16> qkv(size_t(N) * ld), out(size_t(N) * W), gate(size_t(N) * H);
+    Dev<float> sinks(H), rope(size_t(N) * 96), qn(128), kn(128);
+    fill_gauss_kernel<<<unsigned((size_t(N) * ld + 255) / 256), 256>>>(qkv, size_t(N) * ld, 1);
+    fill_gauss_kernel<<<unsigned((size_t(N) * H + 255) / 256), 256>>>(gate, size_t(N) * H, 2);
+    fill_unit_kernel<<<unsigned((size_t(N) * 96 + 255) / 256), 256>>>(rope, size_t(N) * 96, 3);
+    fill_unit_kernel<<<1, 128>>>(qn, 128, 4);
+    fill_unit_kernel<<<1, 128>>>(kn, 128, 5);
+    fill_unit_kernel<<<1, 32>>>(sinks, H, 6);
+    k::ck(cudaDeviceSynchronize(), "fill");
+    k::FlashArgs fa;
+    fa.q = qkv; fa.k = qkv.get() + W; fa.v = qkv.get() + 2 * W; fa.ldq = fa.ldk = fa.ldv = ld;
+    fa.sinks = sinks; fa.gate = gate; fa.ldg = H; fa.out = out; fa.ldo = W; fa.N = N; fa.heads = H;
+    const double flops = 4.0 * double(N) * double(N) * 128.0 * H;
+    Timer tm;
+    std::printf("bench-attn: N=%d tokens, %d heads x 128, key tile %d, %.2f TFLOP per call (4 N^2 D heads), device now %.0f MiB\n", N, H, bn, flops * 1e-12,
+                double(k::budget_used()) / (1 << 20));
+    k::flash_attn(fa, bn, nullptr);   // warm-up (clocks, caches)
+    k::ck(cudaDeviceSynchronize(), "flash warm-up");
+    tm.start();
+    for (int i = 0; i < iters; ++i) k::flash_attn(fa, bn, nullptr);
+    const double fms = tm.stop_ms() / iters;
+    std::printf("  flash kernel (sink + gate fused)   %9.2f ms   %6.1f TFLOPS   %5.1f%% of the %.0f TFLOPS nominal\n", fms, flops / (fms * 1e-3) * 1e-12,
+                100.0 * flops / (fms * 1e-3) * 1e-12 / kPeakTflops, kPeakTflops);
+    if (!flash_only) {
+        k::attn_prep(qkv, ld, N, H, qn, kn, 1, nullptr, rope, nullptr);
+        k::ck(cudaDeviceSynchronize(), "prep warm-up");
+        tm.start();
+        for (int i = 0; i < iters; ++i) k::attn_prep(qkv, ld, N, H, qn, kn, 1, nullptr, rope, nullptr);
+        const double pms = tm.stop_ms() / iters;
+        std::printf("  prologue (q/k RMSNorm + RoPE)      %9.2f ms\n", pms);
+        std::printf("  attention per layer                %9.2f ms   (x40 layers = %.1f s per forward)\n", fms + pms, 40e-3 * (fms + pms));
+    }
+    if (check) {
+        const int nr = std::min(N, 32);
+        std::vector<int> rows(static_cast<size_t>(nr), 0);
+        for (int i = 0; i < nr; ++i) rows[size_t(i)] = i == 0 ? 0 : i == 1 ? N - 1 : int((uint64_t(i) * 2654435761ull + 7) % uint64_t(N));
+        Dev<int> drows = dev_from(rows);
+        Dev<float> ref(size_t(nr) * H * 128);
+        fa.gate = nullptr;   // the reference has no gate
+        k::flash_attn(fa, bn, nullptr);
+        naive_attn_kernel<<<dim3(unsigned(nr), H), 128>>>(fa.q, fa.k, fa.v, ld, N, sinks, drows, H, ref);
+        k::ck(cudaDeviceSynchronize(), "naive reference");
+        const std::vector<float> o_all = host_bf16(out, size_t(N) * W), r = host_f32(ref, ref.size());
+        std::vector<float> got(r.size());
+        for (int i = 0; i < nr; ++i)
+            for (int c = 0; c < W; ++c) got[size_t(i) * W + size_t(c)] = o_all[size_t(rows[size_t(i)]) * W + size_t(c)];
+        const Err e = cmp(got, r);
+        show("flash vs fp32 reference, " + std::to_string(nr) + " rows x 24 heads", e);
+        std::printf("bench-attn check: %s (tolerance %.0e rel L2)\n", e.rel_l2 > kTolFlash ? "OVER TOLERANCE" : "within tolerance", kTolFlash);
+        return e.rel_l2 > kTolFlash ? 1 : 0;
+    }
+    return 0;
+}
+
 }  // namespace
 
 bool is_ops_command(const std::string& c) {
-    return c == "test-ops" || c == "test-mlp" || c == "test-moe" || c == "bench-gemm" || c == "bench-moe" || c == "bench-mma" || c == "bench-quant";
+    return c == "test-ops" || c == "test-mlp" || c == "test-moe" || c == "bench-gemm" || c == "bench-moe" || c == "bench-mma" || c == "bench-quant" || c == "test-attn" || c == "bench-attn";
 }
 
 int run_ops_command(const std::vector<std::string>& args) {
@@ -1124,6 +1410,8 @@ int run_ops_command(const std::vector<std::string>& args) {
     if (c == "bench-moe") return cmd_bench_moe(o);
     if (c == "bench-mma") return cmd_bench_mma(o);
     if (c == "bench-quant") return cmd_bench_quant(o);
+    if (c == "test-attn") return cmd_test_attn(o);
+    if (c == "bench-attn") return cmd_bench_attn(o);
     throw std::runtime_error("unknown command " + c);
 }
 

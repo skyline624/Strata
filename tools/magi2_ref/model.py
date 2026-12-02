@@ -322,9 +322,13 @@ def attention_block(x, lw: LayerWeights, ctx: Ctx):
     nm = 3 if lw.mm else 1
     n = x.shape[0]
     h = rms_norm(x, lw.t("attention.pre_norm.weight"), cfg.eps, x.dtype, ctx.mod, nm)
+    if ctx.tap_on:  # taps du jalon J3
+        ctx.taps["attn_in"], ctx.taps["attn_h"] = x.float(), h.float()
     gws = [lw.t(f"attention.linear_g.{m}.weight") for m in range(3)] if lw.mm else [lw.t("attention.linear_g.weight")]
     g = plain_linear(h, gws, ctx).view(n, cfg.heads, 1)
     qkv = apply_linear(h, lw.per_modality("attention.linear_qkv"), ctx, ctx.pol.dense)
+    if ctx.tap_on:
+        ctx.taps["attn_g"], ctx.taps["attn_qkv"] = g.reshape(n, -1).float(), qkv.float()
     q, k, v = qkv.split([cfg.heads * cfg.head_dim] * 3, dim=1)
     q, k, v = (t.reshape(n, cfg.heads, cfg.head_dim) for t in (q, k, v))
     q = rms_norm(q, lw.t("attention.q_norm.weight"), cfg.eps, torch.float32, ctx.mod, nm)  # fp32, avant RoPE
@@ -332,11 +336,15 @@ def attention_block(x, lw: LayerWeights, ctx: Ctx):
     q, k = rotate_half_rope(q, ctx.rope, cfg.rot_dim), rotate_half_rope(k, ctx.rope, cfg.rot_dim)
     # R:2173 : q,k,v passent en bf16 dans flash_attn_with_sink (pas d'arrondi si la politique est fp32)
     q, k, v = q.to(a), k.to(a), v.to(a)
+    if ctx.tap_on:
+        ctx.taps["attn_q_post"], ctx.taps["attn_k_post"] = q.float(), k.float()
     out = attention_with_sink(q, k, v, lw.t("attention.sinks")[0]).to(a)
     if ctx.tap_on:
         ctx.taps["attn_core_out"] = out.float().reshape(n, -1)
     out = out * torch.sigmoid(g)  # porte sigmoïde par tête
     out = out.reshape(n, -1).to(a)
+    if ctx.tap_on:
+        ctx.taps["attn_gated"] = out.float()
     return apply_linear(out, lw.per_modality("attention.linear_proj"), ctx, ctx.pol.dense)
 
 

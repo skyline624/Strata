@@ -47,7 +47,7 @@ Poids : `appmana/MAGI-2-preview-int8` (ConvRot int8), sur le serveur dans `/mnt/
 | J0 | Référence PyTorch couche par couche + jeux de tenseurs de test (entrées/sorties d'une couche dense, d'une couche MoE, d'un forward complet sur séquence minuscule) | la référence redonne les sorties du code SandAI sur 1 couche |
 | J1 | Squelette `strata-magi2` : CMake, lecteur safetensors, table des tenseurs, chargement d'une couche en VRAM | build sm_86 sur le serveur, sommes de contrôle des tenseurs |
 | J2 | GEMM W8A8 dense + Hadamard + routeur sigmoïde (biais de sélection, L1, x4.9) + MoE groupé | parité couche MLP dense et couche MoE |
-| J3 | Attention flash non causale (sink, gate, RoPE 3D, RMSNorm q/k) | parité attention, puis débit mesuré à N=60 k |
+| J3 | Attention flash non causale (sink, gate, RoPE 3D, RMSNorm q/k) | parité attention, puis débit mesuré à N=60 k. **Fait** : 92 TFLOPS bf16 (accumulation fp32, pas à demi-débit sur la 3090 malgré la fiche NVIDIA), 484 ms par couche, 19,4 s d'attention par forward au lieu des ~31 s estimés |
 | J4 | mHC (4 flux), embedding temporel, couches 0..39, adaptateurs d'entrée/sortie par modalité | parité forward complet, séquence minuscule |
 | J5 | Streaming layer-major depuis le NVMe, 2 cartes en CFG réparti, FlowUniPC + CFG | 1 pas à taille réelle : temps et mémoire mesurés |
 | J6 | Côté Python : encodeur texte, VAE turbo, VAE audio, mux ; premier clip preview (sans refiner) | une vidéo de 10 s lisible |

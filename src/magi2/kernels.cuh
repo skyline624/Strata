@@ -161,4 +161,35 @@ struct MoeTimes { float quant_x = 0, group = 0, gate_up = 0, quant_h = 0, down =
 void moe_routed(const bf16* xh, const int32_t* idx, const float* probs, int nc, int H, const MoeBank& bank, MoeWork& w, int head_lo, int head_hi,
                 bf16* out, cudaStream_t st, MoeTimes* times = nullptr);
 
+// ---- attention (J3, attention.cu) -----------------------------------------------------------------------------------------------------
+// MAGI-2 attention: 24 heads x 128, fully bidirectional, q/k RMSNorm (fp32, weight + 1, per modality), partial split-half RoPE on channels
+// 0..95, one learned sink logit per head (an extra key with no value), sigmoid gate per head on the output.  bf16 q/k/v, fp32 accumulation.
+// All tensors are "token-major": element (n, h, d) at base[n * ld + h * 128 + d]; ld % 8 == 0, bases 16-byte aligned.
+constexpr int kHeadDim = 128, kRopeDim = 96;
+
+// coords [N, 9] fp32 (t, h, w, T, H, W, refT, refH, refW) and bands [16] fp32 -> table [N, 96] fp32 = [sin(3 axes x 16 bands) | cos(...)]
+// (tools/magi2_ref/model.py rope_table).  size = 1 with ref != 1 is not handled (inf), the model never produces it.
+void rope_table(const float* coords, const float* bands, int N, float* table, cudaStream_t st);
+
+// In place on the output of linear_qkv ([N, ld] bf16, q at column 0, k at heads*128, v at 2*heads*128 left alone): q and k per head are
+// RMS-normalized, rotated by the table (fp32 math) and rounded to bf16.  q_norm_w / k_norm_w: fp32 [nmod * 128] (the stored delta, the
+// kernel adds 1); modality [N] int32 selects the slice when nmod > 1 (layers 0, 1, 38, 39: nmod = 3).
+void attn_prep(bf16* qkv, int ld, int N, int heads, const float* q_norm_w, const float* k_norm_w, int nmod, const int32_t* modality, const float* rope,
+               cudaStream_t st);
+
+struct FlashArgs {
+    const bf16* q = nullptr;
+    const bf16* k = nullptr;
+    const bf16* v = nullptr;
+    int ldq = 0, ldk = 0, ldv = 0;      // elements between tokens (9216 when q, k, v are the three slices of the qkv buffer)
+    const float* sinks = nullptr;       // [heads] fp32 sink logits; null = plain softmax
+    const bf16* gate = nullptr;         // [N, ldg] bf16 linear_g output; null = no gate (the "core" output of the reference)
+    int ldg = 0;
+    bf16* out = nullptr;                // [N, ldo] bf16
+    int ldo = 0;
+    int N = 0, heads = 24;
+};
+// out = bf16(bf16(softmax([q k^T / sqrt(128), sink]) [v; 0]) * bf16(sigmoid(gate))).  bn = key tile: 32 or 64 (0: 64).
+void flash_attn(const FlashArgs& a, int bn, cudaStream_t st);
+
 }  // namespace magi2::k
