@@ -83,9 +83,14 @@ int group_size_for(int K);   // largest of 256, 64, 16, 4 dividing K (quantize_i
 enum class Flavor { Port, Fp32 };
 
 // x [rows, K] -> q [rows, planes*K] (plane 2 at column K), s [rows] fp32 (scale of plane 1).  xr (optional, bf16 [rows, K]): the
-// rotated values rounded to bf16 (tests).  K <= 12288.
+// rotated values rounded to bf16 (tests).  K <= 12288 (K % 256 != 0: K <= 12000 or so, one block per row).  x and q 16-byte aligned for the fast path
+// (K % 256 == 0), which is bit-identical to rot_quant_ref.
 void rot_quant(const bf16* x, int8_t* q, float* s, bf16* xr, int rows, int K, Flavor f, int planes, cudaStream_t st);
 void rot_quant(const float* x, int8_t* q, float* s, bf16* xr, int rows, int K, Flavor f, int planes, cudaStream_t st);
+// the first-version kernel (one block per row, a barrier per butterfly level): the reference the fast path (K % 256 == 0) is tested against bit for bit,
+// and the path taken for the other group sizes
+void rot_quant_ref(const bf16* x, int8_t* q, float* s, bf16* xr, int rows, int K, Flavor f, int planes, cudaStream_t st);
+void rot_quant_ref(const float* x, int8_t* q, float* s, bf16* xr, int rows, int K, Flavor f, int planes, cudaStream_t st);
 
 // ---- dense GEMM ------------------------------------------------------------------------------------------------------------------
 // out[m][n] = (acc[m][n] * sx[m] * (planes == 2 ? 1/128 : 1)) * sw[n] with acc = sum_k A[m][k] * W[n][k] (int32, exact), where for

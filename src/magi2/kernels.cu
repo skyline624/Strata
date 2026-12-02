@@ -1,7 +1,15 @@
 // src/magi2/kernels.cu - see kernels.cuh.  Targets sm_86 (mma.sync m16n8k32 s8, cp.async); the kernel bodies are empty below sm_80.
 //
-// Layout of the int8 GEMM (gemm_s8_kernel): a block computes a 128 x 128 tile with 8 warps (2 along M x 4 along N, warp tile 64 x 32 =
-// 4 x 4 mma m16n8k32), K in steps of 64 through a 4-stage cp.async ring.  A (activations, rows) and B (weights, one row per output)
+// Kernels (sm_86; measured on an RTX 3090 held at 250 W, memory clock 5001 MHz = ~450 GB/s in practice):
+//  - rq256_kernel: rotation (H256 butterflies in registers, one shared-memory exchange per group) + per-row int8 quantization, one half-warp per group, the
+//    output bit-identical to rot_quant_kernel (the first version, one block per row and a barrier per butterfly level, kept for the other group sizes and as
+//    the test reference);
+//  - gemm_dense_kernel: 128 x 256 / 256 x 128 block tiles, 64 x 64 warp tiles, swizzled 64-byte smem rows, ldmatrix fragments double-buffered across k32 steps,
+//    scales staged in smem, bf16 output staged through smem for 16-byte stores;
+//  - gemm_s8_kernel: the first-version 128 x 128 kernel, still the one of the grouped MoE modes (GU, DOWN) - two blocks per SM, tile-major 1D grid, one
+//    64-byte TileDesc per tile (scan_kernel), row / output scales fetched with cp.async during the mainloop - and the fallback (MAGI2_DENSE=-1) of the dense one.
+// Layout of gemm_s8_kernel: a block computes a 128 x 128 tile with 8 warps (2 along M x 4 along N, warp tile 64 x 32 =
+// 4 x 4 mma m16n8k32), K in steps of 64 through a cp.async ring.  A (activations, rows) and B (weights, one row per output)
 // are both stored [rows][k] so the same smem layout serves both: rows of 64 bytes padded to 80 (conflict-free 32-bit fragment loads).
 // Fragments (PTX m16n8k32, s8): a0/a1 = A rows g / g+8 at k 4*tig..+3, a2/a3 = the same at k 16 + 4*tig; b0/b1 = B row (output) g at
 // k 4*tig.. and 16 + 4*tig; c0/c1 = row g, columns 2*tig, 2*tig+1; c2/c3 = row g+8 (g = lane >> 2, tig = lane & 3).
@@ -17,12 +25,19 @@
 
 namespace magi2::k {
 
-size_t& budget_used() { static size_t v = 0; return v; }
-size_t& budget_limit() { static size_t v = size_t(900) << 20; return v; }
+size_t& budget_used() { static thread_local size_t v = 0; return v; }
+size_t& budget_limit() { static thread_local size_t v = size_t(900) << 20; return v; }
 
 namespace {
 
 void launch_ck(const char* what) { ck(cudaGetLastError(), what); }
+
+// cudaFuncSetAttribute is per device: the "done" flags of the kernels needing more than 48 KiB of dynamic shared memory are indexed by the current device
+int cur_device() {
+    int d = 0;
+    cudaGetDevice(&d);
+    return d < 0 ? 0 : d > 15 ? 15 : d;
+}
 
 __device__ __forceinline__ float bf2f(bf16 v) { return __bfloat162float(v); }
 __device__ __forceinline__ float bf16r(float v) { return __bfloat162float(__float2bfloat16_rn(v)); }
@@ -128,15 +143,219 @@ __global__ void rot_quant_kernel(const TIn* __restrict__ x, int8_t* __restrict__
     }
 }
 
+// --------------------------------------------------------------------------------------------------------------------------------------
+// fast path, K % 256 == 0 (the rotation group is 256 whatever K is): no block-wide barrier per butterfly level.
+// A half-warp (16 lanes) owns one 256-group: lane l holds the 16 contiguous elements [16 l, 16 l + 16) in registers and does the first two base-4
+// levels (strides 1, 4) there; one exchange through shared memory (padded so that both the float4 stores and the strided reads are conflict-free)
+// gives it the 16 elements l + 16 j for the last two levels (strides 16, 64).  The arithmetic - every H4 butterfly, in the same order, the same
+// roundings - is the one of rot_quant_kernel above, so the outputs are bit-identical.  A row's groups sit in the half-warps of the block (16 half-warps;
+// a row needs G = K / 256 of them, or 16 half-warps looping over GPH groups each when G > 16); the row's absmax is the only block-level step (one barrier).
+// The rotated values stay in registers until the scale is known; the int8 result is packed through shared memory into 16-byte coalesced stores.
+// --------------------------------------------------------------------------------------------------------------------------------------
+constexpr int RQ_HW_WORDS = 304;   // shared words per half-warp: 256 floats + 4 pad words per 32, then 16 more so that two half-warps use opposite banks
+
+__device__ __forceinline__ void h4(float& r0, float& r1, float& r2, float& r3) {
+    // the same four IEEE expressions as rot_quant_kernel, with the two shared partial results written once: -a0 + a1 == -(a0 - a1) exactly
+    const float a0 = r0, a1 = r1, a2 = r2, a3 = r3;
+    const float s01 = a0 + a1, d01 = a0 - a1;
+    r0 = (s01 + a2) - a3;
+    r1 = (s01 - a2) + a3;
+    r2 = (d01 + a2) + a3;
+    r3 = (a2 - d01) + a3;
+}
+// two floats -> bf16x2 (one conversion instruction) -> the two rounded values as floats
+__device__ __forceinline__ void bf16r2(float& a, float& b) {
+    const __nv_bfloat162 p = __floats2bfloat162_rn(a, b);
+    const uint32_t w = *reinterpret_cast<const uint32_t*>(&p);
+    a = __uint_as_float(w << 16);
+    b = __uint_as_float(w & 0xffff0000u);
+}
+// 16 consecutive input elements, as loaded (bf16: two 16-byte loads; fp32: four)
+template <typename TIn> struct Raw16;
+template <> struct Raw16<bf16> {
+    uint4 a, b;
+    __device__ __forceinline__ void load(const bf16* p) { a = *reinterpret_cast<const uint4*>(p); b = *reinterpret_cast<const uint4*>(p + 8); }
+    __device__ __forceinline__ void zero() { a = b = make_uint4(0, 0, 0, 0); }
+    __device__ __forceinline__ void unpack(float (&o)[16]) const {
+        const uint32_t w[8] = {a.x, a.y, a.z, a.w, b.x, b.y, b.z, b.w};
+#pragma unroll
+        for (int i = 0; i < 8; ++i) { o[2 * i] = __uint_as_float(w[i] << 16); o[2 * i + 1] = __uint_as_float(w[i] & 0xffff0000u); }
+    }
+};
+template <> struct Raw16<float> {
+    float4 f[4];
+    __device__ __forceinline__ void load(const float* p) {
+#pragma unroll
+        for (int i = 0; i < 4; ++i) f[i] = *reinterpret_cast<const float4*>(p + 4 * i);
+    }
+    __device__ __forceinline__ void zero() {
+#pragma unroll
+        for (int i = 0; i < 4; ++i) f[i] = make_float4(0.f, 0.f, 0.f, 0.f);
+    }
+    __device__ __forceinline__ void unpack(float (&o)[16]) const {
+#pragma unroll
+        for (int i = 0; i < 4; ++i) { o[4 * i] = f[i].x; o[4 * i + 1] = f[i].y; o[4 * i + 2] = f[i].z; o[4 * i + 3] = f[i].w; }
+    }
+};
+
+// RIT: row slots per block (all their loads are issued before the first one is processed: the latency of the next rows hides behind the work on the current)
+template <typename TIn, bool PORT, int PLANES, int GPH, int RIT>
+__global__ void __launch_bounds__(256) rq256_kernel(const TIn* __restrict__ x, int8_t* __restrict__ q, float* __restrict__ s, bf16* __restrict__ xr, int rows, int K) {
+    __shared__ __align__(16) float scr[16][RQ_HW_WORDS];
+    __shared__ float red[2][16];
+    const int tid = threadIdx.x, hw = tid >> 4, l = tid & 15;
+    const int G = K >> 8, HPR = G < 16 ? G : 16, RPB = 16 / HPR;
+    const int rib = hw / HPR, hr = hw - rib * HPR;
+    const int row0 = blockIdx.x * RPB * RIT + rib;
+    float* const sc_hw = scr[hw];
+    uint8_t* const sb_hw = reinterpret_cast<uint8_t*>(sc_hw);
+
+    Raw16<TIn> raw[RIT][GPH];
+#pragma unroll
+    for (int ri = 0; ri < RIT; ++ri)
+#pragma unroll
+        for (int gi = 0; gi < GPH; ++gi) {
+            const int row = row0 + ri * RPB, grp = hr + HPR * gi;
+            if (rib < RPB && row < rows && grp < G) raw[ri][gi].load(x + (size_t) row * K + (size_t) grp * 256 + 16 * l);
+            else raw[ri][gi].zero();
+        }
+
+#pragma unroll
+    for (int ri = 0; ri < RIT; ++ri) {
+        const int row = row0 + ri * RPB;
+        const bool active = rib < RPB && row < rows;
+        float y[GPH][16];
+        float amax = 0.0f;
+#pragma unroll
+        for (int gi = 0; gi < GPH; ++gi) {
+            float v[16];
+            raw[ri][gi].unpack(v);
+            // strides 1 and 4 (digits d0, d1 of the index), elements e = d0 + 4 d1
+#pragma unroll
+            for (int t = 0; t < 4; ++t) h4(v[4 * t], v[4 * t + 1], v[4 * t + 2], v[4 * t + 3]);
+#pragma unroll
+            for (int k = 0; k < 4; ++k) h4(v[k], v[k + 4], v[k + 8], v[k + 12]);
+            // exchange: element i = 16 l + e goes to word i + 4 (i >> 5); lane l reads the elements l + 16 j
+#pragma unroll
+            for (int c = 0; c < 4; ++c)
+                *reinterpret_cast<float4*>(sc_hw + 16 * l + 4 * c + 4 * (l >> 1)) = make_float4(v[4 * c], v[4 * c + 1], v[4 * c + 2], v[4 * c + 3]);
+            __syncwarp();
+            float u[16];
+#pragma unroll
+            for (int j = 0; j < 16; ++j) u[j] = sc_hw[l + 16 * j + 4 * (j >> 1)];
+            __syncwarp();
+            // strides 16 and 64: j = d2 + 4 d3
+#pragma unroll
+            for (int d3 = 0; d3 < 4; ++d3) h4(u[4 * d3], u[4 * d3 + 1], u[4 * d3 + 2], u[4 * d3 + 3]);
+#pragma unroll
+            for (int d2 = 0; d2 < 4; ++d2) h4(u[d2], u[d2 + 4], u[d2 + 8], u[d2 + 12]);
+#pragma unroll
+            for (int j = 0; j < 16; ++j) u[j] *= 0.0625f;   // 1 / sqrt(256), exact
+            if (PORT) {   // the reference rotates in bf16: one rounding of the fp32-accumulated sum
+#pragma unroll
+                for (int j = 0; j < 16; j += 2) bf16r2(u[j], u[j + 1]);
+            }
+#pragma unroll
+            for (int j = 0; j < 16; ++j) {
+                y[gi][j] = u[j];
+                amax = fmaxf(amax, fabsf(u[j]));
+            }
+        }
+#pragma unroll
+        for (int o = 8; o > 0; o >>= 1) amax = fmaxf(amax, __shfl_xor_sync(0xffffffffu, amax, o));
+        if (l == 0) red[ri & 1][hw] = amax;
+        __syncthreads();
+        float ramax = 0.0f;
+        for (int t = 0; t < HPR; ++t) ramax = fmaxf(ramax, red[ri & 1][rib * HPR + t]);
+        const float sc = fmaxf(ramax / 127.0f, 1e-30f);
+        if (active && hr == 0 && l == 0) s[row] = sc;
+        const float sbf = bf16r(sc);   // PORT: x / scale.to(bf16)
+        const float rcp = __frcp_rn(sbf);
+
+#pragma unroll
+        for (int gi = 0; gi < GPH; ++gi) {
+            const int grp = hr + HPR * gi;
+            const bool ok = active && grp < G;
+            if (xr && ok) {
+#pragma unroll
+                for (int j = 0; j < 16; ++j) xr[(size_t) row * K + (size_t) grp * 256 + l + 16 * j] = __float2bfloat16_rn(y[gi][j]);
+            }
+            if (PORT) {
+                // x / scale.to(bf16): the reference divides two bf16 values (fp32 quotient rounded to bf16).  Both operands have 8 significant bits, so the exact
+                // quotient is either representable in bf16 or at least 2^-18 (relative) away from every rounding midpoint: the rounded quotient is the same
+                // for any estimate within 2^-22, y * (1 / scale) in particular (checked exhaustively on the mantissas by test-ops).  rint by the 1.5 * 2^23 trick
+                // (round to nearest even, exact for |r| < 2^22), the int8 is the low byte.
+#pragma unroll
+                for (int j = 0; j < 16; j += 2) {
+                    float r0 = y[gi][j] * rcp, r1 = y[gi][j + 1] * rcp;
+                    bf16r2(r0, r1);
+                    r0 = fminf(fmaxf(r0, -128.0f), 127.0f) + 12582912.0f;
+                    r1 = fminf(fmaxf(r1, -128.0f), 127.0f) + 12582912.0f;
+                    sb_hw[l + 16 * j] = (uint8_t) __float_as_uint(r0);
+                    sb_hw[l + 16 * (j + 1)] = (uint8_t) __float_as_uint(r1);
+                }
+            } else {
+#pragma unroll
+                for (int p = 0; p < PLANES; ++p) {
+#pragma unroll
+                    for (int j = 0; j < 16; ++j) {
+                        int qv;
+                        float r = y[gi][j] / sc;
+                        qv = max(-128, min(127, (int) rintf(r)));
+                        if (p == 1) {
+                            const float res = (y[gi][j] - (float) qv * sc) * (128.0f / sc);   // |res| <= 64
+                            qv = max(-128, min(127, (int) rintf(res)));
+                        }
+                        sb_hw[256 * p + l + 16 * j] = (uint8_t)(qv & 0xff);
+                    }
+                }
+            }
+            __syncwarp();
+            if (ok) {
+#pragma unroll
+                for (int p = 0; p < PLANES; ++p)
+                    *reinterpret_cast<uint4*>(q + (size_t) row * PLANES * K + (size_t) p * K + (size_t) grp * 256 + 16 * l) = *reinterpret_cast<const uint4*>(sb_hw + 256 * p + 16 * l);
+            }
+            __syncwarp();
+        }
+    }
+}
+
+template <typename TIn, bool PORT, int PLANES, int GPH, int RIT>
+void launch_rq256_r(const TIn* x, int8_t* q, float* s, bf16* xr, int rows, int K, int rpb, cudaStream_t st) {
+    const unsigned blocks = (unsigned)((rows + rpb * RIT - 1) / (rpb * RIT));
+    rq256_kernel<TIn, PORT, PLANES, GPH, RIT><<<blocks, 256, 0, st>>>(x, q, s, xr, rows, K);
+}
+
+template <typename TIn, bool PORT, int PLANES>
+void launch_rq256(const TIn* x, int8_t* q, float* s, bf16* xr, int rows, int K, cudaStream_t st) {
+    const int G = K >> 8, hpr = G < 16 ? G : 16, rpb = 16 / hpr, gph = (G + hpr - 1) / hpr;
+    // RIT = 1: two or four row slots per block (loads of the next rows in flight during the work on the current one) gave no speed-up - the kernel runs at the
+    // memory-system limit - and compute-sanitizer's racecheck flags the barrier pattern of the multi-slot variant, so only the one-slot kernel is launched
+    if (gph == 1) launch_rq256_r<TIn, PORT, PLANES, 1, 1>(x, q, s, xr, rows, K, rpb, st);
+    else if (gph == 2) launch_rq256_r<TIn, PORT, PLANES, 2, 1>(x, q, s, xr, rows, K, rpb, st);
+    else launch_rq256_r<TIn, PORT, PLANES, 3, 1>(x, q, s, xr, rows, K, rpb, st);
+}
+
 template <typename TIn>
-void rot_quant_t(const TIn* x, int8_t* q, float* s, bf16* xr, int rows, int K, Flavor f, int planes, cudaStream_t st) {
+void rot_quant_t(const TIn* x, int8_t* q, float* s, bf16* xr, int rows, int K, Flavor f, int planes, cudaStream_t st, bool force_ref) {
     if (rows <= 0) return;
     if (K <= 0 || K > 12288) throw std::runtime_error("rot_quant: K out of range");
     if (planes != 1 && planes != 2) throw std::runtime_error("rot_quant: planes must be 1 or 2");
     if (planes == 2 && f == Flavor::Port) throw std::runtime_error("rot_quant: two planes need Flavor::Fp32");
     const int g = group_size_for(K);
+    const bool ref_env = std::getenv("MAGI2_ROTQ_REF") != nullptr;
+    const bool aligned = (((uintptr_t) x | (uintptr_t) q) % 16) == 0;   // the fast path moves 16 bytes per access
+    if (g == 256 && !force_ref && !ref_env && aligned) {
+        if (f == Flavor::Port) launch_rq256<TIn, true, 1>(x, q, s, xr, rows, K, st);
+        else if (planes == 1) launch_rq256<TIn, false, 1>(x, q, s, xr, rows, K, st);
+        else launch_rq256<TIn, false, 2>(x, q, s, xr, rows, K, st);
+        launch_ck("rot_quant");
+        return;
+    }
     const int threads = std::min(256, std::max(32, ((K / 4) + 31) / 32 * 32));
     const size_t smem = size_t(K) * 4;
+    if (smem + 256 > 49152) throw std::runtime_error("rot_quant: K too large for the one-block-per-row kernel (group size < 256)");
     if (f == Flavor::Port) rot_quant_kernel<TIn, true, 1><<<rows, threads, smem, st>>>(x, q, s, xr, K, g);
     else if (planes == 1) rot_quant_kernel<TIn, false, 1><<<rows, threads, smem, st>>>(x, q, s, xr, K, g);
     else rot_quant_kernel<TIn, false, 2><<<rows, threads, smem, st>>>(x, q, s, xr, K, g);
@@ -151,6 +370,14 @@ constexpr int GU_FEATS = 64;                           // features (of gate and 
 
 enum { MODE_DENSE = 0, MODE_GU = 1, MODE_DOWN = 2 };
 
+// one row tile of one expert (the scan kernel fills the list; the grouped kernels read their whole job in one 64-byte load)
+struct TileDesc {
+    int gid, row0, nrows, pad;
+    const int8_t *wg, *wu, *wd;   // gate / up / down weights of the expert (null: not resident)
+    const float *sg, *su, *sd;    // their per-output-row scales
+};
+static_assert(sizeof(TileDesc) == 64, "TileDesc is 64 bytes");
+
 struct GemmArgs {
     const int8_t* A;
     const float* sx;
@@ -161,11 +388,7 @@ struct GemmArgs {
     int M, N;
     void* out;
     int out_f32;
-    // grouped (tab layout: cnt[E] | off[E+1] | fill[E] | ts[E+1])
-    const int8_t* const* wb;
-    const float* const* sb;
-    const int8_t* const* wu;
-    const float* const* su;
+    // grouped (tab layout: cnt[E] | off[E+1] | fill[E] | ts[E+1]); tiles = TileDesc[cap_tiles]
     const int32_t* tab;
     int E;
     const int2* tiles;
@@ -177,6 +400,9 @@ struct GemmArgs {
 #if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800
 __device__ __forceinline__ void cp16(void* dst, const void* src, int bytes) {   // bytes = 16, or 0 to zero-fill
     asm volatile("cp.async.cg.shared.global [%0], [%1], 16, %2;\n" ::"r"((unsigned) __cvta_generic_to_shared(dst)), "l"(src), "r"(bytes));
+}
+__device__ __forceinline__ void cp4(void* dst, const void* src) {   // 4 bytes, through L1
+    asm volatile("cp.async.ca.shared.global [%0], [%1], 4;\n" ::"r"((unsigned) __cvta_generic_to_shared(dst)), "l"(src));
 }
 __device__ __forceinline__ void cp_commit() { asm volatile("cp.async.commit_group;\n" ::); }
 template <int N> __device__ __forceinline__ void cp_wait() { asm volatile("cp.async.wait_group %0;\n" ::"n"(N)); }
@@ -228,6 +454,7 @@ __global__ void __launch_bounds__(256, ST == 2 ? 2 : 1) gemm_s8_kernel(const Gem
     const int tid = threadIdx.x, lane = tid & 31, warp = tid >> 5, g = lane >> 2, tig = lane & 3;
     const int wm = warp >> 2, wn = warp & 3;
     const int K = a.K, planes = a.planes, lda = planes * K;
+    __shared__ float s_sx[BM], s_sw[BN];   // grouped modes: the row scales (gathered) and the output-row scales of this block, fetched with cp.async during the mainloop
 
     int m0 = 0, n0 = 0, nrows = BM, gid = 0, row0 = 0;
     const int8_t* wB = a.W;
@@ -243,16 +470,20 @@ __global__ void __launch_bounds__(256, ST == 2 ? 2 : 1) gemm_s8_kernel(const Gem
         nrows = min(BM, a.M - m0);
     } else {
         const int E = a.E;
-        if ((int) blockIdx.x >= a.tab[4 * E + 1]) return;   // ts[E]: the number of tiles
-        const int2 tl = a.tiles[blockIdx.x];
-        gid = tl.x;
-        row0 = tl.y;
-        nrows = min(BM, a.tab[E + gid + 1] - row0);   // off[gid + 1]
-        wB = a.wb[gid];
-        sB = a.sb[gid];
-        if (MODE == MODE_GU) { wU = a.wu[gid]; sU = a.su[gid]; }
+        // 1D grid, tile-major: the feature blocks of one row tile are neighbours in the launch order, so the tile's gathered rows are read from DRAM once
+        // (then from L2) and the weights of an expert stay hot for its tiles
+        constexpr int NFB = MODE == MODE_GU ? kExpertHid / GU_FEATS : kExpertIn / BN;
+        const int tile = blockIdx.x / NFB, fb = blockIdx.x - tile * NFB;
+        if (tile >= a.tab[4 * E + 1]) return;   // ts[E]: the number of tiles
+        const TileDesc td = reinterpret_cast<const TileDesc*>(a.tiles)[tile];
+        gid = td.gid;
+        row0 = td.row0;
+        nrows = td.nrows;
+        wB = MODE == MODE_GU ? td.wg : td.wd;
+        sB = MODE == MODE_GU ? td.sg : td.sd;
+        if (MODE == MODE_GU) { wU = td.wu; sU = td.su; }
         if (!wB || (MODE == MODE_GU && !wU)) return;   // expert not resident
-        n0 = blockIdx.y * (MODE == MODE_GU ? GU_FEATS : BN);
+        n0 = fb * (MODE == MODE_GU ? GU_FEATS : BN);
     }
 
     // loader: thread -> 16-byte chunk (tid & 3) of rows tid >> 2 and (tid >> 2) + 64 of the A tile and of the B tile
@@ -267,6 +498,10 @@ __global__ void __launch_bounds__(256, ST == 2 ? 2 : 1) gemm_s8_kernel(const Gem
         int arow = 0;
         if (r < nrows) arow = MODE == MODE_DENSE ? m0 + r : MODE == MODE_GU ? a.src[row0 + r] : row0 + r;
         ap[c] = a.A + (size_t) arow * lda + lc;
+        if (MODE != MODE_DENSE && (tid & 3) == 0) {
+            if (r < nrows) cp4(s_sx + r, a.sx + arow);
+            else s_sx[r] = 0.0f;
+        }
         if (MODE == MODE_GU) {   // smem weight row r: warp group r >> 5, then 16 gate rows, then the same 16 features of up
             const int w = r & 31, f = n0 + 16 * (r >> 5) + (w & 15);
             bp[c] = (w >= 16 ? wU : wB) + (size_t) f * K + lc;
@@ -275,6 +510,8 @@ __global__ void __launch_bounds__(256, ST == 2 ? 2 : 1) gemm_s8_kernel(const Gem
         }
     }
 
+    if (MODE == MODE_GU && tid < 2 * GU_FEATS) cp4(s_sw + tid, (tid < GU_FEATS ? sB + n0 + tid : sU + n0 + tid - GU_FEATS));
+    if (MODE == MODE_DOWN && tid < BN) cp4(s_sw + tid, sB + n0 + tid);
     const int ktiles = planes * K / BK, k1 = K / BK;
     auto load_stage = [&](int stage, int kt) {
         const int kk = kt * BK, kb = kk >= K ? kk - K : kk;
@@ -347,17 +584,16 @@ __global__ void __launch_bounds__(256, ST == 2 ? 2 : 1) gemm_s8_kernel(const Gem
         for (int h = 0; h < 2; ++h) {
             const int r = 64 * wm + 16 * i + g + 8 * h;
             if (r >= nrows) continue;
-            const int arow = MODE == MODE_DENSE ? m0 + r : MODE == MODE_GU ? a.src[row0 + r] : row0 + r;
-            const float sxv = a.sx[arow] * pscale;
+            const float sxv = MODE == MODE_DENSE ? a.sx[m0 + r] * pscale : s_sx[r] * pscale;
             if (MODE == MODE_GU) {
 #pragma unroll
                 for (int j = 0; j < 2; ++j) {
-                    const int f = n0 + 16 * wn + 8 * j + 2 * tig;
+                    const int fl = 16 * wn + 8 * j + 2 * tig, f = n0 + fl;
                     float o[2];
 #pragma unroll
                     for (int e = 0; e < 2; ++e) {
-                        const float gt = bf16r(((float) acc[i][j][2 * h + e] * sxv) * sB[f + e]);
-                        const float up = bf16r(((float) acc[i][j + 2][2 * h + e] * sxv) * sU[f + e]);
+                        const float gt = bf16r(((float) acc[i][j][2 * h + e] * sxv) * s_sw[fl + e]);
+                        const float up = bf16r(((float) acc[i][j + 2][2 * h + e] * sxv) * s_sw[GU_FEATS + fl + e]);
                         o[e] = swiglu7f(gt, up);
                     }
                     *(__nv_bfloat162*) (a.hb + (size_t)(row0 + r) * kExpertHid + f) = __floats2bfloat162_rn(o[0], o[1]);
@@ -365,9 +601,10 @@ __global__ void __launch_bounds__(256, ST == 2 ? 2 : 1) gemm_s8_kernel(const Gem
             } else {
 #pragma unroll
                 for (int j = 0; j < 4; ++j) {
-                    const int c = n0 + 32 * wn + 8 * j + 2 * tig;
-                    const float v0 = ((float) acc[i][j][2 * h] * sxv) * sB[c];
-                    const float v1 = ((float) acc[i][j][2 * h + 1] * sxv) * sB[c + 1];
+                    const int cl = 32 * wn + 8 * j + 2 * tig, c = n0 + cl;
+                    const float sw0 = MODE == MODE_DENSE ? sB[c] : s_sw[cl], sw1 = MODE == MODE_DENSE ? sB[c + 1] : s_sw[cl + 1];
+                    const float v0 = ((float) acc[i][j][2 * h] * sxv) * sw0;
+                    const float v1 = ((float) acc[i][j][2 * h + 1] * sxv) * sw1;
                     if (MODE == MODE_DOWN) {
                         *(float2*) (a.yd + (size_t)(row0 + r) * kExpertIn + c) = make_float2(v0, v1);
                     } else if (a.out_f32) {
@@ -385,14 +622,14 @@ __global__ void __launch_bounds__(256, ST == 2 ? 2 : 1) gemm_s8_kernel(const Gem
 template <int MODE, int ST>
 void launch_gemm(dim3 grid, const GemmArgs& a, cudaStream_t st) {
     constexpr int SMEM = ST * (BM + BN) * LDS;
-    static bool done = false;
-    if (!done) {
+    static bool done[16] = {};
+    if (!done[cur_device()]) {
         ck(cudaFuncSetAttribute(gemm_s8_kernel<MODE, ST>, cudaFuncAttributeMaxDynamicSharedMemorySize, SMEM), "cudaFuncSetAttribute");
-        done = true;
+        done[cur_device()] = true;
     }
     gemm_s8_kernel<MODE, ST><<<grid, 256, SMEM, st>>>(a);
 }
-// ring depth: 4 for the long K of the dense layers; the expert kernels (K = 256 and 1280) default to 2 and 3 (env MAGI2_ST_DENSE / _GU /
+// ring depth: 4 for the long K of the dense layers; the expert kernels (K = 256 and 1280) default to 2 (two blocks per SM) (env MAGI2_ST_DENSE / _GU /
 // _DOWN override, for tuning)
 int stages_of(const char* env, int def) {
     const char* v = std::getenv(env);
@@ -405,6 +642,205 @@ void launch_mode(int stages, dim3 grid, const GemmArgs& a, cudaStream_t st) {
     else if (stages == 3) launch_gemm<MODE, 3>(grid, a, st);
     else launch_gemm<MODE, 4>(grid, a, st);
     launch_ck("gemm_s8");
+}
+
+// ======================================================================================================================================
+// dense int8 GEMM, second version (the grouped MoE kernels above keep the first one)
+// ======================================================================================================================================
+// Block tile BM2 x BN2 (256 x 128 or 128 x 256), BK = 64, 8 warps each owning a 64 x 64 tile (4 x 8 mma m16n8k32), ST-stage cp.async ring, smem rows of
+// 64 bytes with the 16-byte chunk index XOR-swizzled by (row >> 1) & 3 (ldmatrix and cp.async both conflict-free, no padding: 24 KiB per stage),
+// fragments double-buffered across the two k32 steps of a stage (the next step's / stage's ldmatrix is issued before the current mma), the scale vectors
+// staged in shared memory, bf16 output staged through shared memory for 16-byte coalesced stores.  Same arithmetic as gemm_s8_kernel (int32 accumulation,
+// planes handling, epilogue expression order): the results are bit-identical.
+template <int BM2, int BN2, int ST, int GM2>
+struct DenseCfg {
+    static constexpr int kWarpsM = BM2 / 64, kWarpsN = BN2 / 64;
+    static_assert(kWarpsM * kWarpsN == 8, "8 warps of 64 x 64");
+    static constexpr int kStageBytes = (BM2 + BN2) * 64;
+    static constexpr int kSmem = ST * kStageBytes;
+};
+
+template <int BM2, int BN2, int ST, int GM2>
+__global__ void __launch_bounds__(256, 1) gemm_dense_kernel(const GemmArgs a) {
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800
+    using C = DenseCfg<BM2, BN2, ST, GM2>;
+    extern __shared__ __align__(128) uint8_t smem[];
+    __shared__ float s_sx[BM2], s_sw[BN2];
+    const int tid = threadIdx.x, lane = tid & 31, warp = tid >> 5, g = lane >> 2, tig = lane & 3;
+    const int wm = warp / C::kWarpsN, wn = warp % C::kWarpsN;
+    const int K = a.K, planes = a.planes, lda = planes * K;
+
+    // tile of this block: groups of GM2 m-tiles sweep all the n-tiles (A stays in L2, each weight tile is read once per group)
+    const int grid_m = (a.M + BM2 - 1) / BM2, grid_n = a.N / BN2;
+    const int npig = GM2 * grid_n, bid = blockIdx.x, grp = bid / npig;
+    const int first_m = grp * GM2, gsm = min(grid_m - first_m, GM2), in_g = bid - grp * npig;
+    const int m0 = (first_m + in_g % gsm) * BM2, n0 = (in_g / gsm) * BN2;
+    const int nrows = min(BM2, a.M - m0);
+
+    const float pscale = planes == 2 ? (1.0f / 128.0f) : 1.0f;
+    for (int i = tid; i < BM2; i += 256) s_sx[i] = i < nrows ? a.sx[m0 + i] * pscale : 0.0f;
+    for (int i = tid; i < BN2; i += 256) s_sw[i] = a.sw[n0 + i];
+
+    // loader: thread -> chunk (tid & 3) of rows (tid >> 2) + 64 j; the destination chunk is swizzled by (row >> 1) & 3 = (tid >> 3) & 3
+    const int lc = (tid & 3) * 16, lrow = tid >> 2, dchunk = ((tid & 3) ^ ((tid >> 3) & 3)) * 16;
+    const int8_t* ap[BM2 / 64];
+    const int8_t* bp[BN2 / 64];
+    int av[BM2 / 64];
+#pragma unroll
+    for (int j = 0; j < BM2 / 64; ++j) {
+        const int r = lrow + 64 * j;
+        av[j] = r < nrows ? 16 : 0;
+        ap[j] = a.A + (size_t)(r < nrows ? m0 + r : 0) * lda + lc;
+    }
+#pragma unroll
+    for (int j = 0; j < BN2 / 64; ++j) bp[j] = a.W + (size_t)(n0 + lrow + 64 * j) * K + lc;
+
+    const int ktiles = planes * K / 64, k1 = K / 64;
+    auto load_tile = [&](int stage, int kt) {
+        const int kk = kt * 64, kb = kk >= K ? kk - K : kk;
+        uint8_t* as = smem + stage * C::kStageBytes;
+        uint8_t* bs = as + BM2 * 64;
+#pragma unroll
+        for (int j = 0; j < BM2 / 64; ++j) cp16(as + (lrow + 64 * j) * 64 + dchunk, ap[j] + kk, av[j]);
+#pragma unroll
+        for (int j = 0; j < BN2 / 64; ++j) cp16(bs + (lrow + 64 * j) * 64 + dchunk, bp[j] + kb, 16);
+    };
+
+    int acc[4][8][4];
+#pragma unroll
+    for (int i = 0; i < 4; ++i)
+#pragma unroll
+        for (int j = 0; j < 8; ++j)
+#pragma unroll
+            for (int e = 0; e < 4; ++e) acc[i][j][e] = 0;
+
+    // ldmatrix addressing.  A: matrices = rows 0-7 / 8-15 at k 0-15, then the same at k 16-31; B: tile 2p at k 0-15, 16-31, tile 2p+1 at k 0-15, 16-31.
+    // The swizzle term (row >> 1) & 3 only depends on lane & 7 (the warp's row bases are multiples of 16).
+    const int xr = (lane & 7) >> 1;
+    const int a_row = 64 * wm + (lane & 7) + 8 * ((lane >> 3) & 1), a_ch = lane >> 4;
+    const int b_row = 64 * wn + (lane & 7) + 8 * (lane >> 4), b_ch = (lane >> 3) & 1;
+    const uint32_t a_base = (uint32_t) __cvta_generic_to_shared(smem) + a_row * 64, b_base = (uint32_t) __cvta_generic_to_shared(smem) + BM2 * 64 + b_row * 64;
+    uint32_t fa[2][4][4], fb[2][8][2];
+    auto load_frags = [&](int buf, int stage, int ks) {
+        const uint32_t so = stage * C::kStageBytes;
+        const uint32_t ao = a_base + so + (((2 * ks + a_ch) ^ xr) << 4), bo = b_base + so + (((2 * ks + b_ch) ^ xr) << 4);
+#pragma unroll
+        for (int i = 0; i < 4; ++i)
+            asm volatile("ldmatrix.sync.aligned.m8n8.x4.shared.b16 {%0,%1,%2,%3}, [%4];\n"
+                         : "=r"(fa[buf][i][0]), "=r"(fa[buf][i][1]), "=r"(fa[buf][i][2]), "=r"(fa[buf][i][3])
+                         : "r"(ao + i * 16 * 64));
+#pragma unroll
+        for (int p = 0; p < 4; ++p)
+            asm volatile("ldmatrix.sync.aligned.m8n8.x4.shared.b16 {%0,%1,%2,%3}, [%4];\n"
+                         : "=r"(fb[buf][2 * p][0]), "=r"(fb[buf][2 * p][1]), "=r"(fb[buf][2 * p + 1][0]), "=r"(fb[buf][2 * p + 1][1])
+                         : "r"(bo + p * 16 * 64));
+    };
+    auto mma_all = [&](int buf) {
+#pragma unroll
+        for (int i = 0; i < 4; ++i)
+#pragma unroll
+            for (int j = 0; j < 8; ++j) mma_s8(acc[i][j], fa[buf][i], fb[buf][j][0], fb[buf][j][1]);
+    };
+
+#pragma unroll
+    for (int s = 0; s < ST - 1; ++s) {
+        if (s < ktiles) load_tile(s, s);
+        cp_commit();
+    }
+    cp_wait<ST - 2>();
+    __syncthreads();
+    load_frags(0, 0, 0);
+    int rd = 0, wr = ST - 1;
+    for (int kt = 0; kt < ktiles; ++kt) {
+        load_frags(1, rd, 1);
+        if (kt + ST - 1 < ktiles) load_tile(wr, kt + ST - 1);
+        cp_commit();
+        cp_wait<ST - 2>();
+        __syncthreads();
+        mma_all(0);
+        if (++rd == ST) rd = 0;
+        if (++wr == ST) wr = 0;
+        if (kt + 1 < ktiles) load_frags(0, rd, 0);
+        mma_all(1);
+        if (planes == 2 && kt + 1 == k1) {   // plane 1 done: its sum counts 128 times the residual plane's
+#pragma unroll
+            for (int i = 0; i < 4; ++i)
+#pragma unroll
+                for (int j = 0; j < 8; ++j)
+#pragma unroll
+                    for (int e = 0; e < 4; ++e) acc[i][j][e] <<= 7;
+        }
+    }
+    cp_wait<0>();
+    __syncthreads();   // the ring is free: the epilogue stages the bf16 tile in it
+
+    if (a.out_f32) {
+#pragma unroll
+        for (int i = 0; i < 4; ++i)
+#pragma unroll
+            for (int h = 0; h < 2; ++h) {
+                const int r = 64 * wm + 16 * i + g + 8 * h;
+                if (r >= nrows) continue;
+                const float sxv = s_sx[r];
+#pragma unroll
+                for (int j = 0; j < 8; ++j) {
+                    const int c = 64 * wn + 8 * j + 2 * tig;
+                    const float v0 = ((float) acc[i][j][2 * h] * sxv) * s_sw[c];
+                    const float v1 = ((float) acc[i][j][2 * h + 1] * sxv) * s_sw[c + 1];
+                    *(float2*) ((float*) a.out + (size_t)(m0 + r) * a.N + n0 + c) = make_float2(v0, v1);
+                }
+            }
+    } else {
+        // each warp stages its 64 x 64 bf16 tile (128-byte rows, chunk index XOR (row & 7)) and writes it back 8 lanes per row (4 rows per instruction)
+        uint8_t* ts = smem + warp * (64 * 128);
+#pragma unroll
+        for (int i = 0; i < 4; ++i)
+#pragma unroll
+            for (int h = 0; h < 2; ++h) {
+                const int r = 16 * i + g + 8 * h, gr = 64 * wm + r;
+                const float sxv = s_sx[gr];
+#pragma unroll
+                for (int j = 0; j < 8; ++j) {
+                    const int c = 64 * wn + 8 * j + 2 * tig;
+                    const float v0 = ((float) acc[i][j][2 * h] * sxv) * s_sw[c];
+                    const float v1 = ((float) acc[i][j][2 * h + 1] * sxv) * s_sw[c + 1];
+                    const __nv_bfloat162 pv = __floats2bfloat162_rn(v0, v1);
+                    *(uint32_t*) (ts + r * 128 + (((j ^ (r & 7)) << 4) | (tig << 2))) = *reinterpret_cast<const uint32_t*>(&pv);
+                }
+            }
+        __syncwarp();
+#pragma unroll
+        for (int it = 0; it < 16; ++it) {
+            const int r = it * 4 + (lane >> 3), ch = lane & 7, gr = 64 * wm + r;
+            const uint4 v = *(const uint4*) (ts + r * 128 + ((ch ^ (r & 7)) << 4));
+            if (gr < nrows) *(uint4*) ((bf16*) a.out + (size_t)(m0 + gr) * a.N + n0 + 64 * wn + 8 * ch) = v;
+        }
+    }
+#endif
+}
+
+template <int BM2, int BN2, int ST, int GM2>
+void launch_dense(const GemmArgs& a, cudaStream_t st) {
+    using C = DenseCfg<BM2, BN2, ST, GM2>;
+    static bool done[16] = {};
+    if (!done[cur_device()]) {
+        ck(cudaFuncSetAttribute(gemm_dense_kernel<BM2, BN2, ST, GM2>, cudaFuncAttributeMaxDynamicSharedMemorySize, C::kSmem), "cudaFuncSetAttribute");
+        done[cur_device()] = true;
+    }
+    const int64_t blocks = (int64_t)((a.M + BM2 - 1) / BM2) * (a.N / BN2);
+    gemm_dense_kernel<BM2, BN2, ST, GM2><<<(unsigned) blocks, 256, C::kSmem, st>>>(a);
+    launch_ck("gemm_dense");
+}
+
+// configurations (MAGI2_DENSE env: index into this table, for tuning)
+bool launch_dense_cfg(int cfg, const GemmArgs& a, cudaStream_t st) {
+    switch (cfg) {
+        case 0: if (a.N % 128) return false; launch_dense<256, 128, 3, 8>(a, st); return true;
+        case 1: if (a.N % 256) return false; launch_dense<128, 256, 3, 8>(a, st); return true;
+        case 2: if (a.N % 128) return false; launch_dense<256, 128, 4, 8>(a, st); return true;
+        case 3: if (a.N % 256) return false; launch_dense<128, 256, 4, 8>(a, st); return true;
+        default: return false;
+    }
 }
 
 // ======================================================================================================================================
@@ -529,7 +965,7 @@ __global__ void count_kernel(const int32_t* __restrict__ ids, int64_t n, int E, 
 }
 
 // one block of 1024 threads, a run of ceil(E / 1024) experts each
-__global__ void scan_kernel(int32_t* tab, int2* tiles, int E) {
+__global__ void scan_kernel(int32_t* tab, TileDesc* tiles, int E, MoeBank bank) {
 #if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800
     __shared__ int sh[32];
     int32_t *cnt = tab, *off = tab + E, *fill = tab + 2 * E + 1, *ts = tab + 3 * E + 1;
@@ -544,7 +980,13 @@ __global__ void scan_kernel(int32_t* tab, int2* tiles, int E) {
         off[e] = o;
         fill[e] = o;
         ts[e] = to;
-        for (int i = 0; i < n; ++i) tiles[to + i] = make_int2(e, o + i * BM);
+        for (int i = 0; i < n; ++i) {
+            TileDesc d{};
+            d.gid = e; d.row0 = o + i * BM; d.nrows = min(BM, cc - i * BM);
+            d.wg = bank.gate[e]; d.wu = bank.up[e]; d.wd = bank.down[e];
+            d.sg = bank.gate_s[e]; d.su = bank.up_s[e]; d.sd = bank.down_s[e];
+            tiles[to + i] = d;
+        }
         o += cc;
         to += n;
     }
@@ -586,10 +1028,16 @@ int group_size_for(int K) {
 }
 
 void rot_quant(const bf16* x, int8_t* q, float* s, bf16* xr, int rows, int K, Flavor f, int planes, cudaStream_t st) {
-    rot_quant_t<bf16>(x, q, s, xr, rows, K, f, planes, st);
+    rot_quant_t<bf16>(x, q, s, xr, rows, K, f, planes, st, false);
 }
 void rot_quant(const float* x, int8_t* q, float* s, bf16* xr, int rows, int K, Flavor f, int planes, cudaStream_t st) {
-    rot_quant_t<float>(x, q, s, xr, rows, K, f, planes, st);
+    rot_quant_t<float>(x, q, s, xr, rows, K, f, planes, st, false);
+}
+void rot_quant_ref(const bf16* x, int8_t* q, float* s, bf16* xr, int rows, int K, Flavor f, int planes, cudaStream_t st) {
+    rot_quant_t<bf16>(x, q, s, xr, rows, K, f, planes, st, true);
+}
+void rot_quant_ref(const float* x, int8_t* q, float* s, bf16* xr, int rows, int K, Flavor f, int planes, cudaStream_t st) {
+    rot_quant_t<float>(x, q, s, xr, rows, K, f, planes, st, true);
 }
 
 void gemm_s8(const DenseGemm& d, cudaStream_t st) {
@@ -599,6 +1047,11 @@ void gemm_s8(const DenseGemm& d, cudaStream_t st) {
     GemmArgs a{};
     a.A = d.A; a.sx = d.sx; a.K = d.K; a.planes = d.planes;
     a.W = d.W; a.sw = d.sw; a.M = d.M; a.N = d.N; a.out = d.out; a.out_f32 = d.out_f32 ? 1 : 0;
+    // MAGI2_DENSE: index into launch_dense_cfg's table (tuning); -1 = the first-version kernel.  Default: 128 x 256 tiles when N allows (the long-K
+    // shapes, K >= 6144, do slightly better with 256 x 128 and a 4-stage ring)
+    const char* ev = std::getenv("MAGI2_DENSE");
+    const int cfg = ev ? std::atoi(ev) : (d.N % 256 == 0 && d.K < 6144 ? 3 : 2);
+    if (cfg >= 0 && launch_dense_cfg(cfg, a, st)) return;
     const int64_t blocks = (int64_t)((d.M + BM - 1) / BM) * (d.N / BN);
     launch_mode<MODE_DENSE>(stages_of("MAGI2_ST_DENSE", 4), dim3((unsigned) blocks), a, st);
 }
@@ -639,7 +1092,7 @@ void MoeWork::alloc(int cap_tokens_, int heads_, int mode_) {
     slot.alloc(R);
     src.alloc(R);
     tab.alloc(4 * E + 2);
-    tiles.alloc(size_t(cap_tiles));
+    tiles.alloc(size_t(cap_tiles) * (sizeof(TileDesc) / sizeof(int2)));
     hb.alloc(R * kExpertHid);
     hq.alloc(R * kExpertHid * P);
     hs.alloc(R);
@@ -683,7 +1136,7 @@ void moe_routed(const bf16* xh, const int32_t* idx, const float* probs, int nc, 
     gid_kernel<<<(unsigned)((R + 255) / 256), 256, 0, st>>>(idx, w.ids, R, H);
     ck(cudaMemsetAsync(w.tab, 0, size_t(4 * E + 2) * 4, st), "memset tab");
     count_kernel<<<(unsigned) std::min<int64_t>(1024, (R + 255) / 256), 256, size_t(E) * 4, st>>>(w.ids, R, E, w.tab);
-    scan_kernel<<<1, 1024, 0, st>>>(w.tab, w.tiles, E);
+    scan_kernel<<<1, 1024, 0, st>>>(w.tab, reinterpret_cast<TileDesc*>(w.tiles.get()), E, bank);
     place_kernel<<<(unsigned)((R + 255) / 256), 256, 0, st>>>(w.ids, R, E, w.tab + 2 * E + 1, w.slot, w.src);
     launch_ck("moe grouping");
     ts.mark(st);
@@ -691,9 +1144,8 @@ void moe_routed(const bf16* xh, const int32_t* idx, const float* probs, int nc, 
     GemmArgs a{};
     a.K = kExpertIn; a.planes = P;
     a.A = w.xq; a.sx = w.xs;
-    a.wb = bank.gate; a.sb = bank.gate_s; a.wu = bank.up; a.su = bank.up_s;
     a.tab = w.tab; a.E = E; a.tiles = w.tiles; a.src = w.src; a.hb = w.hb;
-    launch_mode<MODE_GU>(stages_of("MAGI2_ST_GU", 2), dim3((unsigned) w.cap_tiles, kExpertHid / GU_FEATS), a, st);
+    launch_mode<MODE_GU>(stages_of("MAGI2_ST_GU", 2), dim3((unsigned)(w.cap_tiles * (kExpertHid / GU_FEATS))), a, st);
     ts.mark(st);
 
     rot_quant(w.hb.get(), w.hq, w.hs, nullptr, (int) R, kExpertHid, fl, P, st);   // 1280 = 5 rotation groups of 256
@@ -702,9 +1154,8 @@ void moe_routed(const bf16* xh, const int32_t* idx, const float* probs, int nc, 
     GemmArgs d{};
     d.K = kExpertHid; d.planes = P;
     d.A = w.hq; d.sx = w.hs;
-    d.wb = bank.down; d.sb = bank.down_s;
     d.tab = w.tab; d.E = E; d.tiles = w.tiles; d.src = w.src; d.yd = w.yd;
-    launch_mode<MODE_DOWN>(stages_of("MAGI2_ST_DOWN", 3), dim3((unsigned) w.cap_tiles, kExpertIn / BN), d, st);
+    launch_mode<MODE_DOWN>(stages_of("MAGI2_ST_DOWN", 2), dim3((unsigned)(w.cap_tiles * (kExpertIn / BN))), d, st);
     ts.mark(st);
 
     combine_kernel<<<dim3((unsigned) nc, (unsigned)(head_hi - head_lo)), 256, 0, st>>>(w.yd, w.slot, probs, H, head_lo, out);

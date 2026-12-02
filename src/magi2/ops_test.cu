@@ -10,22 +10,24 @@
 // test-mlp / test-moe read, next to the J0 goldens, `j2_<policy>.safetensors` (tools/magi2_ref/make_goldens_j2.py): the input of the MLP
 // branch (`layerN_mlp_h`, after pre_norm) and some intermediate taps.
 #include <cuda_runtime.h>
-
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <functional>
 #include <map>
 #include <memory>
 #include <random>
 #include <set>
+#include <thread>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
 #include "kernels.cuh"
+#include "lt_bench.hpp"
 #include "ops_cli.hpp"
 #include "weights.hpp"
 
@@ -166,10 +168,10 @@ Opts parse(const std::vector<std::string>& a) {
     return o;
 }
 
-void setup_device(const Opts& o) {
+void setup_device(const Opts& o, int gpu = -1) {
     int n = 0;
     if (cudaGetDeviceCount(&n) != cudaSuccess || n == 0) throw std::runtime_error("no CUDA device");
-    const int dev = o.geti("--gpu", 0);
+    const int dev = gpu >= 0 ? gpu : o.geti("--gpu", 0);
     if (dev < 0 || dev >= n) throw std::runtime_error("no such --gpu");
     k::ck(cudaSetDevice(dev), "cudaSetDevice");
     k::budget_limit() = size_t(o.geti("--budget-mib", 900)) << 20;
@@ -248,6 +250,22 @@ void dense_seg(DenseScratch& sc, const std::vector<const DLin*>& lins, const std
     }
 }
 
+// bf16r(y / sb) with the IEEE division (the reference's x / scale.to(bf16)) against bf16r(y * (1 / sb)) (the fast quantizer): y and sb bf16 values, every
+// mantissa pair, a spread of exponent pairs (the result only depends on the exponent difference), both signs.
+__global__ void div_equiv_kernel(unsigned long long* bad) {
+    const unsigned idx = blockIdx.x * blockDim.x + threadIdx.x;   // [sign 1][d 5][es 3][my 7][ms 7]
+    if (idx >= (1u << 23)) return;
+    const unsigned ms = idx & 127, my = (idx >> 7) & 127, ies = (idx >> 14) & 7, d = (idx >> 17) & 31, neg = idx >> 22;
+    const int kEs[8] = {2, 20, 70, 100, 127, 140, 200, 250};
+    const int es = kEs[ies], ey = es + int(d) - 14;   // y / sb spans 2^-14 .. 2^17
+    if (ey < 1 || ey > 254) return;
+    const float sb = __uint_as_float(uint32_t(es) << 23 | ms << 16), y = __uint_as_float(neg << 31 | uint32_t(ey) << 23 | my << 16);
+    const float a = __bfloat162float(__float2bfloat16_rn(y / sb)), b = __bfloat162float(__float2bfloat16_rn(y * __frcp_rn(sb)));
+    if (a != b) atomicAdd(bad, 1ull);
+}
+
+void fill_random_i8(Dev<int8_t>& d, uint32_t seed);   // below, with the benchmarks
+
 // ======================================================================================================================================
 // test-ops
 // ======================================================================================================================================
@@ -269,6 +287,103 @@ int cmd_test_ops(const Opts& o) {
         Err e = cmp(host_bf16(xr, id.size()), g.f32("hadamard.H" + std::to_string(n)));
         show("H" + std::to_string(n) + " (group " + std::to_string(k::group_size_for(n)) + ")", e);
         if (e.max_abs > 0) ++bad;
+    }
+
+    std::printf("[rot_quant fast path] bit-exact against the reference kernel on random rows (every flavor, K = 256 .. 11776, odd row counts)\n");
+    {
+        std::mt19937 rng(99);
+        std::normal_distribution<float> nd(0.f, 1.f);
+        struct Case { int K, rows; };
+        const Case cases[] = {{256, 1031}, {512, 777}, {1280, 1027}, {3072, 1013}, {4096, 301}, {8192, 257}, {11776, 131}};
+        size_t bad_total = 0;
+        for (const Case& c : cases) {
+            std::vector<float> xf(size_t(c.rows) * c.K);
+            for (auto& v : xf) { v = nd(rng); if (rng() % 97 == 0) v *= 30.f; }
+            Dev<float> x32 = dev_from(xf);
+            Dev<bf16> x16 = dev_bf16(xf);
+            const char* names[4] = {"bf16 in, Port", "fp32 in, Port", "fp32 in, Fp32 1 plane", "fp32 in, Fp32 2 planes"};
+            std::string line;
+            for (int mode = 0; mode < 4; ++mode) {
+                const int planes = mode == 3 ? 2 : 1;
+                const Flavor fl = mode <= 1 ? Flavor::Port : Flavor::Fp32;
+                const size_t nq = size_t(c.rows) * c.K * planes, nx = size_t(c.rows) * c.K;
+                Dev<int8_t> qa(nq), qb(nq);
+                Dev<float> sa(size_t(c.rows)), sb(size_t(c.rows));
+                Dev<bf16> xa(nx), xb(nx);
+                if (mode == 0) { k::rot_quant(x16.get(), qa, sa, xa, c.rows, c.K, fl, planes, nullptr); k::rot_quant_ref(x16.get(), qb, sb, xb, c.rows, c.K, fl, planes, nullptr); }
+                else { k::rot_quant(x32.get(), qa, sa, xa, c.rows, c.K, fl, planes, nullptr); k::rot_quant_ref(x32.get(), qb, sb, xb, c.rows, c.K, fl, planes, nullptr); }
+                k::ck(cudaDeviceSynchronize(), "sync");
+                std::vector<int8_t> ha(nq), hb(nq);
+                std::vector<float> fa(size_t(c.rows)), fb(size_t(c.rows));
+                std::vector<uint16_t> ba(nx), bb(nx);
+                qa.down(ha.data(), nq); qb.down(hb.data(), nq);
+                sa.down(fa.data(), fa.size()); sb.down(fb.data(), fb.size());
+                xa.down(ba.data(), nx); xb.down(bb.data(), nx);
+                const size_t d = count_diff(ha, hb) + count_diff(fa, fb) + count_diff(ba, bb);
+                bad_total += d;
+                line += std::string(d ? " DIFF(" : " ok(") + names[mode] + ")";
+            }
+            std::printf("  K=%-5d rows=%-5d%s\n", c.K, c.rows, line.c_str());
+        }
+        std::printf("  %zu differing values%s\n", bad_total, bad_total ? "  <-- must be 0" : "  exact");
+        bad += bad_total != 0;
+    }
+
+    std::printf("[dense gemm] every tile configuration of the new kernel against the first-version kernel, bit for bit (bf16 and fp32 output, one and two planes)\n");
+    {
+        struct Case { int M, N, K, planes; };
+        const Case cases[] = {{777, 3072, 3072, 1}, {1000, 512, 192, 1}, {301, 1280, 256, 2}, {129, 256, 1280, 2}, {2051, 768, 8192, 1}, {64, 384, 320, 1}};
+        size_t bad_total = 0;
+        for (const Case& c : cases) {
+            Dev<int8_t> A(size_t(c.M) * c.K * c.planes), W(size_t(c.N) * c.K);
+            Dev<float> sx(size_t(c.M)), sw(size_t(c.N));
+            std::mt19937 rng(uint32_t(c.M * 7 + c.N));
+            std::vector<float> sxh(size_t(c.M)), swh(size_t(c.N));
+            for (auto& v : sxh) v = 1e-3f * float(1 + rng() % 64);
+            for (auto& v : swh) v = 1e-3f * float(1 + rng() % 64);
+            fill_random_i8(A, uint32_t(c.M)); fill_random_i8(W, uint32_t(c.N));
+            sx.up(sxh.data(), sxh.size()); sw.up(swh.data(), swh.size());
+            Dev<bf16> ob(size_t(c.M) * c.N);
+            Dev<float> of(size_t(c.M) * c.N);
+            auto run = [&](const char* cfg, std::vector<uint16_t>& hb, std::vector<float>& hf) {
+                if (cfg) setenv("MAGI2_DENSE", cfg, 1); else unsetenv("MAGI2_DENSE");
+                k::DenseGemm d;
+                d.A = A; d.sx = sx; d.planes = c.planes; d.W = W; d.sw = sw; d.M = c.M; d.N = c.N; d.K = c.K;
+                d.out = ob; d.out_f32 = false;
+                k::gemm_s8(d, nullptr);
+                d.out = of; d.out_f32 = true;
+                k::gemm_s8(d, nullptr);
+                k::ck(cudaDeviceSynchronize(), "sync");
+                hb.resize(size_t(c.M) * c.N); hf.resize(size_t(c.M) * c.N);
+                ob.down(hb.data(), hb.size()); of.down(hf.data(), hf.size());
+            };
+            std::vector<uint16_t> rb, tb;
+            std::vector<float> rf, tf;
+            run("-1", rb, rf);   // the first-version kernel
+            std::string line;
+            for (const char* cfg : {static_cast<const char*>(nullptr), "0", "1", "2", "3"}) {
+                run(cfg, tb, tf);
+                const size_t d = count_diff(rb, tb) + count_diff(rf, tf);
+                bad_total += d;
+                line += std::string(d ? " DIFF(" : " ok(") + (cfg ? cfg : "default") + ")";
+            }
+            unsetenv("MAGI2_DENSE");
+            std::printf("  M=%-5d N=%-5d K=%-5d planes=%d:%s\n", c.M, c.N, c.K, c.planes, line.c_str());
+        }
+        std::printf("  %zu differing values%s\n", bad_total, bad_total ? "  <-- must be 0" : "  exact");
+        bad += bad_total != 0;
+    }
+
+    std::printf("[quantizer division] bf16r(y / sb) == bf16r(y * (1 / sb)) for every bf16 mantissa pair\n");
+    {
+        Dev<unsigned long long> bad_d(1);
+        bad_d.zero();
+        div_equiv_kernel<<<(1u << 23) / 256, 256>>>(bad_d.get());
+        k::ck(cudaDeviceSynchronize(), "div_equiv");
+        unsigned long long nb = 0;
+        bad_d.down(&nb, 1);
+        std::printf("  %llu of %u cases differ%s\n", nb, 1u << 23, nb ? "  <-- must be 0" : "  exact");
+        bad += nb != 0;
     }
 
     std::printf("[convrot_dense] layer 2 attention.linear_proj [3072,3072], x [5,3072] bf16\n");
@@ -362,14 +477,42 @@ std::vector<std::string> policies(const Opts& o) {
     throw std::runtime_error("--policy: port, sandai or both");
 }
 
-int cmd_test_mlp(const Opts& o) {
+// --gpus a,b: run the same test on each device in one process (one thread per device), then require bit-identical outputs. f(device or -1, captured outputs or nullptr)
+using Cap = std::vector<std::vector<float>>;
+template <class F> int on_gpus(const Opts& o, F f) {
+    const std::string list = o.get("--gpus", "");
+    if (list.empty()) return f(-1, nullptr);
+    std::vector<int> devs;
+    for (size_t p = 0; p < list.size();) { devs.push_back(std::atoi(list.c_str() + p)); p = list.find(',', p) == std::string::npos ? list.size() : list.find(',', p) + 1; }
+    std::vector<Cap> caps(devs.size());
+    std::vector<int> rcs(devs.size(), 1);
+    std::vector<std::thread> th;
+    for (size_t i = 0; i < devs.size(); ++i)
+        th.emplace_back([&, i] {
+            try { rcs[i] = f(devs[i], &caps[i]); } catch (const std::exception& e) { std::printf("gpu %d: error: %s\n", devs[i], e.what()); }
+        });
+    for (auto& t : th) t.join();
+    int rc = 0;
+    for (size_t i = 0; i < devs.size(); ++i) {
+        std::printf("gpu %d: parity %s\n", devs[i], rcs[i] ? "FAILED" : "ok");
+        rc |= rcs[i];
+        bool same = !caps[i].empty() && caps[i].size() == caps[0].size();
+        for (size_t j = 0; same && j < caps[i].size(); ++j)
+            same = caps[i][j].size() == caps[0][j].size() && !std::memcmp(caps[i][j].data(), caps[0][j].data(), caps[i][j].size() * sizeof(float));
+        if (i && !same) { std::printf("gpu %d vs gpu %d: outputs DIFFER\n", devs[i], devs[0]); rc = 1; }
+        else if (i) std::printf("gpu %d vs gpu %d: outputs bit-identical (%zu tensors)\n", devs[i], devs[0], caps[i].size());
+    }
+    return rc;
+}
+
+int test_mlp_on(const Opts& o, int gpu, Cap* cap) {
     if (o.pos.size() != 2) throw std::runtime_error("usage: test-mlp <index.json> <goldens dir> --layer N");
     const int L = o.geti("--layer", 0);
     const std::string dir = o.pos[1];
     Model m({o.pos[0]});
     Gold inputs(dir + "/inputs.safetensors");
     const std::vector<Seg> segs = segments(inputs.i64("modality"));
-    setup_device(o);
+    setup_device(o, gpu);
     const std::string pre = "block.layers." + std::to_string(L) + ".mlp.";
     std::vector<DLin> up, down;
     for (int mo = 0; mo < 3; ++mo) {
@@ -394,6 +537,7 @@ int cmd_test_mlp(const Opts& o) {
         std::printf("[policy %s] golden: forward_%s.safetensors, j2_%s.safetensors\n", pol.c_str(), pol.c_str(), pol.c_str());
         if (j2.has(key + "_mlp_up")) show("up_gate_proj out vs tap", cmp(host_bf16(u, size_t(N) * up[0].N), j2.f32(key + "_mlp_up")));
         if (j2.has(key + "_mlp_act")) show("swiglu7 out vs tap", cmp(host_bf16(act, size_t(N) * up[0].N / 2), j2.f32(key + "_mlp_act")));
+        if (cap) cap->push_back(host_bf16(y, size_t(N) * down[0].N));
         Err e = cmp(host_bf16(y, size_t(N) * down[0].N), fwd.f32(key + "_mlp_out"));
         show(key + "_mlp_out", e);
         if (e.rel_l2 > 2e-2) rc = 1;
@@ -401,6 +545,7 @@ int cmd_test_mlp(const Opts& o) {
     std::printf("test-mlp: %s (tolerance 2e-2 rel L2)\n", rc ? "OVER TOLERANCE" : "within tolerance");
     return rc;
 }
+int cmd_test_mlp(const Opts& o) { return on_gpus(o, [&](int g, Cap* c) { return test_mlp_on(o, g, c); }); }
 
 // ======================================================================================================================================
 // test-moe
@@ -452,7 +597,7 @@ void make_resident(const Model& m, const std::string& pre, int H, int h_lo, int 
     r.bank = {r.tg.get(), r.tgs.get(), r.tu.get(), r.tus.get(), r.td.get(), r.tds.get()};
 }
 
-int cmd_test_moe(const Opts& o) {
+int test_moe_on(const Opts& o, int gpu, Cap* cap) {
     if (o.pos.size() != 2) throw std::runtime_error("usage: test-moe <index.json> <goldens dir> --layer N");
     const bool full = o.geti("--full-bank", 0) != 0;   // upload all 256 experts of every head (needs --budget-mib ~5000) instead of the routed ones
     constexpr int H = 12, D = 3072;
@@ -461,7 +606,7 @@ int cmd_test_moe(const Opts& o) {
     Model m({o.pos[0]});
     Gold inputs(dir + "/inputs.safetensors");
     const std::vector<Seg> segs = segments(inputs.i64("modality"));
-    setup_device(o);
+    setup_device(o, gpu);
     const std::string pre = "block.layers." + std::to_string(L) + ".mlp.";
     DLin split = load_lin(m, pre + "split_linear"), merge = load_lin(m, pre + "merge_linear");
     DLin sfc1 = load_lin(m, pre + "shared_expert_fc1"), sfc2 = load_lin(m, pre + "shared_expert_fc2");
@@ -566,6 +711,7 @@ int cmd_test_moe(const Opts& o) {
             dense_seg(sc, {&merge}, segs, routed[r], moe_out);
             k::add_bf16(moe_out, ysum, mlp, size_t(N) * D, nullptr);
             k::ck(cudaDeviceSynchronize(), "sync");
+            if (cap) cap->push_back(host_bf16(mlp, size_t(N) * D));
             Err e = cmp(host_bf16(mlp, size_t(N) * D), gold_out);
             show(std::string(key) + "_mlp_out " + runs[r].name, e);
             if (runs[r].golden_routing && runs[r].mode == 1 && e.rel_l2 > 2e-2) rc = 1;
@@ -574,6 +720,7 @@ int cmd_test_moe(const Opts& o) {
     std::printf("test-moe: %s (gate: W8A8x2 with the golden routing within 2e-2 rel L2 of the golden MoE output)\n", rc ? "OVER TOLERANCE" : "within tolerance");
     return rc;
 }
+int cmd_test_moe(const Opts& o) { return on_gpus(o, [&](int g, Cap* c) { return test_moe_on(o, g, c); }); }
 
 // ======================================================================================================================================
 // benchmarks
@@ -593,8 +740,65 @@ void fill_random_i8(Dev<int8_t>& d, uint32_t seed) {
     for (size_t at = 0; at < d.size(); at += v.size()) d.up(v.data(), std::min(v.size(), d.size() - at), at);
 }
 
+// pure tensor-core loop: 8 warps per block, each warp 32 independent mma m16n8k32 (s8) per iteration on registers, no memory traffic.  Under the card's
+// power cap this is the sustained ceiling an int8 GEMM can approach (the clock settles where the cap is met).
+__global__ void __launch_bounds__(256, 1) mma_peak_kernel(int iters, int* sink) {
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800
+    int acc[4][8][4];
+    uint32_t a[4][4], b[8][2];
+    for (int i = 0; i < 4; ++i)
+        for (int j = 0; j < 8; ++j)
+            for (int e = 0; e < 4; ++e) acc[i][j][e] = 0;
+    for (int i = 0; i < 4; ++i)
+        for (int e = 0; e < 4; ++e) a[i][e] = 0x01020304u * (threadIdx.x + 1 + i + e);
+    for (int j = 0; j < 8; ++j)
+        for (int e = 0; e < 2; ++e) b[j][e] = 0x04030201u * (threadIdx.x + 3 + j + e);
+    for (int it = 0; it < iters; ++it) {
+#pragma unroll
+        for (int i = 0; i < 4; ++i)
+#pragma unroll
+            for (int j = 0; j < 8; ++j)
+                asm volatile("mma.sync.aligned.m16n8k32.row.col.s32.s8.s8.s32 {%0,%1,%2,%3}, {%4,%5,%6,%7}, {%8,%9}, {%0,%1,%2,%3};\n"
+                             : "+r"(acc[i][j][0]), "+r"(acc[i][j][1]), "+r"(acc[i][j][2]), "+r"(acc[i][j][3])
+                             : "r"(a[i][0]), "r"(a[i][1]), "r"(a[i][2]), "r"(a[i][3]), "r"(b[j][0]), "r"(b[j][1]));
+    }
+    int x = 0;
+    for (int i = 0; i < 4; ++i)
+        for (int j = 0; j < 8; ++j)
+            for (int e = 0; e < 4; ++e) x ^= acc[i][j][e];
+    if (x == 0x7fffabcd) *sink = x;   // keeps the loop alive
+#endif
+}
+
+int cmd_bench_mma(const Opts& o) {
+    setup_device(o);
+    const double seconds = o.geti("--seconds", 4);
+    int sms = 0;
+    cudaDeviceGetAttribute(&sms, cudaDevAttrMultiProcessorCount, 0);
+    Dev<int> sink(1);
+    const int iters = 20000, blocks = sms * 4;
+    Timer tm;
+    mma_peak_kernel<<<blocks, 256>>>(iters, sink.get());   // warm-up
+    k::ck(cudaDeviceSynchronize(), "mma_peak");
+    double total_ms = 0, ops = 0;
+    int n = 0;
+    std::printf("bench-mma: %d SMs, pure mma.sync m16n8k32 s8 loop for ~%.0f s (sample clocks/power with nvidia-smi in parallel)\n", sms, seconds);
+    while (total_ms < seconds * 1000.0) {
+        tm.start();
+        mma_peak_kernel<<<blocks, 256>>>(iters, sink.get());
+        const double ms = tm.stop_ms();
+        total_ms += ms;
+        ops = 2.0 * 16 * 8 * 32 * 32 * 8 * double(blocks) * iters;
+        if (++n % 4 == 0) std::printf("  %.0f ms: %.1f TOPS\n", total_ms, ops / (ms * 1e-3) / 1e12);
+    }
+    return 0;
+}
+
 int cmd_bench_gemm(const Opts& o) {
     const int M = o.geti("--rows", 8192), iters = o.geti("--iters", 20);
+    const std::string only = o.get("--only", "");
+    const bool run_ours = o.geti("--ours", 1) != 0, run_lt = o.geti("--lt", 1) != 0, run_quant = o.geti("--quant", 1) != 0;
+    const int lt_algos = o.geti("--lt-algos", 12);
     setup_device(o);
     constexpr double kPeakTops = 284.0, kN = 60000.0;
     struct Shape { const char* name; int K, N; };
@@ -605,32 +809,164 @@ int cmd_bench_gemm(const Opts& o) {
     std::printf("  %-30s %9s %9s %10s %9s | %12s %12s\n", "shape", "gemm ms", "TOPS", "%peak", "quant ms", "gemm@60k ms", "quant@60k ms");
     Timer tm;
     for (const Shape& s : shapes) {
+        if (!only.empty() && std::string(s.name).find(only) == std::string::npos) continue;
         Dev<int8_t> A(size_t(M) * s.K), W(size_t(s.N) * s.K);
         Dev<float> sx(M), sw(s.N);
-        Dev<bf16> out(size_t(M) * s.N);
         fill_random_i8(A, 1); fill_random_i8(W, 2);
         sx.up(std::vector<float>(M, 1e-3f).data(), M);
         sw.up(std::vector<float>(s.N, 1e-3f).data(), s.N);
-        k::DenseGemm d;
-        d.A = A; d.sx = sx; d.W = W; d.sw = sw; d.M = M; d.N = s.N; d.K = s.K; d.out = out;
-        for (int i = 0; i < 3; ++i) k::gemm_s8(d, nullptr);
-        tm.start();
-        for (int i = 0; i < iters; ++i) k::gemm_s8(d, nullptr);
-        const double ms = tm.stop_ms() / iters, tops = 2.0 * M * s.N * double(s.K) / (ms * 1e-3) / 1e12;
-        // the activation side: bf16 [M, K] -> rotated, quantized
-        Dev<bf16> xb(size_t(M) * s.K);
-        xb.zero();
-        for (int i = 0; i < 3; ++i) k::rot_quant(xb.get(), A, sx, nullptr, M, s.K, Flavor::Port, 1, nullptr);
-        tm.start();
-        for (int i = 0; i < iters; ++i) k::rot_quant(xb.get(), A, sx, nullptr, M, s.K, Flavor::Port, 1, nullptr);
-        const double qms = tm.stop_ms() / iters;
-        std::printf("  %-30s %9.3f %9.1f %9.1f%% %9.3f | %12.1f %12.1f\n", s.name, ms, tops, 100.0 * tops / kPeakTops, qms, ms * kN / M, qms * kN / M);
+        const double ops = 2.0 * M * s.N * double(s.K);
+        Dev<int32_t> o32;   // int32 / float output buffer shared by "ours, fp32 out" and cuBLASLt
+        if (run_ours || run_lt) o32.alloc(size_t(M) * s.N);
+        if (run_ours) {
+            Dev<bf16> out(size_t(M) * s.N);
+            k::DenseGemm d;
+            d.A = A; d.sx = sx; d.W = W; d.sw = sw; d.M = M; d.N = s.N; d.K = s.K; d.out = out;
+            for (int i = 0; i < 3; ++i) k::gemm_s8(d, nullptr);
+            tm.start();
+            for (int i = 0; i < iters; ++i) k::gemm_s8(d, nullptr);
+            const double ms = tm.stop_ms() / iters, tops = ops / (ms * 1e-3) / 1e12;
+            double qms = 0;
+            if (run_quant) {   // the activation side: bf16 [M, K] -> rotated, quantized
+                Dev<bf16> xb(size_t(M) * s.K);
+                xb.zero();
+                for (int i = 0; i < 3; ++i) k::rot_quant(xb.get(), A, sx, nullptr, M, s.K, Flavor::Port, 1, nullptr);
+                tm.start();
+                for (int i = 0; i < iters; ++i) k::rot_quant(xb.get(), A, sx, nullptr, M, s.K, Flavor::Port, 1, nullptr);
+                qms = tm.stop_ms() / iters;
+            }
+            std::printf("  %-30s %9.3f %9.1f %9.1f%% %9.3f | %12.1f %12.1f\n", s.name, ms, tops, 100.0 * tops / kPeakTops, qms, ms * kN / M, qms * kN / M);
+            d.out = o32.get(); d.out_f32 = true;   // same kernel, 4-byte output (what an int32-out library GEMM writes)
+            for (int i = 0; i < 2; ++i) k::gemm_s8(d, nullptr);
+            tm.start();
+            for (int i = 0; i < iters; ++i) k::gemm_s8(d, nullptr);
+            const double ms32 = tm.stop_ms() / iters;
+            std::printf("  %-30s %9.3f %9.1f %9.1f%%   (same kernel, fp32 output)\n", "", ms32, ops / (ms32 * 1e-3) / 1e12, 100.0 * ops / (ms32 * 1e-3) / 1e12 / kPeakTops);
+        }
+#ifdef MAGI2_CUBLASLT
+        if (run_lt) {
+            try {
+                const LtResult r = lt_bench_int8(M, s.N, s.K, A, W, o32.get(), iters, lt_algos);
+                std::printf("  %-30s %9.3f %9.1f %9.1f%%   cuBLASLt int8 -> int32: best of %d algos (#%d); heuristic's first choice %.3f ms = %.1f TOPS\n", "", r.best_ms,
+                            ops / (r.best_ms * 1e-3) / 1e12, 100.0 * ops / (r.best_ms * 1e-3) / 1e12 / kPeakTops, r.algos, r.best, r.first_ms, ops / (r.first_ms * 1e-3) / 1e12);
+                std::printf("  %-30s   winner: %s\n", "", r.desc);
+            } catch (const std::exception& e) { std::printf("  %-30s cuBLASLt: %s\n", "", e.what()); }
+        }
+#else
+        (void) run_lt; (void) lt_algos;
+#endif
     }
     return 0;
 }
 
+// memory probe for bench-quant: the traffic of the quantizer (16 bf16 in per lane as two 16-byte loads, 16 int8 out per lane) with no arithmetic
+__global__ void copy_probe_kernel(const uint4* __restrict__ x, uint4* __restrict__ q, size_t lanes) {
+    const size_t i = size_t(blockIdx.x) * blockDim.x + threadIdx.x;
+    if (i >= lanes) return;
+    const uint4 a = x[2 * i], b = x[2 * i + 1];
+    q[i] = make_uint4(a.x ^ b.x, a.y ^ b.y, a.z ^ b.z, a.w ^ b.w);
+}
+// the same traffic with half-warp-contiguous accesses: lane l loads 16-byte chunks l and l + 16 of its group
+__global__ void copy_probe2_kernel(const uint4* __restrict__ x, uint4* __restrict__ q, size_t lanes) {
+    const size_t i = size_t(blockIdx.x) * blockDim.x + threadIdx.x;
+    if (i >= lanes) return;
+    const size_t h = i >> 4, l = i & 15;
+    const uint4 a = x[32 * h + l], b = x[32 * h + 16 + l];
+    q[i] = make_uint4(a.x ^ b.x, a.y ^ b.y, a.z ^ b.z, a.w ^ b.w);
+}
+
+int cmd_bench_quant(const Opts& o) {
+    const int iters = o.geti("--iters", 20);
+    setup_device(o);
+    struct Case { const char* name; int K, rows; };
+    const Case cases[] = {{"MoE quant_h: 360k rows x K=1280", 1280, 360000}, {"down input: 60k rows x K=8192", 8192, 60000}, {"qkv input: 60k rows x K=3072", 3072, 60000},
+                          {"MoE quant_x: 720k rows x K=256", 256, 720000}};
+    std::printf("bench-quant: rotation + per-row int8 quantization (Port flavor, bf16 in, int8 + fp32 scale out), %d iterations; reference = first-version kernel\n", iters);
+    Timer tm;
+    for (const Case& c : cases) {
+        const size_t n = size_t(c.rows) * c.K;
+        Dev<bf16> x(n);
+        Dev<int8_t> q(n);
+        Dev<float> s(size_t(c.rows));
+        x.zero();
+        const double bytes = double(n) * 3 + double(c.rows) * 4;
+        for (int i = 0; i < 2; ++i) k::rot_quant(x.get(), q, s, nullptr, c.rows, c.K, Flavor::Port, 1, nullptr);
+        tm.start();
+        for (int i = 0; i < iters; ++i) k::rot_quant(x.get(), q, s, nullptr, c.rows, c.K, Flavor::Port, 1, nullptr);
+        const double ms = tm.stop_ms() / iters;
+        for (int i = 0; i < 2; ++i) k::rot_quant_ref(x.get(), q, s, nullptr, c.rows, c.K, Flavor::Port, 1, nullptr);
+        tm.start();
+        for (int i = 0; i < iters; ++i) k::rot_quant_ref(x.get(), q, s, nullptr, c.rows, c.K, Flavor::Port, 1, nullptr);
+        const double ref = tm.stop_ms() / iters;
+        const size_t lanes = n / 16;
+        for (int i = 0; i < 2; ++i) copy_probe_kernel<<<(unsigned)((lanes + 255) / 256), 256>>>(reinterpret_cast<const uint4*>(x.get()), reinterpret_cast<uint4*>(q.get()), lanes);
+        tm.start();
+        for (int i = 0; i < iters; ++i) copy_probe_kernel<<<(unsigned)((lanes + 255) / 256), 256>>>(reinterpret_cast<const uint4*>(x.get()), reinterpret_cast<uint4*>(q.get()), lanes);
+        const double probe = tm.stop_ms() / iters;
+        for (int i = 0; i < 2; ++i) copy_probe2_kernel<<<(unsigned)((lanes + 255) / 256), 256>>>(reinterpret_cast<const uint4*>(x.get()), reinterpret_cast<uint4*>(q.get()), lanes);
+        tm.start();
+        for (int i = 0; i < iters; ++i) copy_probe2_kernel<<<(unsigned)((lanes + 255) / 256), 256>>>(reinterpret_cast<const uint4*>(x.get()), reinterpret_cast<uint4*>(q.get()), lanes);
+        const double probe2 = tm.stop_ms() / iters;
+        if (c.K == 1280) {   // calibration: a plain device-to-device copy of the input (read + write of the same size)
+            Dev<bf16> x2(n);
+            for (int i = 0; i < 2; ++i) cudaMemcpyAsync(x2.get(), x.get(), n * 2, cudaMemcpyDeviceToDevice, nullptr);
+            tm.start();
+            for (int i = 0; i < iters; ++i) cudaMemcpyAsync(x2.get(), x.get(), n * 2, cudaMemcpyDeviceToDevice, nullptr);
+            const double cp = tm.stop_ms() / iters;
+            std::printf("  calibration: cudaMemcpy device-to-device of %.0f MB: %.3f ms = %.1f GB/s read + written\n", double(n) * 2 / 1e6, cp, double(n) * 4 / (cp * 1e-3) / 1e9);
+        }
+        std::printf("  %-34s %7.3f ms (%6.1f GB/s, %4.0f%% of 936)   reference %7.3f ms   probe(32B/lane) %6.3f ms = %5.1f GB/s, probe(half-warp contiguous) %6.3f ms = %5.1f GB/s\n", c.name, ms, bytes / (ms * 1e-3) / 1e9,
+                    100.0 * bytes / (ms * 1e-3) / 1e9 / 936.0, ref, probe, bytes / (probe * 1e-3) / 1e9, probe2, bytes / (probe2 * 1e-3) / 1e9);
+    }
+    return 0;
+}
+
+// ---- independent reference of the grouped path for a few tokens: naive per-row kernels (no tiles, no grouping, no tensor cores), the same arithmetic
+__device__ float ref_swiglu7(float gate, float lin) {
+    gate = fminf(gate, 7.0f);
+    lin = fminf(fmaxf(lin, -7.0f), 7.0f);
+    return gate * (1.0f / (1.0f + expf(-1.702f * gate))) * (lin + 1.0f);
+}
+__device__ float ref_bf16r(float v) { return __bfloat162float(__float2bfloat16_rn(v)); }
+
+// one block per (selected token, k); row = s * 6 + k, e = expert of that row
+__global__ void ref_gu_kernel(const int8_t* __restrict__ xq, const float* __restrict__ xs, const int32_t* __restrict__ row_expert, k::MoeBank bank, bf16* __restrict__ hb) {
+    const int row = blockIdx.x, s = row / k::kTopK, e = row_expert[row];
+    const int8_t *wg = bank.gate[e], *wu = bank.up[e];
+    const float *sg = bank.gate_s[e], *su = bank.up_s[e];
+    for (int f = threadIdx.x; f < k::kExpertHid; f += blockDim.x) {
+        int ag = 0, au = 0;
+        for (int c = 0; c < k::kExpertIn; ++c) {
+            ag += int(xq[size_t(s) * k::kExpertIn + c]) * int(wg[size_t(f) * k::kExpertIn + c]);
+            au += int(xq[size_t(s) * k::kExpertIn + c]) * int(wu[size_t(f) * k::kExpertIn + c]);
+        }
+        const float sxv = xs[s];
+        const float gt = ref_bf16r(((float) ag * sxv) * sg[f]), up = ref_bf16r(((float) au * sxv) * su[f]);
+        hb[size_t(row) * k::kExpertHid + f] = __float2bfloat16_rn(ref_swiglu7(gt, up));
+    }
+}
+__global__ void ref_down_kernel(const int8_t* __restrict__ hq, const float* __restrict__ hs, const int32_t* __restrict__ row_expert, k::MoeBank bank, float* __restrict__ yd) {
+    const int row = blockIdx.x, e = row_expert[row];
+    const int8_t* wd = bank.down[e];
+    const float* sd = bank.down_s[e];
+    for (int c = threadIdx.x; c < k::kExpertIn; c += blockDim.x) {
+        int a = 0;
+        for (int f = 0; f < k::kExpertHid; ++f) a += int(hq[size_t(row) * k::kExpertHid + f]) * int(wd[size_t(c) * k::kExpertHid + f]);
+        yd[size_t(row) * k::kExpertIn + c] = ((float) a * hs[row]) * sd[c];
+    }
+}
+__global__ void ref_combine_kernel(const float* __restrict__ yd, const float* __restrict__ probs_sel, bf16* __restrict__ out) {
+    const int s = blockIdx.x, c = threadIdx.x;
+    float acc = 0.0f;
+    for (int kk = 0; kk < k::kTopK; ++kk) acc += probs_sel[s * k::kTopK + kk] * yd[(size_t(s) * k::kTopK + kk) * k::kExpertIn + c];
+    out[size_t(s) * k::kExpertIn + c] = __float2bfloat16_rn(acc);
+}
+
 int cmd_bench_moe(const Opts& o) {
     const int nc = o.geti("--tokens", 8192), iters = o.geti("--iters", 5);
+    const double zipf = std::atof(o.get("--zipf", "0").c_str());   // 0 = uniform routing; s > 0: expert popularity ~ 1 / (rank + 1)^s
+    const bool check = o.geti("--check", zipf > 0 ? 1 : 0) != 0;
+    const int only_mode = o.geti("--mode", -1);
     setup_device(o);
     constexpr double kPeakTops = 284.0;
     constexpr int H = 1, E = 256;
@@ -652,23 +988,56 @@ int cmd_bench_moe(const Opts& o) {
     k::MoeBank bank{tg.get(), tgs.get(), tu.get(), tus.get(), td.get(), tds.get()};
     std::mt19937 rng(7);
     std::vector<int32_t> idx(size_t(nc) * k::kTopK);
-    for (int t = 0; t < nc; ++t) {
-        std::set<int> s;
-        while (s.size() < size_t(k::kTopK)) s.insert(int(rng() % E));
-        int kk = 0;
-        for (int e : s) idx[size_t(t) * k::kTopK + size_t(kk++)] = e;
+    if (zipf <= 0) {
+        for (int t = 0; t < nc; ++t) {
+            std::set<int> s;
+            while (s.size() < size_t(k::kTopK)) s.insert(int(rng() % E));
+            int kk = 0;
+            for (int e : s) idx[size_t(t) * k::kTopK + size_t(kk++)] = e;
+        }
+    } else {   // 6 distinct experts per token drawn one by one from a Zipf-like popularity over a random permutation of the experts
+        std::vector<int> perm(E);
+        for (int e = 0; e < E; ++e) perm[size_t(e)] = e;
+        std::shuffle(perm.begin(), perm.end(), rng);
+        std::vector<double> wgt(E);
+        for (int r = 0; r < E; ++r) wgt[size_t(r)] = 1.0 / std::pow(double(r + 1), zipf);
+        std::discrete_distribution<int> dist(wgt.begin(), wgt.end());
+        for (int t = 0; t < nc; ++t) {
+            int chosen[k::kTopK], n = 0;
+            while (n < k::kTopK) {
+                const int e = perm[size_t(dist(rng))];
+                bool dup = false;
+                for (int i = 0; i < n; ++i) dup |= chosen[i] == e;
+                if (!dup) chosen[n++] = e;
+            }
+            for (int kk = 0; kk < k::kTopK; ++kk) idx[size_t(t) * k::kTopK + size_t(kk)] = chosen[kk];
+        }
+    }
+    std::vector<int> cnt(E, 0);
+    for (int32_t e : idx) ++cnt[size_t(e)];
+    {
+        std::vector<int> sorted = cnt;
+        std::sort(sorted.begin(), sorted.end(), std::greater<int>());
+        int zero = 0, tiles = 0, over10k = 0;
+        for (int c : cnt) { zero += c == 0; tiles += (c + 127) / 128; over10k += c > 10000; }
+        std::printf("routing: %s; rows per expert: max %d, median %d, min %d; %d experts with 0 rows, %d with > 10000 rows; %d row tiles (of 128); top counts:", zipf > 0 ? ("Zipf s=" + std::to_string(zipf).substr(0, 4)).c_str() : "uniform",
+                    sorted[0], sorted[E / 2], sorted[E - 1], zero, over10k, tiles);
+        for (int i = 0; i < 5; ++i) std::printf(" %d", sorted[size_t(i)]);
+        std::printf("\n");
     }
     std::vector<float> xv(size_t(nc) * 256);
     std::normal_distribution<float> nd(0.f, 1.f);
     for (auto& v : xv) v = nd(rng);
+    std::vector<float> prv(idx.size());
+    for (size_t i = 0; i < prv.size(); ++i) prv[i] = (zipf > 0 || check) ? 0.5f + float(rng() % 1000) / 1000.0f : 0.8f;
     Dev<int32_t> idx_d = dev_from(idx);
-    Dev<float> pr = dev_from(std::vector<float>(idx.size(), 0.8f));
+    Dev<float> pr = dev_from(prv);
     Dev<bf16> xh = dev_bf16(xv), out(size_t(nc) * 256);
     const double R = double(nc) * k::kTopK;
-    std::printf("bench-moe: ONE head (256 experts, random distinct top-6 per token, uniform), %d tokens = %.0f expert rows per call (avg %.0f rows per expert; the real N=60000 gives ~1400)\n",
-                nc, R, R / E);
+    std::printf("bench-moe: ONE head (256 experts, top-6 per token), %d tokens = %.0f expert rows per call (avg %.0f rows per expert; the real N=60000 gives ~1400)\n", nc, R, R / E);
     std::printf("  executed int8 TOPS count both planes in W8A8x2; peak reference %.0f TOPS\n", kPeakTops);
     for (int mode : {0, 1}) {
+        if (only_mode >= 0 && mode != only_mode) continue;
         k::MoeWork w;
         w.alloc(nc, H, mode);
         k::MoeTimes acc, t;
@@ -687,6 +1056,54 @@ int cmd_bench_moe(const Opts& o) {
         std::printf("    EXTRAPOLATED (linear in tokens, 12 heads, 36 layers; real tile fill is better than here): one head at N=60000 %.1f ms, one MoE layer %.2f s, 36 layers %.1f s per forward\n",
                     per_head_60k, per_head_60k * 12 / 1e3, per_head_60k * 12 * 36 / 1e3);
         std::printf("    scratch used by this call size: %.0f MiB; device in use %.0f MiB\n", double(w.bytes()) / (1 << 20), double(k::budget_used()) / (1 << 20));
+
+        if (check && mode == 0) {
+            // bookkeeping check: a few hundred tokens (random ones plus the tokens of the least used experts) through the naive reference, compared bit for bit
+            // with what the grouped, tiled path wrote for them
+            std::set<int> pick;
+            std::mt19937 r2(11);
+            while (pick.size() < size_t(std::min(nc, 240))) pick.insert(int(r2() % size_t(nc)));
+            std::vector<std::pair<int, int>> used;
+            for (int e = 0; e < E; ++e) if (cnt[size_t(e)] > 0) used.push_back({cnt[size_t(e)], e});
+            std::sort(used.begin(), used.end());
+            for (size_t u = 0; u < std::min<size_t>(8, used.size()); ++u)   // the 8 least used experts: all their tokens (up to 6 each)
+                for (int t = 0, got = 0; t < nc && got < 6; ++t)
+                    for (int kk = 0; kk < k::kTopK; ++kk)
+                        if (idx[size_t(t) * k::kTopK + size_t(kk)] == used[u].second) { pick.insert(t); ++got; break; }
+            const std::vector<int> sel(pick.begin(), pick.end());
+            const int S = int(sel.size());
+            std::vector<float> xs_h(size_t(S) * 256), pr_sel(size_t(S) * k::kTopK);
+            std::vector<int32_t> row_e(size_t(S) * k::kTopK);
+            for (int si = 0; si < S; ++si) {
+                std::copy(xv.begin() + size_t(sel[size_t(si)]) * 256, xv.begin() + size_t(sel[size_t(si)] + 1) * 256, xs_h.begin() + size_t(si) * 256);
+                for (int kk = 0; kk < k::kTopK; ++kk) {
+                    row_e[size_t(si) * k::kTopK + size_t(kk)] = idx[size_t(sel[size_t(si)]) * k::kTopK + size_t(kk)];
+                    pr_sel[size_t(si) * k::kTopK + size_t(kk)] = prv[size_t(sel[size_t(si)]) * k::kTopK + size_t(kk)];
+                }
+            }
+            Dev<bf16> xsel = dev_bf16(xs_h), osel(size_t(S) * 256);
+            Dev<int8_t> qsel(size_t(S) * 256), hq(size_t(S) * k::kTopK * k::kExpertHid);
+            Dev<float> ssel{size_t(S)}, hs(size_t(S) * k::kTopK), yd(size_t(S) * k::kTopK * k::kExpertIn);
+            Dev<bf16> hb(size_t(S) * k::kTopK * k::kExpertHid);
+            Dev<int32_t> re = dev_from(row_e);
+            Dev<float> prs = dev_from(pr_sel);
+            k::rot_quant_ref(xsel.get(), qsel, ssel, nullptr, S, 256, Flavor::Port, 1, nullptr);
+            // the reference GU reads the token's quantized row: row s*6+k uses token s
+            ref_gu_kernel<<<S * k::kTopK, 256>>>(qsel, ssel, re, bank, hb);
+            k::rot_quant_ref(hb.get(), hq, hs, nullptr, S * k::kTopK, k::kExpertHid, Flavor::Port, 1, nullptr);
+            ref_down_kernel<<<S * k::kTopK, 256>>>(hq, hs, re, bank, yd);
+            ref_combine_kernel<<<S, 256>>>(yd, prs, osel);
+            k::ck(cudaDeviceSynchronize(), "reference");
+            std::vector<uint16_t> ref_out(size_t(S) * 256), got_out(size_t(nc) * 256);
+            osel.down(ref_out.data(), ref_out.size());
+            out.down(got_out.data(), got_out.size());
+            size_t bad = 0;
+            for (int si = 0; si < S; ++si)
+                for (int c = 0; c < 256; ++c) bad += ref_out[size_t(si) * 256 + size_t(c)] != got_out[size_t(sel[size_t(si)]) * 256 + size_t(c)];
+            std::printf("    [check] %d tokens (%d rows) through the naive reference: %zu of %zu output values differ%s\n", S, S * k::kTopK, bad, size_t(S) * 256,
+                        bad ? "  <-- must be 0" : "  (bit-identical)");
+            if (bad) return 1;
+        }
     }
     return 0;
 }
@@ -694,7 +1111,7 @@ int cmd_bench_moe(const Opts& o) {
 }  // namespace
 
 bool is_ops_command(const std::string& c) {
-    return c == "test-ops" || c == "test-mlp" || c == "test-moe" || c == "bench-gemm" || c == "bench-moe";
+    return c == "test-ops" || c == "test-mlp" || c == "test-moe" || c == "bench-gemm" || c == "bench-moe" || c == "bench-mma" || c == "bench-quant";
 }
 
 int run_ops_command(const std::vector<std::string>& args) {
@@ -705,6 +1122,8 @@ int run_ops_command(const std::vector<std::string>& args) {
     if (c == "test-moe") return cmd_test_moe(o);
     if (c == "bench-gemm") return cmd_bench_gemm(o);
     if (c == "bench-moe") return cmd_bench_moe(o);
+    if (c == "bench-mma") return cmd_bench_mma(o);
+    if (c == "bench-quant") return cmd_bench_quant(o);
     throw std::runtime_error("unknown command " + c);
 }
 

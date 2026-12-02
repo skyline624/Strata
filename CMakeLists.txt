@@ -980,9 +980,13 @@ if(STRATA_ENABLE_CUDA OR STRATA_ENABLE_HIP)
     if(NOT UNIX)
       message(FATAL_ERROR "STRATA_BUILD_MAGI2 needs Linux (POSIX mmap)")
     endif()
-    add_executable(strata-magi2 src/magi2/main.cpp src/magi2/safetensors.cpp src/magi2/weights.cpp src/magi2/gpu.cu src/magi2/kernels.cu src/magi2/ops_test.cu)
+    add_executable(strata-magi2 src/magi2/main.cpp src/magi2/safetensors.cpp src/magi2/weights.cpp src/magi2/gpu.cu src/magi2/kernels.cu src/magi2/ops_test.cu
+                   src/magi2/lt_bench.cpp)
     target_include_directories(strata-magi2 PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/magi2 ${_strata_gpu_include_directories})
     target_link_libraries(strata-magi2 PRIVATE strata_warnings ${_strata_gpu_runtime_target})
+    # cuBLASLt: only the bench-gemm baseline (int8 IMMA reference for the dense kernel); no other target links it
+    target_link_libraries(strata-magi2 PRIVATE CUDA::cublasLt)
+    target_compile_definitions(strata-magi2 PRIVATE MAGI2_CUBLASLT=1)
   endif()
 
   # DeepSeek-V4.1-Flash: the third engine path (src/dsv41, from Project Maya's maya-ds4, MIT, third_party/project-maya).
