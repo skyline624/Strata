@@ -78,6 +78,9 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
 endif()
 
 option(STRATA_ENABLE_CUDA "Build the CUDA targets (Phase 2+)" OFF)
+# MAGI-2 preview engine (docs/magi2/plan.md): its own executable, strata-magi2, in src/magi2.  Declared here, not next to its target,
+# because the default CUDA architecture below depends on it.  OFF by default: it changes no existing target.
+option(STRATA_BUILD_MAGI2 "Build the MAGI-2 engine path (strata-magi2; Linux, CUDA)" OFF)
 # AMD gfx906 (MI50, wave64): the same .cu sources compiled as HIP through the gfx906 compat layer.  The CUDA runtime and
 # cuBLAS names are mapped by the headers in include/strata/platform/hip_compat/, which go first on the include path,
 # and CUDA::cudart / CUDA::cublas become aliases of HIP's targets, so every CUDA target below stays as it is.  This is
@@ -227,7 +230,7 @@ elseif(STRATA_ENABLE_CUDA)
   # a build with no option was an sm_75 build.  -DCMAKE_CUDA_ARCHITECTURES and the CUDAARCHS environment variable win.
   set(_strata_cuda_arch_defaulted OFF)
   if(NOT DEFINED CMAKE_CUDA_ARCHITECTURES AND NOT DEFINED ENV{CUDAARCHS})
-    if(STRATA_BUILD_DSV41)
+    if(STRATA_BUILD_DSV41 OR STRATA_BUILD_MAGI2)
       # #3935: the DeepSeek engine's own release shape (sm_86, sm_89, sm_120 + PTX 120, as packaging/build_dsv41_cuda.sh), so a hand
       # build of strata-dsv41 with no architecture runs on an RTX 30, 40 or 50 card; the Qwen engine's default below is unchanged
       set(CMAKE_CUDA_ARCHITECTURES "86-real;89-real;120" CACHE STRING "CUDA architectures")
@@ -969,6 +972,17 @@ if(STRATA_ENABLE_CUDA OR STRATA_ENABLE_HIP)
   target_link_libraries(strata-q36 PRIVATE strata_qwen35 ${_strata_gpu_runtime_target})
   target_link_libraries(strata PRIVATE strata_qwen35)
   target_compile_definitions(strata PRIVATE STRATA_HAVE_QWEN35=1)
+  endif()
+
+  # MAGI-2 preview: a fourth engine path in its own executable, built from src/magi2 only (no strata_* library, no ggml).  J1: safetensors
+  # reader, per-layer weight table, one layer to one GPU.  POSIX mmap, so Linux; sm_86 (RTX 3090) is in the default architectures above.
+  if(STRATA_BUILD_MAGI2 AND NOT STRATA_ENABLE_HIP AND NOT STRATA_HIP_GFX906)
+    if(NOT UNIX)
+      message(FATAL_ERROR "STRATA_BUILD_MAGI2 needs Linux (POSIX mmap)")
+    endif()
+    add_executable(strata-magi2 src/magi2/main.cpp src/magi2/safetensors.cpp src/magi2/weights.cpp src/magi2/gpu.cu)
+    target_include_directories(strata-magi2 PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/magi2 ${_strata_gpu_include_directories})
+    target_link_libraries(strata-magi2 PRIVATE strata_warnings ${_strata_gpu_runtime_target})
   endif()
 
   # DeepSeek-V4.1-Flash: the third engine path (src/dsv41, from Project Maya's maya-ds4, MIT, third_party/project-maya).

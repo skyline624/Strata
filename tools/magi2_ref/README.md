@@ -13,6 +13,7 @@ comparés. Source suivie : `inference/model/magi2_preview.py` de SandAI-org/MAGI
 | `ckpt.py` | Accès paresseux aux safetensors (`safe_open`), `ExpertBank` : un expert à la fois (`get_slice`) |
 | `model.py` | Forward complet : adaptateurs, mHC, attention + puits, MLP dense, MoE multi-têtes, adaptateurs de sortie |
 | `inputs_demo.py` | Le cas minuscule déterministe (2x4x4 video, 9 audio, 8 texte, t=731) |
+| `check_checksums.py` | CRC-32 par tenseur (zlib) depuis les safetensors seuls, pour comparer à `strata-magi2 checksum` (J1) |
 | `test_convrot.py` | Tests unitaires (H H = I, mode (a) = déquantifier puis multiplier, W8A8/W8A16 proches, poids réels) |
 | `sandai_check.py` | Validation contre le **vrai** module SandAI exécuté sur CPU (voir plus bas) |
 | `make_goldens.py` | Génère les goldens et `report.json` |
