@@ -55,6 +55,9 @@ public:
 
     int find(const std::string& name) const;                    // tensor index or -1
     uint64_t layer_bytes(int layer) const;                      // sum of the tensors' bytes (no padding)
+    // unmaps the layer's pages and drops them from the page cache (clean file pages only): a pass over the 115 GB must not push out what the
+    // other engines of the machine keep cached.  Safe at any time (a page still needed is simply read again).
+    void drop_cache(int layer) const;
 
 private:
     std::vector<std::pair<void*, size_t>> maps_;

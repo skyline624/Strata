@@ -8,6 +8,7 @@
 //   strata-magi2 test-attn  <index.json> <goldens dir> [--case tiny|long|both] [--layers 0,2,39] [--policy port|sandai|both] [--bn 32|64]
 //                           [--gpu K | --gpus 0,1] [--budget-mib M]
 //   strata-magi2 bench-attn [--tokens N] [--iters I] [--bn 32|64] [--flash-only 1] [--check 1] [--gpu K] [--budget-mib M]   (N = 60000 needs --budget-mib 1700)
+//   strata-magi2 test-forward <index.json> <goldens dir> [--layers a..b] [--gpu K | --gpus 0,1] [--budget-mib M]   (J4: default 0..39, budget 4096)
 //
 // Every command allocates through magi2::k::Dev, which refuses to go past --budget-mib (default 900): the GPUs are shared.
 // test-mlp / test-moe read, next to the J0 goldens, `j2_<policy>.safetensors` (tools/magi2_ref/make_goldens_j2.py): the input of the MLP
@@ -238,13 +239,14 @@ struct DenseScratch {
         if (as.size() < rows) as.alloc(rows);
     }
 };
-void dense(DenseScratch& sc, const DLin& l, const bf16* x, int rows, bf16* y) {
-    sc.need(size_t(rows), size_t(l.K));
-    k::rot_quant(x, sc.aq, sc.as, nullptr, rows, l.K, Flavor::Port, 1, nullptr);
+void dense_raw(DenseScratch& sc, const int8_t* w, const float* s, int N, int K, const bf16* x, int rows, bf16* y) {
+    sc.need(size_t(rows), size_t(K));
+    k::rot_quant(x, sc.aq, sc.as, nullptr, rows, K, Flavor::Port, 1, nullptr);
     k::DenseGemm g;
-    g.A = sc.aq; g.sx = sc.as; g.planes = 1; g.W = l.w; g.sw = l.s; g.M = rows; g.N = l.N; g.K = l.K; g.out = y; g.out_f32 = false;
+    g.A = sc.aq; g.sx = sc.as; g.planes = 1; g.W = w; g.sw = s; g.M = rows; g.N = N; g.K = K; g.out = y; g.out_f32 = false;
     k::gemm_s8(g, nullptr);
 }
+void dense(DenseScratch& sc, const DLin& l, const bf16* x, int rows, bf16* y) { dense_raw(sc, l.w, l.s, l.N, l.K, x, rows, y); }
 // one linear per modality (3) or a single one; x [rows, K] -> y [rows, N]
 void dense_seg(DenseScratch& sc, const std::vector<const DLin*>& lins, const std::vector<Seg>& segs, const bf16* x, bf16* y) {
     for (const Seg& s : segs) {
@@ -1394,10 +1396,323 @@ int cmd_bench_attn(const Opts& o) {
     return 0;
 }
 
+// ======================================================================================================================================
+// J4: test-forward - the 40 layers, one at a time on the device (upload, compute, free), against the J0 goldens
+// ======================================================================================================================================
+// One layer (or the global group: adapters, rope bands) resident on the device through GpuLayer, tensors looked up by checkpoint name.  GpuLayer
+// allocates outside Dev, so its bytes are charged to the budget by hand.  After the upload the layer's file pages are dropped from the page cache.
+struct LinV { const int8_t* w; const float* s; int N, K; };
+struct LayerView {
+    const Model& m;
+    std::unique_ptr<GpuLayer> g;
+    std::map<std::string, const uint8_t*> p;
+    size_t charged = 0;
+    LayerView(const Model& m_, int layer, int device) : m(m_) {
+        const size_t need = GpuLayer::padded_bytes(m, layer);
+        if (k::budget_used() + need > k::budget_limit())
+            throw std::runtime_error("device budget exceeded: layer " + std::to_string(layer) + " needs " + std::to_string((k::budget_used() + need) >> 20) +
+                                     " MiB in all, limit " + std::to_string(k::budget_limit() >> 20) + " MiB (--budget-mib)");
+        g = GpuLayer::upload(m, layer, device, 0);
+        charged = need;
+        k::budget_used() += charged;
+        for (size_t i = 0; i < g->ids.size(); ++i) p[m.tensors[size_t(g->ids[i])].info.name] = g->base + g->offset[i];
+        m.drop_cache(layer);
+    }
+    ~LayerView() { k::budget_used() -= charged; }
+    LayerView(const LayerView&) = delete;
+    LayerView& operator=(const LayerView&) = delete;
+    bool has(const std::string& n) const { return p.count(n) != 0; }
+    template <class T> const T* ptr(const std::string& n) const {
+        auto it = p.find(n);
+        if (it == p.end()) throw std::runtime_error("missing tensor " + n);
+        return reinterpret_cast<const T*>(it->second);
+    }
+    const TensorInfo& info(const std::string& n) const { return m.tensors[size_t(m.find(n))].info; }
+    int numel(const std::string& n) const {
+        int64_t c = 1;
+        for (int64_t d : info(n).shape) c *= d;
+        return int(c);
+    }
+    LinV lin(const std::string& prefix) const {
+        const TensorInfo& w = info(prefix + ".weight");
+        if (w.dtype != DType::I8 || w.shape.size() != 2) throw std::runtime_error(prefix + ": not an int8 [N,K] weight");
+        return {ptr<int8_t>(prefix + ".weight"), ptr<float>(prefix + ".weight_scale"), int(w.shape[0]), int(w.shape[1])};
+    }
+    // `name` (one linear) or `name.0 .. name.2` (one per modality)
+    std::vector<LinV> lins(const std::string& name, bool per_modality) const {
+        std::vector<LinV> v;
+        for (int mo = 0; mo < (per_modality ? 3 : 1); ++mo) v.push_back(lin(per_modality ? name + "." + std::to_string(mo) : name));
+        return v;
+    }
+};
+
+void dense_segv(DenseScratch& sc, const std::vector<LinV>& lins, const std::vector<Seg>& segs, const bf16* x, bf16* y) {
+    for (const Seg& s : segs) {
+        const LinV& l = lins[lins.size() == 1 ? 0 : size_t(s.mod)];
+        dense_raw(sc, l.w, l.s, l.N, l.K, x + size_t(s.row0) * l.K, s.n, y + size_t(s.row0) * l.N);
+    }
+}
+
+// Every intermediate of a layer has its own buffer, sized for N tokens (shortcut: ~400 KB per token, fine for the tiny case; at N = 60000 share them and
+// chunk the MoE, J5).
+struct Fwd {
+    int N = 0;
+    std::vector<Seg> segs;
+    Dev<int32_t> dmod, idx;
+    Dev<float> rope, coef, probs, time, tnorm;
+    Dev<bf16> u, h, g, qkv, gated, attn_o, up, act, mlp_o, moe_in, routed, moe_o, x1, x2, a1, a2, y1, y2, ysum;
+    DenseScratch sc;
+    k::MoeWork moe;
+    void alloc(const std::vector<int64_t>& modality) {
+        N = int(modality.size());
+        segs = segments(modality);
+        const size_t n = size_t(N);
+        dmod = dev_from(std::vector<int32_t>(modality.begin(), modality.end()));
+        rope.alloc(n * 96); coef.alloc(n * 24); probs.alloc(n * 12 * 6); idx.alloc(n * 12 * 6); time.alloc(n * 64);
+        for (Dev<bf16>* b : {&u, &h, &attn_o, &gated, &mlp_o, &moe_in, &routed, &moe_o, &y1, &y2, &ysum}) b->alloc(n * 3072);
+        g.alloc(n * 24); qkv.alloc(n * 9216); up.alloc(n * 16384); act.alloc(n * 8192);
+        for (Dev<bf16>* b : {&x1, &x2}) b->alloc(n * 2560);
+        for (Dev<bf16>* b : {&a1, &a2}) b->alloc(n * 1280);
+        moe.alloc(N, 12, 1);   // mode 1 = W8A8x2, the arithmetic standing in for the reference's W8A16 experts
+    }
+};
+
+constexpr int kChunk = 2048;   // rows of the adapters' fp32 intermediate: [rows, 12288] fp32 (100 MiB), the whole [N, 12288] would be 2.9 GiB at N = 60000
+const char* const kModName[3] = {"video", "audio", "text"};
+
+// embedders (fp32, per modality) + bias, the temporal embedding over the first 64 channels, rounded to bf16 (the reference's x.to(bf16)); x [N, 12288]
+void run_pre_adapter(const LayerView& gl, Fwd& f, const float* tokens, int tok_ld, const float* tnorm, bf16* x) {
+    k::time_embed(tnorm, f.N, f.time, nullptr);
+    Dev<float> acc(size_t(std::min(f.N, kChunk)) * 12288);
+    for (const Seg& s : f.segs)
+        for (int r0 = 0; r0 < s.n; r0 += kChunk) {
+            const int rows = std::min(kChunk, s.n - r0), row = s.row0 + r0;
+            const std::string nm = std::string("pre_adapter.") + kModName[s.mod] + "_embedder.";
+            k::gemm_nt(tokens + size_t(row) * tok_ld, tok_ld, gl.ptr<float>(nm + "weight"), nullptr, acc, 12288, rows, 12288, int(gl.info(nm + "weight").shape[1]), nullptr);
+            k::embed_finish(acc, gl.ptr<float>(nm + "bias"), f.time.get() + size_t(row) * 64, rows, x + size_t(row) * 12288, nullptr);
+        }
+}
+
+// final norm (fp32, 12288) then the fp32 linear on the 4 streams: vel [N, 64], video rows -> 48 columns, audio -> 64, text rows 0
+void run_post_adapter(const LayerView& gl, Fwd& f, const bf16* x, float* vel) {
+    k::ck(cudaMemset(vel, 0, size_t(f.N) * 64 * sizeof(float)), "memset velocity");
+    Dev<float> hn(size_t(std::min(f.N, kChunk)) * 12288);
+    for (const Seg& s : f.segs) {
+        if (s.mod == 2) continue;
+        const std::string wl = std::string("post_adapter.final_linear_") + kModName[s.mod] + ".weight";
+        for (int r0 = 0; r0 < s.n; r0 += kChunk) {
+            const int rows = std::min(kChunk, s.n - r0), row = s.row0 + r0;
+            k::rmsnorm(x + size_t(row) * 12288, hn, rows, 12288, gl.ptr<float>(std::string("post_adapter.final_norm_") + kModName[s.mod] + ".weight"), 1, nullptr, nullptr);
+            k::gemm_nt(hn.get(), 12288, gl.ptr<float>(wl), nullptr, vel + size_t(row) * 64, 64, rows, int(gl.info(wl).shape[0]), 12288, nullptr);
+        }
+    }
+}
+
+std::vector<float> host_raw(const void* d, size_t n, bool is_bf16) {
+    std::vector<float> o(n);
+    if (!is_bf16) { k::ck(cudaMemcpy(o.data(), d, n * 4, cudaMemcpyDeviceToHost), "D2H"); return o; }
+    std::vector<uint16_t> b(n);
+    k::ck(cudaMemcpy(b.data(), d, n * 2, cudaMemcpyDeviceToHost), "D2H");
+    for (size_t i = 0; i < n; ++i) o[i] = bf2f(b[i]);
+    return o;
+}
+using TapFn = std::function<void(const char*, const void*, size_t, bool)>;   // name, device pointer, element count, is bf16
+
+// One layer on the stream x [N, 12288] (in place): mHC -> attention -> mHC -> dense MLP or MoE -> mHC.  The J2 / J3 kernels, wired the way
+// tools/magi2_ref/model.py layer_forward does.  `tap` (optional) sees the mHC coefficients and the intermediate streams.
+void run_layer(const LayerView& lv, int L, Fwd& f, bf16* x, const TapFn& tap) {
+    const int N = f.N;
+    const std::string P = "block.layers." + std::to_string(L) + ".";
+    const bool mm = lv.has(P + "attention.linear_qkv.0.weight"), moe = lv.has(P + "mlp.moe_mlp.router.weight");
+    auto F = [&](const std::string& n) { return lv.ptr<float>(P + n); };
+    auto nmod = [&](const std::string& n, int D) { return lv.numel(P + n) / D; };
+    auto mhc = [&](const char* br) {   // coefficients of the branch and its input u [N, 3072]
+        k::MhcW w;
+        const std::string b = br;
+        w.norm = F("mhc_norm.weight"); w.nmod = nmod("mhc_norm.weight", 12288); w.phi = F("mhc_phi_fused_" + b);
+        w.a_pre = F("mhc_alpha_pre_" + b); w.a_post = F("mhc_alpha_post_" + b); w.a_res = F("mhc_alpha_res_" + b);
+        w.b_pre = F("mhc_bias_pre_" + b); w.b_post = F("mhc_bias_post_" + b); w.b_res = F("mhc_bias_res_" + b);
+        k::mhc_coef(x, w, f.dmod, N, f.coef, nullptr);
+        k::mhc_pre(x, f.coef, N, f.u, nullptr);
+    };
+
+    // ---- attention branch (J3 kernels; linear_g is the small bf16 GEMM)
+    mhc("attn");
+    if (tap) { tap("mhc_attn", f.coef, size_t(N) * 24, false); tap("attn_in", f.u, size_t(N) * 3072, true); }
+    k::rmsnorm(f.u, f.h, N, 3072, F("attention.pre_norm.weight"), nmod("attention.pre_norm.weight", 3072), f.dmod, nullptr);
+    for (const Seg& s : f.segs) {
+        const std::string gw = P + "attention.linear_g." + (mm ? std::to_string(s.mod) + "." : "") + "weight";
+        k::gemm_nt(f.h.get() + size_t(s.row0) * 3072, 3072, lv.ptr<bf16>(gw), nullptr, f.g.get() + size_t(s.row0) * 24, 24, s.n, 24, 3072, nullptr);
+    }
+    dense_segv(f.sc, lv.lins(P + "attention.linear_qkv", mm), f.segs, f.h, f.qkv);
+    k::attn_prep(f.qkv, 9216, N, 24, F("attention.q_norm.weight"), F("attention.k_norm.weight"), nmod("attention.q_norm.weight", 128), f.dmod, f.rope, nullptr);
+    k::FlashArgs fa;
+    fa.q = f.qkv; fa.k = f.qkv.get() + 3072; fa.v = f.qkv.get() + 6144; fa.ldq = fa.ldk = fa.ldv = 9216;
+    fa.sinks = F("attention.sinks"); fa.gate = f.g; fa.ldg = 24; fa.out = f.gated; fa.ldo = 3072; fa.N = N; fa.heads = 24;
+    k::flash_attn(fa, 64, nullptr);
+    dense_segv(f.sc, lv.lins(P + "attention.linear_proj", mm), f.segs, f.gated, f.attn_o);
+    k::mhc_connect(x, f.attn_o, f.coef, N, nullptr);
+    if (tap) tap("s2", x, size_t(N) * 12288, true);
+
+    // ---- MLP branch (J2 kernels): dense (layers 0, 1, 38, 39) or MoE, as test-mlp / test-moe
+    mhc("mlp");
+    if (tap) { tap("mhc_mlp", f.coef, size_t(N) * 24, false); tap("mlp_in", f.u, size_t(N) * 3072, true); }
+    k::rmsnorm(f.u, f.h, N, 3072, F("mlp.pre_norm.weight"), nmod("mlp.pre_norm.weight", 3072), f.dmod, nullptr);
+    if (!moe) {
+        dense_segv(f.sc, lv.lins(P + "mlp.up_gate_proj", true), f.segs, f.h, f.up);
+        k::swiglu7(f.up.get(), f.act.get(), N, 8192, 16384, 0, 8192, nullptr);
+        dense_segv(f.sc, lv.lins(P + "mlp.down_proj", true), f.segs, f.act, f.mlp_o);
+    } else {
+        constexpr int H = 12, E = H * k::kPerHead;
+        dense_segv(f.sc, lv.lins(P + "mlp.split_linear", false), f.segs, f.h, f.moe_in);
+        k::route(f.moe_in, F("mlp.moe_mlp.router.weight"), F("mlp.moe_mlp.router.bias"), N, H, 4.9f, f.idx, f.probs, nullptr, nullptr);
+        const std::string R = P + "mlp.moe_mlp.";   // the whole bank is resident: pointer tables into the layer's allocation
+        const int8_t *gw = lv.ptr<int8_t>(R + "gate_proj.weight"), *uw = lv.ptr<int8_t>(R + "up_proj.weight"), *dw = lv.ptr<int8_t>(R + "down_proj.weight");
+        const float *gs = lv.ptr<float>(R + "gate_proj.weight_scale"), *us = lv.ptr<float>(R + "up_proj.weight_scale"), *ds = lv.ptr<float>(R + "down_proj.weight_scale");
+        std::vector<const int8_t*> pg(E), pu(E), pd(E);
+        std::vector<const float*> sg(E), su(E), sd(E);
+        for (size_t e = 0; e < size_t(E); ++e) {
+            pg[e] = gw + e * k::kExpertHid * k::kExpertIn; pu[e] = uw + e * k::kExpertHid * k::kExpertIn; pd[e] = dw + e * k::kExpertIn * k::kExpertHid;
+            sg[e] = gs + e * k::kExpertHid; su[e] = us + e * k::kExpertHid; sd[e] = ds + e * k::kExpertIn;
+        }
+        Dev<const int8_t*> tg = dev_from(pg), tu = dev_from(pu), td = dev_from(pd);
+        Dev<const float*> tgs = dev_from(sg), tus = dev_from(su), tds = dev_from(sd);
+        const k::MoeBank bank = {tg.get(), tgs.get(), tu.get(), tus.get(), td.get(), tds.get()};
+        k::moe_routed(f.moe_in, f.idx, f.probs, N, H, bank, f.moe, 0, H, f.routed, nullptr);
+        dense_segv(f.sc, lv.lins(P + "mlp.merge_linear", false), f.segs, f.routed, f.moe_o);
+        dense_segv(f.sc, lv.lins(P + "mlp.shared_expert_fc1", false), f.segs, f.h, f.x1);
+        dense_segv(f.sc, lv.lins(P + "mlp.modality_specific_shared_expert_fc1", true), f.segs, f.h, f.x2);
+        k::swiglu7(f.x1.get(), f.a1.get(), N, 1280, 2560, 0, 1280, nullptr);
+        k::swiglu7(f.x2.get(), f.a2.get(), N, 1280, 2560, 0, 1280, nullptr);
+        dense_segv(f.sc, lv.lins(P + "mlp.shared_expert_fc2", false), f.segs, f.a1, f.y1);
+        dense_segv(f.sc, lv.lins(P + "mlp.modality_specific_shared_expert_fc2", true), f.segs, f.a2, f.y2);
+        k::add_bf16(f.y1, f.y2, f.ysum, size_t(N) * 3072, nullptr);
+        k::add_bf16(f.moe_o, f.ysum, f.mlp_o, size_t(N) * 3072, nullptr);
+        k::ck(cudaDeviceSynchronize(), "moe layer");   // the pointer tables above die with this scope
+    }
+    k::mhc_connect(x, f.mlp_o, f.coef, N, nullptr);
+}
+
+// Tolerances (rel L2) and why.
+//  - one layer on the golden input (a): every J2 / J3 piece is within ~1e-3 of the `port` goldens (dense MLP 0 .. 3e-5, MoE branch 2.7e-3 with the golden routing,
+//    the W8A8x2 experts standing in for W8A16, flash a few 1e-3 on its branch); a routing flip (one (token, head) in 588 on some layers) adds ~1e-2 on the MoE branch
+//    only, diluted in the 4-stream output.  But the layer amplifies its own branch errors: the noise model below already moves layer 0 by 1.1e-2 on one
+//    layer (chain_noise[0]), and the GPU measured 1.14e-2 there with exact mHC taps.  2e-2 (the J2 gate), still far under the 2e-1 of a wrong mHC / norm / weight.
+//  - the chain (b) against the `port` chain: bf16 noise is amplified by the 40 layers (J0: 0.1 on the stream with two correct implementations), so the bound comes
+//    from the noise itself: j4_port.safetensors `chain_tol` / `vel_tol` = 2 x the worst divergence of 3 chains perturbed by a 3e-3 relative noise on every branch
+//    output (make_goldens_j4.py).  A C++ chain that stays under it behaves like a perturbed copy of the reference, a wrong layer shows up at once.
+//  - input adapter: fp32 GEMM in another summation order, then bf16: a handful of 1-ulp flips -> 1e-3.  Output adapter: fp32 on a bf16 input: 1e-4.
+//  - time embedding: the angle is t * 1000 * freq ~ 731 * freq, so a 1-ulp difference of exp() between torch and CUDA (6e-8 on freq) moves the angle by ~4e-5 (measured
+//    on a numpy transcription: 2.8e-5 max abs); 1e-4 rel L2.
+constexpr double kTolLayer = 2e-2, kTolPre = 1e-3, kTolPost = 1e-4, kTolTime = 1e-4;
+
+bool parse_range(const std::string& s, int& a, int& b) {
+    const size_t p = s.find("..");
+    a = std::atoi(s.c_str());
+    b = p == std::string::npos ? a : std::atoi(s.c_str() + p + 2);
+    return a >= 0 && a <= b && b <= 39;
+}
+
+int test_forward_on(const Opts& o0, int gpu, Cap* cap) {
+    if (o0.pos.size() != 2) throw std::runtime_error("usage: test-forward <index.json> <goldens dir> [--layers a..b]");
+    Opts o = o0;
+    if (!o.kv.count("--budget-mib")) o.kv["--budget-mib"] = "4096";   // one MoE layer is ~3.1 GiB
+    int la = 0, lb = 39;
+    if (!parse_range(o.get("--layers", "0..39"), la, lb)) throw std::runtime_error("--layers: a..b with 0 <= a <= b <= 39");
+    const std::string dir = o.pos[1];
+    const int dev = gpu >= 0 ? gpu : o.geti("--gpu", 0);
+    const std::string tag = gpu >= 0 ? "[gpu " + std::to_string(gpu) + "] " : "";
+    Model m({o.pos[0]});
+    Gold inputs(dir + "/inputs.safetensors"), fwd(dir + "/forward_port.safetensors"), j4(dir + "/j4_port.safetensors");
+    if (!j4.has("chain_tol")) throw std::runtime_error("j4_port.safetensors has no chain_tol: run make_goldens_j4.py without --skip-noise");
+    setup_device(o, gpu);
+    using Clock = std::chrono::steady_clock;
+    auto secs = [](Clock::time_point a, Clock::time_point b) { return std::chrono::duration<double>(b - a).count(); };
+    const auto t_start = Clock::now();
+    double t_weights = 0;
+    uint64_t bytes_read = 0;
+    int rc = 0;
+    auto gate = [&](const std::string& what, const Err& e, double tol) {
+        std::printf("%s", tag.c_str());
+        show(what, e);
+        if (e.rel_l2 > tol) { std::printf("%s      ^ OVER TOLERANCE %.1e\n", tag.c_str(), tol); rc = 1; }
+    };
+
+    Fwd f;
+    f.alloc(inputs.i64("modality"));
+    const int N = f.N, tok_ld = int(inputs.shape("tokens")[1]);
+    std::printf("%sforward on %d tokens (%zu modality segments), layers %d..%d, port goldens\n", tag.c_str(), N, f.segs.size(), la, lb);
+    const std::vector<float> chain_tol = j4.f32("chain_tol");
+
+    // ---- adapters in, and the RoPE table
+    Dev<bf16> x_chain(size_t(N) * 12288), x_imp(size_t(N) * 12288);
+    {
+        const auto t0 = Clock::now();
+        LayerView gl(m, kNoLayer, dev);
+        t_weights += secs(t0, Clock::now());
+        bytes_read += m.layer_bytes(kNoLayer);
+        Dev<float> tokens = dev_from(inputs.f32("tokens")), coords = dev_from(inputs.f32("coords"));
+        const float tn = float(inputs.i64("t_int")[0]) / 1000.0f;   // the sampler's t / 1000 in fp32; 0 for text
+        std::vector<float> th(static_cast<size_t>(N));
+        std::vector<int64_t> mod = inputs.i64("modality");
+        for (size_t i = 0; i < th.size(); ++i) th[i] = mod[i] < 2 ? tn : 0.0f;
+        f.tnorm = dev_from(th);
+        run_pre_adapter(gl, f, tokens, tok_ld, f.tnorm, x_chain);
+        k::rope_table(coords, gl.ptr<float>("pre_adapter.rope.bands"), N, f.rope, nullptr);
+        k::ck(cudaDeviceSynchronize(), "adapters");
+        gate("time embedding vs inputs.time_emb", cmp(host_f32(f.time, size_t(N) * 64), inputs.f32("time_emb")), kTolTime);
+        gate("rope table vs forward.rope", cmp(host_f32(f.rope, size_t(N) * 96), fwd.f32("rope")), 1e-5);
+        gate("pre-adapter output vs forward.x_in", cmp(host_bf16(x_chain, size_t(N) * 12288), fwd.f32("x_in")), kTolPre);
+        if (la > 0) x_chain.up(to_bf16_bits(fwd.f32("layer" + std::to_string(la - 1) + "_out")).data(), size_t(N) * 12288);   // a partial run starts from the golden stream
+
+        // ---- the layers: (a) on the golden input of the layer, (b) chained on my own output
+        Dev<float> vel(size_t(N) * 64);
+        const std::vector<float> vel_gold = fwd.f32("velocity");
+        for (int L = la; L <= lb; ++L) {
+            const auto tw = Clock::now();
+            LayerView lv(m, L, dev);
+            t_weights += secs(tw, Clock::now());
+            bytes_read += m.layer_bytes(L);
+            const std::string key = "layer" + std::to_string(L);
+            x_imp.up(to_bf16_bits(fwd.f32(L == 0 ? "x_in" : "layer" + std::to_string(L - 1) + "_out")).data(), size_t(N) * 12288);
+            const TapFn tap = [&](const char* nm, const void* d, size_t n, bool is_bf16) {
+                if (!j4.has(key + "_" + nm)) return;
+                std::printf("%s      tap %-9s", tag.c_str(), nm);
+                show("", cmp(host_raw(d, n, is_bf16), j4.f32(key + "_" + nm)));
+            };
+            run_layer(lv, L, f, x_imp, tap);
+            const std::vector<float> gold = fwd.f32(key + "_out");
+            gate(key + " (a) golden input", cmp(host_bf16(x_imp, size_t(N) * 12288), gold), kTolLayer);
+            run_layer(lv, L, f, x_chain, nullptr);
+            const std::vector<float> chain = host_bf16(x_chain, size_t(N) * 12288);
+            gate(key + " (b) chained", cmp(chain, gold), chain_tol[size_t(L)]);
+            if (cap) cap->push_back(chain);
+        }
+
+        // ---- adapter out
+        if (lb == 39) {
+            x_imp.up(to_bf16_bits(fwd.f32("layer39_out")).data(), size_t(N) * 12288);
+            run_post_adapter(gl, f, x_imp, vel);
+            gate("post-adapter on golden layer39_out vs velocity", cmp(host_f32(vel, size_t(N) * 64), vel_gold), kTolPost);
+            run_post_adapter(gl, f, x_chain, vel);
+            const std::vector<float> v = host_f32(vel, size_t(N) * 64);
+            gate("velocity of the chain (b) vs forward.velocity", cmp(v, vel_gold), double(j4.f32("vel_tol")[0]));
+            if (cap) cap->push_back(v);
+        }
+    }
+    const double total = secs(t_start, Clock::now());
+    std::printf("%stest-forward: %s; total %.1f s, weights (read + upload) %.1f s = %.2f GB at %.2f GB/s, the rest %.1f s (not a benchmark: tiny sequence, "
+                "each layer computed twice, comparisons included)\n",
+                tag.c_str(), rc ? "OVER TOLERANCE" : "within tolerance", total, t_weights, double(bytes_read) * 1e-9, double(bytes_read) * 1e-9 / std::max(t_weights, 1e-9),
+                total - t_weights);
+    return rc;
+}
+int cmd_test_forward(const Opts& o) { return on_gpus(o, [&](int g, Cap* c) { return test_forward_on(o, g, c); }); }
+
 }  // namespace
 
 bool is_ops_command(const std::string& c) {
-    return c == "test-ops" || c == "test-mlp" || c == "test-moe" || c == "bench-gemm" || c == "bench-moe" || c == "bench-mma" || c == "bench-quant" || c == "test-attn" || c == "bench-attn";
+    return c == "test-ops" || c == "test-mlp" || c == "test-moe" || c == "bench-gemm" || c == "bench-moe" || c == "bench-mma" || c == "bench-quant" || c == "test-attn" || c == "bench-attn" || c == "test-forward";
 }
 
 int run_ops_command(const std::vector<std::string>& args) {
@@ -1412,6 +1727,7 @@ int run_ops_command(const std::vector<std::string>& args) {
     if (c == "bench-quant") return cmd_bench_quant(o);
     if (c == "test-attn") return cmd_test_attn(o);
     if (c == "bench-attn") return cmd_bench_attn(o);
+    if (c == "test-forward") return cmd_test_forward(o);
     throw std::runtime_error("unknown command " + c);
 }
 

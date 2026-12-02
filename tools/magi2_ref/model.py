@@ -293,11 +293,14 @@ def mhc_logits(s, lw: LayerWeights, branch: str, ctx: Ctx):
     return h[:, :4], h[:, 4:8], h[:, 8:].reshape(-1, 4, 4)
 
 
-def mhc_apply_pre(s, h_pre_, lw, branch, ctx):  # R:1979 : u = sum_j sigmoid(alpha*h_pre*scale+bias)_j * x_j
+def mhc_pre_coef(h_pre_, lw, branch, ctx):  # R:1979 : sigmoid(alpha*h_pre*scale+bias), arrondi au dtype du flux
     scale = 1.0 / math.sqrt(4 * ctx.cfg.hidden)
     pre = torch.sigmoid(lw.t(f"mhc_alpha_pre_{branch}") * scale * h_pre_ + lw.t(f"mhc_bias_pre_{branch}").unsqueeze(0))
-    if ctx.pol.round_mhc:
-        pre = pre.to(ctx.pol.act)
+    return pre.to(ctx.pol.act) if ctx.pol.round_mhc else pre
+
+
+def mhc_apply_pre(s, h_pre_, lw, branch, ctx):  # u = sum_j pre_j * x_j
+    pre = mhc_pre_coef(h_pre_, lw, branch, ctx)
     return torch.einsum("tn,tnc->tc", pre.float(), s.float()).to(ctx.pol.act)  # accumulation fp32, un seul arrondi
 
 
@@ -435,13 +438,19 @@ def layer_forward(x, lw: LayerWeights, ctx: Ctx):
     attn_out = attention_block(attn_in, lw, ctx)
     if ctx.tap_on:
         ctx.taps["attn_out"] = attn_out.float()
-    s2, _, _ = mhc_connect(s, attn_out, h_post, h_res, lw, "attn", ctx)
+    s2, post, res = mhc_connect(s, attn_out, h_post, h_res, lw, "attn", ctx)
+    if ctx.tap_on:  # taps du jalon J4 : coefficients mHC [N,24] = pre(4) | post(4) | res(4x4 ligne par ligne), après arrondi
+        ctx.taps["mhc_attn"] = torch.cat([mhc_pre_coef(h_pre, lw, "attn", ctx).float(), post.float(), res.float().reshape(n, 16)], 1)
+        ctx.taps["s2"] = s2.reshape(n, -1).float()
     h_pre, h_post, h_res = mhc_logits(s2, lw, "mlp", ctx)  # calculés sur les flux déjà mis à jour par l'attention
     mlp_in = mhc_apply_pre(s2, h_pre, lw, "mlp", ctx)
     mlp_out = moe_mlp(mlp_in, lw, ctx) if lw.moe else dense_mlp(mlp_in, lw, ctx)
     if ctx.tap_on:
         ctx.taps["mlp_out"] = mlp_out.float()
-    s3, _, _ = mhc_connect(s2, mlp_out, h_post, h_res, lw, "mlp", ctx)
+    s3, post, res = mhc_connect(s2, mlp_out, h_post, h_res, lw, "mlp", ctx)
+    if ctx.tap_on:
+        ctx.taps["mhc_mlp"] = torch.cat([mhc_pre_coef(h_pre, lw, "mlp", ctx).float(), post.float(), res.float().reshape(n, 16)], 1)
+        ctx.taps["mlp_in"] = mlp_in.float()
     return s3.reshape(n, -1)
 
 
@@ -464,14 +473,17 @@ def pre_adapter(inp: Inputs, ck: Checkpoint, cfg: Cfg):
     return x, rope
 
 
-def post_adapter(x: torch.Tensor, inp: Inputs, ck: Checkpoint, cfg: Cfg) -> torch.Tensor:
-    """R:2894 : RMSNorm fp32 (12288) puis linéaire fp32 sur les 4 flux concaténés. Sortie [N,64] fp32 (texte = 0)."""
+def post_adapter(x: torch.Tensor, inp: Inputs, ck: Checkpoint, cfg: Cfg, taps: dict | None = None) -> torch.Tensor:
+    """R:2894 : RMSNorm fp32 (12288) puis linéaire fp32 sur les 4 flux concaténés. Sortie [N,64] fp32 (texte = 0).
+    taps (jalon J4) : reçoit `post_h` [N,12288] fp32, la sortie des normes finales (lignes texte = 0)."""
     out = torch.zeros(x.shape[0], max(cfg.video_ch, cfg.audio_ch), dtype=torch.float32)
     for m, name, ch in ((VIDEO, "video", cfg.video_ch), (AUDIO, "audio", cfg.audio_ch)):
         ix = (inp.modality == m).nonzero().flatten()
         if ix.numel():
             h = rms_norm(x[ix].float(), ck.tensor(f"post_adapter.final_norm_{name}.weight"), cfg.eps, torch.float32)
             out[ix, :ch] = F.linear(h, ck.tensor(f"post_adapter.final_linear_{name}.weight"))
+            if taps is not None:
+                taps.setdefault("post_h", torch.zeros(x.shape[0], x.shape[1]))[ix] = h
     return out
 
 

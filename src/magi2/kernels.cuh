@@ -192,4 +192,31 @@ struct FlashArgs {
 // out = bf16(bf16(softmax([q k^T / sqrt(128), sink]) [v; 0]) * bf16(sigmoid(gate))).  bn = key tile: 32 or 64 (0: 64).
 void flash_attn(const FlashArgs& a, int bn, cudaStream_t st);
 
+// ---- what surrounds the layers (J4, layer_ops.cu) ----------------------------------------------------------------------------------------------
+// y[r] = x[r] * (1 / sqrt(mean(x[r]^2) + 1e-6)) * (w + 1), fp32 math, one rounding to the output type.  w: fp32 [nmod * D]; nmod > 1: the slice of modality[r]
+// (int32 [rows]).  The reference's MultiModalityRMSNorm: pre_norm of the attention and MLP branches (D = 3072), final norms (D = 12288, fp32 output).
+void rmsnorm(const bf16* x, bf16* y, int rows, int D, const float* w, int nmod, const int32_t* modality, cudaStream_t st);
+void rmsnorm(const bf16* x, float* y, int rows, int D, const float* w, int nmod, const int32_t* modality, cudaStream_t st);
+
+// mHC: the residual of a token is 4 streams of 3072 (bf16 [N, 12288]).  One branch's parameters (device pointers, fp32): norm [nmod * 12288] (shared by the
+// attention and MLP branches), phi [12288, 24], alpha_* [1], bias_pre / bias_post [4], bias_res [4, 4].
+struct MhcW {
+    const float *norm = nullptr, *phi = nullptr, *a_pre = nullptr, *a_post = nullptr, *a_res = nullptr, *b_pre = nullptr, *b_post = nullptr, *b_res = nullptr;
+    int nmod = 1;
+};
+// coef [N, 24] fp32 = pre(4) | post(4) | res(4 x 4, row by row), already rounded to bf16 as the reference does (the stream dtype)
+void mhc_coef(const bf16* s, const MhcW& w, const int32_t* modality, int N, float* coef, cudaStream_t st);
+void mhc_pre(const bf16* s, const float* coef, int N, bf16* u, cudaStream_t st);                 // u [N, 3072] = sum_j pre_j s_j (the branch input)
+void mhc_connect(bf16* s, const bf16* y, const float* coef, int N, cudaStream_t st);              // s_i <- sum_j res_ij s_j + post_i y, in place
+
+// t [N] fp32 (the normalized timestep of each token, 0 for text) -> out [N, 64] fp32 = cos | sin of 1000 t exp(-ln(10000) j / 32)
+void time_embed(const float* t, int N, float* out, cudaStream_t st);
+// y [rows, 12288] bf16 = the embedder output acc [rows, 12288] fp32 + bias, with the first 64 channels replaced by time [rows, 64]
+void embed_finish(const float* acc, const float* bias, const float* time, int rows, bf16* y, cudaStream_t st);
+
+// C[m][n] = sum_k A[m * lda + k] B[n * K + k] (+ bias[n]) for m < M, n < N: row-major A and weights B [N, K], fp32 accumulation, K % 16 == 0.  Not fast, simple:
+// the adapters (fp32) and linear_g (bf16, N = 24) are far from the critical path.
+void gemm_nt(const float* A, int lda, const float* B, const float* bias, float* C, int ldc, int M, int N, int K, cudaStream_t st);
+void gemm_nt(const bf16* A, int lda, const bf16* B, const float* bias, bf16* C, int ldc, int M, int N, int K, cudaStream_t st);
+
 }  // namespace magi2::k

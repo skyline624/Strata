@@ -20,6 +20,8 @@ comparés. Source suivie : `inference/model/magi2_preview.py` de SandAI-org/MAGI
 | `make_goldens_j2.py` | Jalon J2 : `j2_<politique>.safetensors` = entrée de la branche MLP/MoE après `pre_norm` (`layerN_mlp_h`) et taps `layerN_mlp_up`, `layerN_mlp_act` (couches denses), pour `test-mlp` / `test-moe` de `strata-magi2` (couches 0, 2, 39 ; politiques `port`, `sandai`) |
 | `make_goldens_j3.py` | Jalon J3 (attention) : `j3_<politique>.safetensors` (cas minuscule, couches 0, 2, 39) et `j3_long_<politique>.safetensors` (N = 3970, couches 0 et 2) : entrée du bloc attention et taps intermédiaires, pour `test-attention` de `strata-magi2` |
 | `sandai_check_j3.py` | Compare ces taps au vrai `layer.attention` de SandAI (mêmes entrées `attn_in`, politique `sandai`) -> `results/sandai_check_j3_results.json` |
+| `make_goldens_j4.py` | Jalon J4 (forward complet) : `j4_<politique>.safetensors` = coefficients mHC, flux intermédiaires et sortie des normes finales (couches 0, 2, 39) ; pour `port`, l'enveloppe de bruit de la chaîne de 40 couches (`chain_tol`, `vel_tol`), pour `test-forward` de `strata-magi2` |
+| `sandai_check_j4.py` | Le `Transformer.forward` complet de SandAI (adaptateurs, 40 couches, tri par modalité) contre `forward_sandai` -> `results/sandai_check_j4_results.json` |
 | `layerwise_precision.py` | Erreur d'une couche à entrée identique, politiques bf16 contre fp32 |
 | `results/` | `sandai_check_results.json`, `sandai_check_j3_results.json`, `report.json`, `report_layerwise.json` (mesures de ce README) |
 
@@ -133,6 +135,33 @@ par l'arrondi bf16 du noyau d'attention (SDPA contre mon softmax) :
 | long 0 | 3,0e-5 | 2,8e-3 | 2,0e-5 | 5,2e-5 | 7,6e-4 |
 | long 2 | 2,5e-5 | 2,3e-3 | 3,0e-5 | 1,2e-4 | 3,0e-3 |
 Ces écarts sont des différences d'un ulp bf16 (max_abs 0,004 à 0,03 pour des valeurs ~10) sur quelques éléments ; la parité `port` n'est pas comparée à SandAI (autre politique) mais ses goldens ont le même code.
+
+## Goldens J4 (forward complet) : `j4_<politique>.safetensors`
+
+Commandes (serveur, CPU, `OMP_NUM_THREADS=8`) : `python make_goldens_j4.py` (~8 min : 2 rejeux + 3 chaînes bruitées de 90 à 120 s) puis `python sandai_check_j4.py` (~4 min, ~10 Go de RAM).
+Les entrées / sorties de chaque couche (4 flux), la sortie des adaptateurs d'entrée (`x_in`) et la vitesse finale sont déjà dans `forward_<politique>` (J0) ; `j4_<politique>` ajoute
+(rejeu de `model.py` couche par couche depuis `forward_<politique>`, écart au golden J0 = 0 sur les trois couches, l'adaptateur d'entrée et celui de sortie) :
+`layer{0,2,39}_mhc_attn`, `_mhc_mlp` `[49,24]` (pre | post | res en ligne, arrondis bf16), `_attn_in`, `_mlp_in` `[49,3072]` (entrée de branche après mHC), `_s2` `[49,12288]` (flux après la
+branche attention), `post_h` `[49,12288]` (normes finales, texte = 0).
+
+**Enveloppe de bruit** (`j4_port` seulement) : un moteur C++ ne reproduit pas la chaîne bf16 à mieux que le bruit amplifié par les 40 couches (0,1 sur le flux, 0,3 sur la vitesse).
+`make_goldens_j4.py` mesure cette amplification : trois chaînes `port` (graines 0, 1, 2) où la sortie de chaque branche attention / MLP-MoE reçoit un bruit relatif gaussien d'écart-type
+3e-3 avant l'arrondi bf16 (3e-3 = l'écart déjà mesuré du MoE W8A8x2 contre le golden W8A16 à routage imposé, 2,7e-3 sur la couche 2, J2 ; les couches denses sont à 3e-5, l'attention J3 est annoncée
+à quelques 1e-3). Écart L2 relatif de chaque chaîne au golden `port` (`chain_noise`), tolérance `chain_tol` = 1,5 x le pire des trois, `vel_tol` idem sur la vitesse :
+| couche | 0 | 1 | 2 | 5 | 10 | 20 | 30 | 39 | vitesse |
+|---|---|---|---|---|---|---|---|---|---|
+| pire des 3 chaînes bruitées | 1,12e-2 | 1,22e-2 | 1,48e-2 | 2,9e-2 | 6,9e-2 | 8,7e-2 | 1,32e-1 | 1,24e-1 | 0,303 |
+| `chain_tol` (x 1,5) | 1,7e-2 | 1,8e-2 | 2,2e-2 | 4,4e-2 | 0,103 | 0,13 | 0,20 | 0,19 | 0,454 |
+Dispersion entre graines ~10 %. Le bruit injecté est ~10 fois l'écart d'une implémentation indépendante correcte à la couche 0 (SandAI contre `model.py` : 9e-4), mais l'écart
+sature au même niveau en fin de chaîne (~0,11) : à ce niveau la chaîne ne détecte plus que les grosses erreurs, la sortie des adaptateurs et la parité couche par couche (entrée imposée,
+~1e-2) restent les vrais tests.
+
+**Parité contre SandAI, forward complet** (`results/sandai_check_j4_results.json`, politique `sandai`, mêmes entrées, vrai `Transformer.forward` avec les remplacements de noyaux de `sandai_check.py`) :
+- sortie de `PreAdapter` : égalité exacte (0) ; table RoPE de SandAI (ses propres bandes, qui égalent `pre_adapter.rope.bands` du checkpoint à 0) : égalité exacte ;
+- `PostAdapter` de SandAI contre `post_adapter` de `model.py` sur la même entrée (`layer39_out`) : égalité exacte ;
+- 40 couches chaînées (deux chaînes indépendantes) : L2 relatif du flux 9,2e-4 (couche 0), 4,5e-3 (2), 1,6e-2 (5), 4,9e-2 (10), 6,6e-2 (20), 0,116 (30), 0,108 (39) : même courbe qu'en J0 ;
+- vitesse finale : L2 relatif 0,299 (video 0,335, audio 0,051), max_abs / max|ref| = 0,35 ; c'est du même ordre que les chaînes bruitées ci-dessus (0,28 à 0,30) : bruit bf16 amplifié, pas une erreur de logique.
+La parité couche par couche à entrée imposée (40 couches, J0 : médiane 1,9e-4, max 2,2e-3) n'a pas changé : `model.py` n'a reçu que des taps (`layer_forward`, `post_adapter`), aucun calcul modifié.
 
 ## Erreurs mesurées (cas minuscule, entrée = bruit gaussien, pas des données réelles)
 

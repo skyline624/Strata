@@ -164,6 +164,23 @@ uint64_t Model::layer_bytes(int layer) const {
     return n;
 }
 
+void Model::drop_cache(int layer) const {
+    auto it = layers.find(layer);
+    if (it == layers.end()) return;
+    const uint64_t pg = uint64_t(sysconf(_SC_PAGESIZE));
+    std::vector<int> fds(shards.size(), -1);
+    for (int i : it->second) {
+        const Tensor& t = tensors[size_t(i)];
+        const uint64_t a = t.info.offset / pg * pg, b = (t.info.offset + t.info.nbytes + pg - 1) / pg * pg;
+        if (b <= a) continue;
+        madvise(static_cast<uint8_t*>(maps_[size_t(t.shard)].first) + a, size_t(b - a), MADV_DONTNEED);
+        int& fd = fds[size_t(t.shard)];
+        if (fd < 0) fd = ::open(shards[size_t(t.shard)].path.c_str(), O_RDONLY);
+        if (fd >= 0) posix_fadvise(fd, off_t(a), off_t(b - a), POSIX_FADV_DONTNEED);
+    }
+    for (int fd : fds) if (fd >= 0) ::close(fd);
+}
+
 GpuLayer::~GpuLayer() { gpu::release(device, const_cast<uint8_t*>(base)); }
 
 size_t GpuLayer::padded_bytes(const Model& m, int layer) {
