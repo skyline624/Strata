@@ -11,6 +11,12 @@
 //   strata-magi2 test-forward <index.json> <goldens dir> [--layers a..b] [--gpu K | --gpus 0,1] [--budget-mib M]   (J4: default 0..39, budget 4096)
 //   strata-magi2 test-step  <index.json> <goldens dir> [--layers a..b] [--gpus 0,1] [--block B] [--ring R] [--read-block-mib M] [--read-threads T] [--budget-mib M]
 //                           [--host-only 1]   (the CFG + sampler glue alone, on the goldens' velocities: no GPU, no weights)
+//                           [--steps S]   (the same step S times: the later ones read the experts from the VRAM / RAM tiers, see below)
+//   J5 tiers (test-step, bench-step, generate): the non-expert weights of the 40 layers (~5.6 GB) stay in VRAM on both cards; the routed experts (110 GB) are placed by heat, the same on both cards:
+//                           [--vram-experts F]   share of what is free in VRAM (once the buffers are allocated, minus the reserve) given to resident experts (default 1)
+//                           [--reserve-mib M]    VRAM kept free for the rest (default 600)
+//                           [--ram-floor-gb G] [--ram-gb G]   pinned RAM cache of the experts that are not in VRAM: MemAvailable - floor (default 8 GiB), at most G GiB when --ram-gb is given
+//                           [--expert-profile <file>] [--profile-readonly 1]   heat of every expert (u32 counts, 36 layers x 3072; read at the start, routing counts added and written back at the end)
 //   strata-magi2 bench-step <index.json> [--tokens N] [--video T,H,W] [--audio A] [--uncond-text U] [--steps S] [--layers a..b] [--gpus 0,1] [--block B] [--ring R]
 //                           [--read-block-mib M] [--read-threads T] [--timing 0|1] [--budget-mib M]   (J5: layers streamed from the disk, CFG on two cards; budget 20000)
 //   strata-magi2 generate   <index.json> <embeddings.safetensors> --out <latents.safetensors> [--seed 42] [--steps 100] [--width 896] [--height 512] [--seconds 10]
@@ -34,6 +40,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <numeric>
 #include <random>
 #include <set>
 #include <thread>
@@ -173,6 +180,7 @@ struct Opts {
     std::map<std::string, std::string> kv;
     std::string get(const std::string& k, const std::string& d) const { auto it = kv.find(k); return it == kv.end() ? d : it->second; }
     int geti(const std::string& k, int d) const { auto it = kv.find(k); return it == kv.end() ? d : std::atoi(it->second.c_str()); }
+    double getd(const std::string& k, double d) const { auto it = kv.find(k); return it == kv.end() ? d : std::atof(it->second.c_str()); }
 };
 Opts parse(const std::vector<std::string>& a) {
     Opts o;
@@ -1432,12 +1440,12 @@ struct LayerView {
         for (size_t i = 0; i < g->ids.size(); ++i) p[m.tensors[size_t(g->ids[i])].info.name] = g->base + g->offset[i];
         m.drop_cache(layer);
     }
-    // J5: the layer already sits in a device block laid out by GpuLayer::layout (a streaming slot): nothing is uploaded, charged or dropped here
-    LayerView(const Model& m_, int layer, const uint8_t* block) : m(m_) {
+    // J5: the layer already sits in a device block laid out by GpuLayer::layout (routed false: without the routed experts, which the tiers place apart): nothing is uploaded, charged or dropped here
+    LayerView(const Model& m_, int layer, const uint8_t* block, bool routed = true) : m(m_) {
         std::vector<size_t> off;
-        GpuLayer::layout(m, layer, off);
+        GpuLayer::layout(m, layer, off, routed);
         const std::vector<int>& ids = m.layers.at(layer);
-        for (size_t i = 0; i < ids.size(); ++i) p[m.tensors[size_t(ids[i])].info.name] = block + off[i];
+        for (size_t i = 0; i < ids.size(); ++i) if (off[i] != kNoOffset) p[m.tensors[size_t(ids[i])].info.name] = block + off[i];
     }
     ~LayerView() { k::budget_used() -= charged; }
     LayerView(const LayerView&) = delete;
@@ -1482,6 +1490,17 @@ struct MoeTab {
     const void* sig[6] = {};
 };
 
+// J5: the routed experts of the layer being computed arrive in groups of heads (one head at a time when some of them are streamed, all the heads at once when the layer is
+// resident): `bank` makes the compute stream wait, on the device, for the group's experts and gives their pointer tables, `done` says the group's kernels are queued so its
+// staging buffer can be refilled.  Implemented by the card's tiers (CardExperts); run_layer only sees this.
+struct HeadFeed {
+    virtual ~HeadFeed() = default;
+    virtual int groups() = 0;
+    virtual k::MoeBank bank(int g, int& h0, int& h1) = 0;
+    virtual void done(int g) = 0;
+    virtual uint32_t* counts() = 0;   // [3072] routing counters of the layer, or null when no profile is kept
+};
+
 // Where the compute stream's time goes (step commands): the time between two consecutive marks is charged to the class of the later one.
 enum Cat { kCatMhc = 0, kCatAttnLin, kCatFlash, kCatMlp, kCatAdapter, kCatCount };
 struct Prof {
@@ -1506,7 +1525,8 @@ struct Prof {
 };
 
 // The buffers of a forward on N tokens.  What lives across the whole layer (the stream x, q/k/v, the attention output, the gate, the mHC coefficients) has N rows;
-// the rest (norms, MLP, MoE) works on blocks of at most B rows, so the working set stays put when N grows: ~50 KB per row of N, ~580 KB per row of block.
+// the rest (norms, MLP, MoE) works on blocks of at most B rows, so the working set stays put when N grows: ~50 KB per row of N, ~580 KB per row of block
+// (+ 12 KB per row of N for the MoE input and output when the MoE runs head by head).
 // B = N (the default) is the J4 layout: one block.
 struct Fwd {
     int N = 0, B = 0;
@@ -1518,11 +1538,13 @@ struct Fwd {
     Dev<bf16> u, h, attn_o, up, act, mlp_o, moe_in, routed, moe_o, x1, x2, a1, a2, y1, y2, ysum;   // B rows
     DenseScratch sc;
     k::MoeWork moe;
+    Dev<int32_t> mplan;                    // moe_full: the MoE plan (slot / src / tab) of every block of the layer, ~2.4 MB per block of 4096 rows
     MoeTab mt[2];
     Prof* prof = nullptr;
     int cur_layer = -1;
     void mark(int c) { if (prof) prof->mark(c, cur_layer); }
-    void alloc(const std::vector<int64_t>& modality, int block = 0) {
+    // moe_full: the MoE runs head by head over the whole sequence (J5 tiers), so its input, routes and output have N rows instead of B
+    void alloc(const std::vector<int64_t>& modality, int block = 0, bool moe_full = false) {
         N = int(modality.size());
         B = block > 0 ? std::min(block, N) : N;
         segs = segments(modality);
@@ -1538,13 +1560,16 @@ struct Fwd {
         dmod = dev_from(std::vector<int32_t>(modality.begin(), modality.end()));
         rope.alloc(n * 96); coef.alloc(n * 24); time.alloc(n * 64);
         g.alloc(n * 24); qkv.alloc(n * 9216); gated.alloc(n * 3072);
-        probs.alloc(b * 12 * 6); idx.alloc(b * 12 * 6);
-        for (Dev<bf16>* d : {&u, &h, &attn_o, &mlp_o, &moe_in, &routed, &moe_o, &y1, &y2, &ysum}) d->alloc(b * 3072);
+        const size_t mr = moe_full ? n : b;
+        probs.alloc(mr * 12 * 6); idx.alloc(mr * 12 * 6);
+        for (Dev<bf16>* d : {&u, &h, &attn_o, &mlp_o, &moe_o, &y1, &y2, &ysum}) d->alloc(b * 3072);
+        for (Dev<bf16>* d : {&moe_in, &routed}) d->alloc(mr * 3072);
         up.alloc(b * 16384); act.alloc(b * 8192);
         for (Dev<bf16>* d : {&x1, &x2}) d->alloc(b * 2560);
         for (Dev<bf16>* d : {&a1, &a2}) d->alloc(b * 1280);
         sc.need(b, 8192);   // the widest input of a dense linear (down_proj of the dense layers)
         moe.alloc(B, 12, 1);   // mode 1 = W8A8x2, the arithmetic standing in for the reference's W8A16 experts
+        if (moe_full) mplan.alloc(size_t((N + B - 1) / B) * moe.plan_ints());
     }
 };
 
@@ -1598,7 +1623,9 @@ using TapFn = std::function<void(const char*, const void*, size_t, bool)>;   // 
 // tools/magi2_ref/model.py layer_forward does.  Everything but the attention itself runs on blocks of f.B rows (the arithmetic is per row, so the result does not
 // depend on the block size): first the attention branch's input side for every block, then the attention over all N rows, then its output side, then the MLP branch.
 // `tap` (optional) sees the mHC coefficients and the intermediate streams; it needs a single block.  `mt`: the MoE pointer tables of the block that holds `lv`.
-void run_layer(const LayerView& lv, int L, Fwd& f, bf16* x, const TapFn& tap, MoeTab& mt) {
+// `feed` (J5 tiers, MoE layers): the experts are not in `lv`; the MoE then runs head by head over the whole sequence (route every block, then each group of heads over every
+// block, then the rest of the branch block by block), the experts of a head being resident or staged by `feed`.  Same arithmetic per row, so the same result.
+void run_layer(const LayerView& lv, int L, Fwd& f, bf16* x, const TapFn& tap, MoeTab& mt, HeadFeed* feed = nullptr) {
     const int N = f.N, B = f.B, nblk = (N + B - 1) / B;
     if (tap && nblk > 1) throw std::runtime_error("run_layer: taps need a single block");
     f.cur_layer = L;
@@ -1650,7 +1677,9 @@ void run_layer(const LayerView& lv, int L, Fwd& f, bf16* x, const TapFn& tap, Mo
 
     // ---- MLP branch (J2 kernels): dense (layers 0, 1, 38, 39) or MoE, as test-mlp / test-moe
     constexpr int H = 12, E = H * k::kPerHead;
-    if (moe) {   // the whole bank is resident: pointer tables into the layer's block (rebuilt only when the block or the layout changed)
+    const bool fed = moe && feed;
+    if (tap && fed) throw std::runtime_error("run_layer: taps and fed experts do not go together");
+    if (moe && !fed) {   // the whole bank is resident: pointer tables into the layer's block (rebuilt only when the block or the layout changed)
         const std::string R = P + "mlp.moe_mlp.";
         const int8_t *gw = lv.ptr<int8_t>(R + "gate_proj.weight"), *uw = lv.ptr<int8_t>(R + "up_proj.weight"), *dw = lv.ptr<int8_t>(R + "down_proj.weight");
         const float *gs = lv.ptr<float>(R + "gate_proj.weight_scale"), *us = lv.ptr<float>(R + "up_proj.weight_scale"), *ds = lv.ptr<float>(R + "down_proj.weight_scale");
@@ -1670,6 +1699,18 @@ void run_layer(const LayerView& lv, int L, Fwd& f, bf16* x, const TapFn& tap, Mo
             std::memcpy(mt.sig, sig, sizeof sig);
         }
     }
+    // from the routed output on: merge_linear, the shared experts, the sum into mlp_o (fed: the routed output of the block sits at row r0 of f.routed)
+    auto moe_tail = [&](int r0, int rows, const std::vector<Seg>& sg) {
+        dense_segv(f.sc, lv.lins(P + "mlp.merge_linear", false), sg, f.routed.get() + (fed ? size_t(r0) * 3072 : 0), f.moe_o);
+        dense_segv(f.sc, lv.lins(P + "mlp.shared_expert_fc1", false), sg, f.h, f.x1);
+        dense_segv(f.sc, lv.lins(P + "mlp.modality_specific_shared_expert_fc1", true), sg, f.h, f.x2);
+        k::swiglu7(f.x1.get(), f.a1.get(), rows, 1280, 2560, 0, 1280, nullptr);
+        k::swiglu7(f.x2.get(), f.a2.get(), rows, 1280, 2560, 0, 1280, nullptr);
+        dense_segv(f.sc, lv.lins(P + "mlp.shared_expert_fc2", false), sg, f.a1, f.y1);
+        dense_segv(f.sc, lv.lins(P + "mlp.modality_specific_shared_expert_fc2", true), sg, f.a2, f.y2);
+        k::add_bf16(f.y1, f.y2, f.ysum, size_t(rows) * 3072, nullptr);
+        k::add_bf16(f.moe_o, f.ysum, f.mlp_o, size_t(rows) * 3072, nullptr);
+    };
     for (int b = 0; b < nblk; ++b) {
         const int r0 = b * B, rows = std::min(B, N - r0);
         const std::vector<Seg>& sg = f.bsegs[size_t(b)];
@@ -1682,20 +1723,43 @@ void run_layer(const LayerView& lv, int L, Fwd& f, bf16* x, const TapFn& tap, Mo
             k::swiglu7(f.up.get(), f.act.get(), rows, 8192, 16384, 0, 8192, nullptr);
             dense_segv(f.sc, lv.lins(P + "mlp.down_proj", true), sg, f.act, f.mlp_o);
         } else {
-            dense_segv(f.sc, lv.lins(P + "mlp.split_linear", false), sg, f.h, f.moe_in);
-            k::route(f.moe_in, F("mlp.moe_mlp.router.weight"), F("mlp.moe_mlp.router.bias"), rows, H, 4.9f, f.idx, f.probs, nullptr, nullptr);
+            const size_t mr = fed ? size_t(r0) : 0;   // fed: the input and the routes of every block are kept, the experts come after all of them
+            bf16* min_ = f.moe_in.get() + mr * 3072;
+            int32_t* ix = f.idx.get() + mr * H * k::kTopK;
+            float* pr = f.probs.get() + mr * H * k::kTopK;
+            dense_segv(f.sc, lv.lins(P + "mlp.split_linear", false), sg, f.h, min_);
+            k::route(min_, F("mlp.moe_mlp.router.weight"), F("mlp.moe_mlp.router.bias"), rows, H, 4.9f, ix, pr, nullptr, nullptr);
+            if (fed) {
+                if (uint32_t* c = feed->counts()) k::route_count(ix, int64_t(rows) * H * k::kTopK, H, c, nullptr);
+                k::moe_plan(ix, rows, H, f.moe, f.moe.plan(f.mplan.get() + size_t(b) * f.moe.plan_ints()), nullptr);   // once per block: every group of heads reuses it
+                f.mark(kCatMlp);
+                continue;
+            }
             const k::MoeBank bank = {mt.g.get(), mt.gs.get(), mt.u.get(), mt.us.get(), mt.d.get(), mt.ds.get()};
             k::moe_routed(f.moe_in, f.idx, f.probs, rows, H, bank, f.moe, 0, H, f.routed, nullptr);
-            dense_segv(f.sc, lv.lins(P + "mlp.merge_linear", false), sg, f.routed, f.moe_o);
-            dense_segv(f.sc, lv.lins(P + "mlp.shared_expert_fc1", false), sg, f.h, f.x1);
-            dense_segv(f.sc, lv.lins(P + "mlp.modality_specific_shared_expert_fc1", true), sg, f.h, f.x2);
-            k::swiglu7(f.x1.get(), f.a1.get(), rows, 1280, 2560, 0, 1280, nullptr);
-            k::swiglu7(f.x2.get(), f.a2.get(), rows, 1280, 2560, 0, 1280, nullptr);
-            dense_segv(f.sc, lv.lins(P + "mlp.shared_expert_fc2", false), sg, f.a1, f.y1);
-            dense_segv(f.sc, lv.lins(P + "mlp.modality_specific_shared_expert_fc2", true), sg, f.a2, f.y2);
-            k::add_bf16(f.y1, f.y2, f.ysum, size_t(rows) * 3072, nullptr);
-            k::add_bf16(f.moe_o, f.ysum, f.mlp_o, size_t(rows) * 3072, nullptr);
+            moe_tail(r0, rows, sg);
         }
+        f.mark(kCatMlp);
+        k::mhc_connect(x + size_t(r0) * 12288, f.mlp_o, f.coef.get() + size_t(r0) * 24, rows, nullptr);
+        f.mark(kCatMhc);
+    }
+    if (!fed) return;
+    for (int g = 0; g < feed->groups(); ++g) {   // the experts, a group of heads at a time, over every block
+        int h0 = 0, h1 = H;
+        const k::MoeBank bank = feed->bank(g, h0, h1);
+        for (int b = 0; b < nblk; ++b) {
+            const int r0 = b * B, rows = std::min(B, N - r0);
+            k::moe_experts(f.moe_in.get() + size_t(r0) * 3072, f.probs.get() + size_t(r0) * H * k::kTopK, rows, H, bank, f.moe, f.moe.plan(f.mplan.get() + size_t(b) * f.moe.plan_ints()), h0, h1,
+                           f.routed.get() + size_t(r0) * 3072, nullptr);
+        }
+        f.mark(kCatMlp);
+        feed->done(g);
+    }
+    for (int b = 0; b < nblk; ++b) {   // x has not changed since the first loop (rows are independent): the branch input is rebuilt from the kept coefficients
+        const int r0 = b * B, rows = std::min(B, N - r0);
+        k::mhc_pre(x + size_t(r0) * 12288, f.coef.get() + size_t(r0) * 24, rows, f.u, nullptr);
+        k::rmsnorm(f.u, f.h, rows, 3072, F("mlp.pre_norm.weight"), nmod("mlp.pre_norm.weight", 3072), f.dmod.get() + r0, nullptr);
+        moe_tail(r0, rows, f.bsegs[size_t(b)]);
         f.mark(kCatMlp);
         k::mhc_connect(x + size_t(r0) * 12288, f.mlp_o, f.coef.get() + size_t(r0) * 24, rows, nullptr);
         f.mark(kCatMhc);
@@ -1871,7 +1935,58 @@ struct StepT {
     std::vector<LayerT> layers;
 };
 struct GpuInfo {
-    size_t free0 = 0, min_free = 0, total = 0, slots = 0, global = 0, nrows = 0, block = 0, other = 0;   // bytes
+    size_t free0 = 0, min_free = 0, total = 0, pool = 0, stage = 0, experts = 0, free_set = 0, global = 0, nrows = 0, block = 0, other = 0;   // bytes (free_set: free memory once everything but the resident experts is allocated)
+};
+
+// ---- J5 tiers: where the routed experts live.  Every MoE layer has 3072 experts (12 heads x 256) in six tensors (gate / up / down weights, their scales), the first dimension
+// being the expert, so one expert is six contiguous slices.  Per layer, the first n_res experts of its heat order sit in VRAM for the whole run (the same on both cards), the others
+// come to the card for each step, a head at a time, from the pinned RAM cache when the layer has one or from the disk (LayerRing) when it has not.
+// shortcut: placement is fixed for the run (no promotion of experts to VRAM while it goes): at ~60k tokens every expert is used at every step, so a swap would buy nothing; the
+// profile file is what ranks the experts, from one run to the next.
+constexpr int kHeadsN = 12, kExpPerHead = k::kPerHead, kExpN = kHeadsN * kExpPerHead;
+const char* const kExpTensor[6] = {"gate_proj.weight", "up_proj.weight", "down_proj.weight", "gate_proj.weight_scale", "up_proj.weight_scale", "down_proj.weight_scale"};
+
+// A container of experts (the resident block of a layer, a staging buffer, the host cache of a layer) is planar: the slices of each tensor side by side, expert slot s of tensor t at
+// plane(t, cap) + s * sz[t].  Every offset is a multiple of 256.
+struct ExpertLayout {
+    size_t sz[6] = {}, per = 0;   // bytes of one expert in each tensor, in all
+    size_t plane(int t, size_t cap) const { size_t o = 0; for (int j = 0; j < t; ++j) o += sz[j]; return o * cap; }
+};
+
+bool has_routed(const Model& m, int layer) { return m.find("block.layers." + std::to_string(layer) + ".mlp.moe_mlp.gate_proj.weight") >= 0; }
+
+ExpertLayout expert_layout(const Model& m, int layer) {
+    ExpertLayout e;
+    for (int t = 0; t < 6; ++t) {
+        const int i = m.find("block.layers." + std::to_string(layer) + ".mlp.moe_mlp." + kExpTensor[t]);
+        if (i < 0) throw std::runtime_error("layer " + std::to_string(layer) + ": no " + kExpTensor[t]);
+        const TensorInfo& ti = m.tensors[size_t(i)].info;
+        if (ti.shape.empty() || ti.shape[0] != kExpN || ti.nbytes % kExpN || (ti.nbytes / kExpN) % 256) throw std::runtime_error(ti.name + ": not 3072 experts of a multiple of 256 bytes");
+        e.sz[t] = size_t(ti.nbytes / kExpN);
+        e.per += e.sz[t];
+    }
+    return e;
+}
+
+struct LayerPlan {
+    int layer = -1, row = -1, n_res = 0, n_nr = 0, t[6] = {};   // row: this layer's row in the profile; t: Model tensor index of the six expert tensors
+    bool cached = false;
+    size_t res_off = 0;                       // where the layer's resident experts start in the card's resident block
+    uint8_t* cache = nullptr;                 // pinned, planar, n_nr experts in ascending order (cached layers)
+    std::vector<int> hot, res_slot, nr_slot, nr_pos, nr_list;   // experts by heat; slot in the resident block / in the cache (-1 if not there); position among the non-resident experts of its head; all non-resident experts, ascending
+    std::vector<std::vector<int>> head_nr;    // per head, its non-resident experts ascending: staging slot = index
+};
+struct Plan {
+    ExpertLayout lay;
+    std::vector<LayerPlan> lp;                // the MoE layers of the range, in order
+    std::vector<int> by_layer;                // layer -> index in lp, -1 for the others
+    std::vector<int> ring_seq;                // the layers the ring reads: every MoE layer in the first step, then the ones the RAM cache and VRAM do not serve
+    std::vector<long> seq_of;                 // [steps * layers in the range]: ring sequence number of the layer in that step, -1: no disk read
+    size_t res_bytes = 0, cache_bytes = 0, disk_bytes = 0;   // resident experts per card, pinned cache, disk bytes per step after the first (alignment included)
+    long res_experts = 0, cached_experts = 0;
+    int cached_layers = 0, disk_layers = 0;
+    int index(int layer) const { return layer >= 0 && size_t(layer) < by_layer.size() ? by_layer[size_t(layer)] : -1; }
+    ~Plan() { for (LayerPlan& l : lp) gpu::pinned_release(l.cache); }
 };
 
 struct StepRun {
@@ -1883,7 +1998,11 @@ struct StepRun {
     bool full = true, test = false, timing = true, gen = false;   // gen: print the progress of the clip after each step
     std::chrono::steady_clock::time_point t_run;
     Branch br[2];
-    LayerRing* ring = nullptr;
+    LayerRing* ring = nullptr;                 // made with the plan (the layers it reads depend on what the cards could keep)
+    std::unique_ptr<LayerRing> ring_own;
+    std::unique_ptr<Plan> plan;
+    std::vector<uint32_t> prof, pcnt[2];       // routing profile: counts of the model's MoE layers (read, then written back), and what each card counted this run
+    bool profile_count = false;
     std::vector<float> xv, xa;   // the sampler state in token layout: video [nv, 48], audio [na, 64]
     std::unique_ptr<FlowUniPC> sv, sa;
     float gv = 5.0f, ga = 7.0f;
@@ -1956,8 +2075,311 @@ void step_host(StepRun& R) {
     }
 }
 
-// one card: allocates what a forward on its branch needs, then for every step streams the layers (copy of layer n+1 overlapping the compute of layer n), computes the velocity
-void run_gpu(StepRun& R, int g, const std::function<void()>& sync) {
+double mem_available_bytes() {
+    std::FILE* fp = std::fopen("/proc/meminfo", "r");
+    double v = 0;
+    char line[256];
+    while (fp && std::fgets(line, sizeof line, fp)) {
+        long kb = 0;
+        if (std::sscanf(line, "MemAvailable: %ld kB", &kb) == 1) v = double(kb) * 1024.0;
+    }
+    if (fp) std::fclose(fp);
+    return v;
+}
+
+// the placement, made once both cards have allocated everything but their resident experts (it runs in the barrier's completion function): how many experts of each layer the
+// cards hold, which layers the pinned RAM caches, which the ring reads again at every step; then the ring itself and the cache buffers
+void make_plan(StepRun& R) {
+    const Model& m = *R.m;
+    const double GiB = double(1 << 30);
+    std::unique_ptr<Plan> P(new Plan);
+    std::vector<int> model_moe;   // the rows of the profile: the model's MoE layers, whatever the range run
+    for (const auto& kv : m.layers) if (kv.first != kNoLayer && has_routed(m, kv.first)) model_moe.push_back(kv.first);
+    R.prof.assign(model_moe.size() * kExpN, 0u);
+    const std::string pf = R.o.get("--expert-profile", "");
+    if (!pf.empty()) {
+        std::FILE* fp = std::fopen(pf.c_str(), "rb");
+        if (!fp) std::printf("expert profile %s: not there yet, the experts start unranked (ascending) and it is written at the end\n", pf.c_str());
+        else {
+            std::fseek(fp, 0, SEEK_END);
+            const long bytes = std::ftell(fp);
+            std::rewind(fp);
+            if (size_t(bytes) != R.prof.size() * 4) std::printf("expert profile %s: %ld bytes, this model's is %zu layers x %d experts x 4 = %zu: not read, the experts start unranked\n", pf.c_str(), bytes, model_moe.size(), kExpN, R.prof.size() * 4);
+            else if (std::fread(R.prof.data(), 4, R.prof.size(), fp) != R.prof.size()) { std::fill(R.prof.begin(), R.prof.end(), 0u); std::printf("expert profile %s: read error, not used\n", pf.c_str()); }
+            std::fclose(fp);
+        }
+    }
+    P->by_layer.assign(size_t(m.layers.rbegin()->first) + 1, -1);
+    for (int l : R.layers) {
+        if (!has_routed(m, l)) continue;
+        LayerPlan L;
+        L.layer = l;
+        L.row = int(std::find(model_moe.begin(), model_moe.end(), l) - model_moe.begin());
+        for (int t = 0; t < 6; ++t) L.t[t] = m.find("block.layers." + std::to_string(l) + ".mlp.moe_mlp." + kExpTensor[t]);
+        if (P->lp.empty()) P->lay = expert_layout(m, l);
+        else { const ExpertLayout e = expert_layout(m, l); if (std::memcmp(e.sz, P->lay.sz, sizeof e.sz)) throw std::runtime_error("layer " + std::to_string(l) + ": experts of another size than the first MoE layer's"); }
+        P->by_layer[size_t(l)] = int(P->lp.size());
+        P->lp.push_back(std::move(L));
+    }
+    const long nmoe = long(P->lp.size());
+    const ExpertLayout& lay = P->lay;
+
+    // ---- VRAM: the same experts on both cards, as many as the tighter card holds once the rest is in place
+    size_t min_free = size_t(-1);
+    for (int g = 0; g < R.ngpu; ++g) min_free = std::min(min_free, R.info[g].free_set);
+    const double reserve = double(size_t(R.o.geti("--reserve-mib", 600)) << 20), vx = R.o.getd("--vram-experts", 1.0);
+    if (vx < 0.0 || vx > 1.0) throw std::runtime_error("--vram-experts: 0..1");
+    const double budget = nmoe ? std::max(0.0, double(min_free) - reserve) * vx : 0.0;
+    const long long units = nmoe ? (long long)(budget / double(lay.per)) : 0, all = nmoe * kExpN;
+    long long each = units >= all ? kExpN : (long long)std::floor(double(units) / double(all) * kExpN);   // frac * 3072, the leftover given out as whole experts in layer order
+    while (each * nmoe > units) --each;
+    long long left = units >= all ? 0 : units - each * nmoe;
+    size_t off = 0;
+    for (LayerPlan& L : P->lp) {
+        L.n_res = int(each) + (left > 0 && each < kExpN ? 1 : 0);
+        if (left > 0 && each < kExpN) --left;
+        L.n_nr = kExpN - L.n_res;
+        L.res_off = off;
+        off += size_t(L.n_res) * lay.per;
+        const uint32_t* cnt = R.prof.data() + size_t(L.row) * kExpN;
+        L.hot.resize(kExpN);
+        std::iota(L.hot.begin(), L.hot.end(), 0);
+        std::stable_sort(L.hot.begin(), L.hot.end(), [&](int a, int b) { return cnt[a] > cnt[b]; });   // hottest first, ties and an empty profile: ascending expert
+        L.res_slot.assign(kExpN, -1);
+        L.nr_slot.assign(kExpN, -1);
+        L.nr_pos.assign(kExpN, -1);
+        L.head_nr.assign(kHeadsN, {});
+        for (int r = 0; r < L.n_res; ++r) L.res_slot[size_t(L.hot[size_t(r)])] = r;
+        for (int e = 0; e < kExpN; ++e) {
+            if (L.res_slot[size_t(e)] >= 0) continue;
+            L.nr_slot[size_t(e)] = int(L.nr_list.size());
+            L.nr_list.push_back(e);
+            L.nr_pos[size_t(e)] = int(L.head_nr[size_t(e / kExpPerHead)].size());
+            L.head_nr[size_t(e / kExpPerHead)].push_back(e);
+        }
+        P->res_experts += L.n_res;
+    }
+    P->res_bytes = off;
+
+    // ---- RAM: what the ring pins is taken out of the budget, then the caches of the layers that fit, spread over the range so the disk works all along the step
+    const int slots = R.o.geti("--ring", 3);
+    size_t slot_bytes = 0;
+    for (const LayerPlan& L : P->lp) { uint64_t hb = 0; layer_extents(m, L.layer, hb, true); slot_bytes = std::max<size_t>(slot_bytes, size_t(hb)); }
+    const double avail = mem_available_bytes(), floor_b = R.o.getd("--ram-floor-gb", 8.0) * GiB, cap_b = R.o.getd("--ram-gb", 0.0) * GiB;
+    double ram = std::max(0.0, avail - double(slot_bytes) * slots - floor_b);
+    if (cap_b > 0) ram = std::min(ram, cap_b);
+    if (R.steps < 2) ram = 0;   // one step: nothing is read twice
+    std::vector<size_t> need;   // the layers with experts off the cards
+    for (size_t i = 0; i < P->lp.size(); ++i) if (P->lp[i].n_nr > 0) need.push_back(i);
+    size_t fit = 0;
+    for (double acc = 0; fit < need.size(); ++fit) {
+        const double b = double(P->lp[need[fit]].n_nr) * double(lay.per);
+        if (acc + b > ram) break;
+        acc += b;
+    }
+    std::vector<size_t> pick;
+    for (size_t j = 0; j < need.size(); ++j) if ((j + 1) * fit / need.size() > j * fit / need.size()) pick.push_back(need[j]);
+    for (;;) {   // the layers differ by an expert at most, but never past the budget
+        double acc = 0;
+        for (size_t i : pick) acc += double(P->lp[i].n_nr) * double(lay.per);
+        if (acc <= ram || pick.empty()) break;
+        pick.pop_back();
+    }
+    for (size_t i : pick) {   // the pinned caches first: a layer whose buffer cannot be had stays on the disk
+        LayerPlan& L = P->lp[i];
+        try { L.cache = static_cast<uint8_t*>(gpu::pinned_alloc(size_t(L.n_nr) * lay.per)); }
+        catch (const std::exception& e) { std::printf("RAM cache: layer %d not cached (%s)\n", L.layer, e.what()); break; }
+        L.cached = true;
+        P->cached_layers++;
+        P->cached_experts += L.n_nr;
+        P->cache_bytes += size_t(L.n_nr) * lay.per;
+    }
+    // the ring: every MoE layer in the first step (the cards take their resident experts and the cache its experts from it), then the layers still on the disk
+    P->seq_of.assign(size_t(R.steps) * R.layers.size(), -1);
+    if (nmoe) {
+        for (int step = 0; step < R.steps; ++step)
+            for (size_t i = 0; i < R.layers.size(); ++i) {
+                const int ix = P->index(R.layers[i]);
+                if (ix < 0) continue;
+                const LayerPlan& L = P->lp[size_t(ix)];
+                if (step == 0 || (L.n_nr > 0 && !L.cached)) { P->seq_of[size_t(step) * R.layers.size() + i] = long(P->ring_seq.size()); P->ring_seq.push_back(R.layers[i]); }
+            }
+        R.ring_own.reset(new LayerRing(m, P->ring_seq, slots, R.ngpu, size_t(R.o.geti("--read-block-mib", 32)) << 20, R.o.geti("--read-threads", 2), true, true));
+        R.ring = R.ring_own.get();
+    }
+    for (const LayerPlan& L : P->lp) {
+        if (L.n_nr == 0 || L.cached) continue;
+        uint64_t hb = 0;
+        layer_extents(m, L.layer, hb, true);
+        P->disk_bytes += size_t(hb);
+        P->disk_layers++;
+    }
+    std::printf("tiers: %ld routed experts of %zu bytes (%.2f GB) in %ld MoE layers; VRAM per card: free %.2f GiB once the rest is allocated (the tighter card), reserve %.0f MiB, x %.2f -> %ld experts (%.1f%%, %.2f GiB), "
+                "RAM cache %d layers (%.2f GiB pinned of a budget of %.2f GiB: available %.1f GiB - ring %.1f - floor %.1f%s), disk %d layers (%.2f GB read per step after the first)\n",
+                nmoe * kExpN, lay.per, double(nmoe) * kExpN * double(lay.per) * 1e-9, nmoe, double(min_free) / GiB, reserve / double(1 << 20), vx, P->res_experts, nmoe ? 100.0 * double(P->res_experts) / double(nmoe * kExpN) : 0.0,
+                double(P->res_bytes) / GiB, P->cached_layers, double(P->cache_bytes) / GiB, ram / GiB, avail / GiB, double(slot_bytes) * slots / GiB, floor_b / GiB, cap_b > 0 ? ", capped by --ram-gb" : "",
+                P->disk_layers, double(P->disk_bytes) * 1e-9);
+    std::fflush(stdout);
+    R.plan = std::move(P);
+    if (R.ring) R.ring->start();
+}
+
+// The routed experts of one card.  Resident ones: one block for all the layers, filled from the first step's ring read.  The others: staged a head (<= 256 experts, ~250 MB) at a time
+// into two buffers on a transfer stream, the copy of head h + 2 starting as soon as head h's kernels are queued, so a layer needs ~0.5 GB of VRAM whatever its size; the pointer
+// tables of every (layer, head) are built once (non-null for the head's experts only: the grouped MoE skips the null ones).
+struct CardExperts : HeadFeed {
+    const Model& m;
+    const Plan* P = nullptr;
+    int dev;
+    cudaStream_t ts;
+    bool profile;
+    ExpertLayout lay;
+    size_t one = 0;                      // bytes of one staging buffer
+    uint8_t *res = nullptr, *stg = nullptr;
+    size_t res_n = 0;
+    k::Dev<const void*> tabs;            // [layer][head][6 tensors][3072]
+    k::Dev<uint32_t> cnt;                // [layer][3072]
+    cudaEvent_t ready[2] = {}, freed[2] = {};
+    struct Span { cudaEvent_t a = nullptr, b = nullptr; bool on = false; };
+    std::vector<Span> span;              // [layer][12 heads, resident upload]: the copies' own time
+    int cur = -1, ng = 0;
+    const uint8_t* base[6] = {};         // host planes of the layer being read (the ring's tensors by expert, or the cache by slot)
+    bool by_slot = false;
+
+    CardExperts(const Model& m_, int dev_, cudaStream_t ts_, const ExpertLayout& lay_, int nmoe, bool profile_) : m(m_), dev(dev_), ts(ts_), profile(profile_), lay(lay_) {
+        one = size_t(kExpPerHead) * lay.per;
+        if (k::budget_used() + 2 * one > k::budget_limit()) throw std::runtime_error("device budget exceeded by the staging buffers (--budget-mib)");
+        stg = static_cast<uint8_t*>(gpu::alloc(dev, 2 * one));
+        k::budget_used() += 2 * one;
+        tabs.alloc(size_t(nmoe) * kHeadsN * 6 * kExpN);
+        if (profile) { cnt.alloc(size_t(nmoe) * kExpN); cnt.zero(); }
+        for (int i = 0; i < 2; ++i) {
+            k::ck(cudaEventCreateWithFlags(&ready[i], cudaEventDisableTiming), "event");
+            k::ck(cudaEventCreateWithFlags(&freed[i], cudaEventDisableTiming), "event");
+        }
+        span.resize(size_t(nmoe) * (kHeadsN + 1));
+        for (Span& s : span) { k::ck(cudaEventCreate(&s.a), "event"); k::ck(cudaEventCreate(&s.b), "event"); }
+    }
+    ~CardExperts() {
+        for (int i = 0; i < 2; ++i) { cudaEventDestroy(ready[i]); cudaEventDestroy(freed[i]); }
+        for (Span& s : span) { cudaEventDestroy(s.a); cudaEventDestroy(s.b); }
+        gpu::release(dev, stg);
+        gpu::release(dev, res);
+        k::budget_used() -= 2 * one;
+    }
+    size_t stage_bytes() const { return 2 * one + tabs.size() * sizeof(void*) + cnt.size() * 4; }
+
+    // after the plan: the resident block (not charged to --budget-mib: its size comes from the free memory) and the pointer tables
+    void setup(const Plan& plan) {
+        P = &plan;
+        res_n = plan.res_bytes;
+        if (res_n) res = static_cast<uint8_t*>(gpu::alloc(dev, res_n));
+        std::vector<const void*> t(size_t(6) * kExpN);
+        for (size_t li = 0; li < plan.lp.size(); ++li) {
+            const LayerPlan& L = plan.lp[li];
+            const int groups = L.n_nr == 0 ? 1 : kHeadsN;
+            for (int g = 0; g < groups; ++g) {
+                std::fill(t.begin(), t.end(), nullptr);
+                const int h0 = groups == 1 ? 0 : g, h1 = groups == 1 ? kHeadsN : g + 1;
+                for (int e = h0 * kExpPerHead; e < h1 * kExpPerHead; ++e)
+                    for (int k = 0; k < 6; ++k) {
+                        const bool r = L.res_slot[size_t(e)] >= 0;
+                        const uint8_t* b = r ? res + L.res_off + lay.plane(k, size_t(L.n_res)) + size_t(L.res_slot[size_t(e)]) * lay.sz[k]
+                                             : stg + size_t(g % 2) * one + lay.plane(k, size_t(kExpPerHead)) + size_t(L.nr_pos[size_t(e)]) * lay.sz[k];
+                        t[size_t(k) * kExpN + size_t(e)] = b;
+                    }
+                k::ck(cudaMemcpy(tabs.get() + (li * kHeadsN + size_t(g)) * 6 * kExpN, t.data(), t.size() * sizeof(void*), cudaMemcpyHostToDevice), "expert tables");
+            }
+        }
+    }
+
+    // experts idx[i] of the host planes (consecutive ones in one copy per tensor) to slots i.. of a device container of `cap` experts
+    void copy_runs(const std::vector<int>& idx, uint8_t* dst, size_t cap) {
+        for (size_t i = 0; i < idx.size();) {
+            size_t j = i + 1;
+            while (j < idx.size() && idx[j] == idx[j - 1] + 1) ++j;
+            for (int k = 0; k < 6; ++k)
+                k::ck(cudaMemcpyAsync(dst + lay.plane(k, cap) + i * lay.sz[k], base[k] + size_t(idx[i]) * lay.sz[k], (j - i) * lay.sz[k], cudaMemcpyHostToDevice, ts), "experts H2D");
+            i = j;
+        }
+    }
+    void copy_group(int g) {
+        const LayerPlan& L = P->lp[size_t(cur)];
+        const int b = g % 2;
+        k::ck(cudaStreamWaitEvent(ts, freed[b], 0), "wait freed");
+        Span& s = span[size_t(cur) * (kHeadsN + 1) + size_t(g)];
+        k::ck(cudaEventRecord(s.a, ts), "event");
+        std::vector<int> idx;
+        for (int e : L.head_nr[size_t(g)]) idx.push_back(by_slot ? L.nr_slot[size_t(e)] : e);
+        copy_runs(idx, stg + size_t(b) * one, size_t(kExpPerHead));
+        k::ck(cudaEventRecord(s.b, ts), "event");
+        s.on = true;
+        k::ck(cudaEventRecord(ready[b], ts), "event");
+    }
+    // `hb`/`ext`: the ring copy of the layer (null when the layer is served from its RAM cache or sits in VRAM); first: the first step, the resident experts are loaded now
+    void begin(int li, const uint8_t* hb, const std::vector<Extent>* ext, bool first) {
+        const LayerPlan& L = P->lp[size_t(li)];
+        cur = li;
+        by_slot = hb == nullptr;
+        if (hb) for (int k = 0; k < 6; ++k) base[k] = host_tensor(*ext, hb, m.tensors[size_t(L.t[k])]);
+        else if (L.n_nr > 0) {
+            if (!L.cached) throw std::runtime_error("layer " + std::to_string(L.layer) + ": experts neither read from the disk nor cached");
+            for (int k = 0; k < 6; ++k) base[k] = L.cache + lay.plane(k, size_t(L.n_nr));
+        }
+        if (first) {
+            if (!hb && L.n_res > 0) throw std::runtime_error("layer " + std::to_string(L.layer) + ": the first step reads every layer from the ring");
+            Span& s = span[size_t(cur) * (kHeadsN + 1) + kHeadsN];
+            k::ck(cudaEventRecord(s.a, ts), "event");
+            copy_runs(std::vector<int>(L.hot.begin(), L.hot.begin() + L.n_res), res + L.res_off, size_t(L.n_res));
+            k::ck(cudaEventRecord(s.b, ts), "event");
+            s.on = true;
+        }
+        ng = L.n_nr == 0 ? 1 : kHeadsN;
+        if (ng == 1) k::ck(cudaEventRecord(ready[0], ts), "event");   // after the resident upload, if any
+        else { copy_group(0); copy_group(1); }
+    }
+    // the first step, from the ring: the non-resident experts packed into the layer's cache for the later steps
+    void fill_cache(int li) {
+        const LayerPlan& L = P->lp[size_t(li)];
+        const std::vector<int>& v = L.nr_list;
+        for (size_t i = 0; i < v.size();) {
+            size_t j = i + 1;
+            while (j < v.size() && v[j] == v[j - 1] + 1) ++j;
+            for (int k = 0; k < 6; ++k) std::memcpy(L.cache + lay.plane(k, size_t(L.n_nr)) + i * lay.sz[k], base[k] + size_t(v[i]) * lay.sz[k], (j - i) * lay.sz[k]);
+            i = j;
+        }
+    }
+    double h2d_ms(int li) {   // the copies of the layer in the step that has just finished (the stream is idle)
+        double ms = 0;
+        for (int j = 0; j <= kHeadsN; ++j) {
+            Span& s = span[size_t(li) * (kHeadsN + 1) + size_t(j)];
+            if (!s.on) continue;
+            float t = 0;
+            cudaEventElapsedTime(&t, s.a, s.b);
+            ms += t;
+            s.on = false;
+        }
+        return ms;
+    }
+    int groups() override { return ng; }
+    k::MoeBank bank(int g, int& h0, int& h1) override {
+        k::ck(cudaStreamWaitEvent(nullptr, ready[ng == 1 ? 0 : g % 2], 0), "wait experts");
+        h0 = ng == 1 ? 0 : g;
+        h1 = ng == 1 ? kHeadsN : g + 1;
+        const void* const* t = tabs.get() + (size_t(cur) * kHeadsN + size_t(g)) * 6 * kExpN;
+        return {reinterpret_cast<const int8_t* const*>(t), reinterpret_cast<const float* const*>(t + 3 * kExpN), reinterpret_cast<const int8_t* const*>(t + kExpN),
+                reinterpret_cast<const float* const*>(t + 4 * kExpN), reinterpret_cast<const int8_t* const*>(t + 2 * kExpN), reinterpret_cast<const float* const*>(t + 5 * kExpN)};
+    }
+    void done(int g) override {
+        k::ck(cudaEventRecord(freed[ng == 1 ? 0 : g % 2], nullptr), "event");
+        if (ng > 1 && g + 2 < kHeadsN) copy_group(g + 2);
+    }
+    uint32_t* counts() override { return profile ? cnt.get() + size_t(cur) * kExpN : nullptr; }
+};
+
+// one card: allocates what a forward on its branch needs (the non-expert weights of every layer stay in VRAM for the whole run), then for every step computes the layers while the
+// routed experts that are not resident come to the card a head at a time (CardExperts), and computes the velocity
+void run_gpu(StepRun& R, int g, const std::function<void()>& sync, const std::function<void()>& plan_sync) {
     using Clock = std::chrono::steady_clock;
     auto ms_since = [](Clock::time_point a) { return std::chrono::duration<double, std::milli>(Clock::now() - a).count(); };
     const Model& m = *R.m;
@@ -1978,37 +2400,46 @@ void run_gpu(StepRun& R, int g, const std::function<void()>& sync) {
 
     cudaStream_t ts;
     k::ck(cudaStreamCreateWithFlags(&ts, cudaStreamNonBlocking), "cudaStreamCreate");   // not the null stream: the copies must not wait for the kernels
-    cudaEvent_t copied[2], cp0[2], done[2];
-    for (int i = 0; i < 2; ++i) {
-        k::ck(cudaEventCreateWithFlags(&copied[i], cudaEventBlockingSync), "event");
-        k::ck(cudaEventCreate(&cp0[i]), "event");
-        k::ck(cudaEventCreate(&done[i]), "event");
-    }
+    cudaEvent_t ev_end;
+    k::ck(cudaEventCreateWithFlags(&ev_end, cudaEventBlockingSync | cudaEventDisableTiming), "event");
 
-    // ---- what stays on the card: the adapters, two layer slots, the activations of this branch
+    // ---- what stays on the card: the adapters, the non-expert weights of every layer (5-6 GB at 40 layers), the activations of this branch, the staging buffers of the experts
     size_t b0 = k::budget_used();
     LayerView gl(m, kNoLayer, dev);   // through the mapped file (a few hundred MB, once); its pages are dropped from the page cache
     gi.global = k::budget_used() - b0;
-    struct Slots {
-        int dev;
-        size_t each;
-        uint8_t* p[2] = {};
-        Slots(int d, size_t n) : dev(d), each(n) {
-            if (k::budget_used() + 2 * n > k::budget_limit()) throw std::runtime_error("device budget exceeded by the two layer slots (--budget-mib)");
-            for (auto& q : p) q = static_cast<uint8_t*>(gpu::alloc(d, n));
-            k::budget_used() += 2 * n;
+    struct Block {   // a device allocation charged to the budget
+        int dev = 0;
+        size_t n = 0;
+        uint8_t* p = nullptr;
+        void alloc(int d, size_t bytes) {
+            if (k::budget_used() + bytes > k::budget_limit()) throw std::runtime_error("device budget exceeded by the non-expert weights (" + std::to_string(bytes >> 20) + " MiB): --budget-mib");
+            dev = d; p = static_cast<uint8_t*>(gpu::alloc(d, bytes)); n = bytes; k::budget_used() += n;
         }
-        ~Slots() { for (auto q : p) gpu::release(dev, q); k::budget_used() -= 2 * each; }
-    };
-    size_t slot_bytes = 0;
-    for (int l : R.layers) slot_bytes = std::max(slot_bytes, GpuLayer::padded_bytes(m, l));
-    Slots slots(dev, slot_bytes);
-    gi.slots = 2 * slot_bytes;
+        ~Block() { gpu::release(dev, p); k::budget_used() -= n; }
+    } pool;
+    std::vector<size_t> pool_off;
+    size_t pool_bytes = 0;
+    for (int l : R.layers) {
+        std::vector<size_t> off;
+        pool_off.push_back(pool_bytes);
+        pool_bytes += GpuLayer::layout(m, l, off, false);
+    }
+    if (pool_bytes + (size_t(600) << 20) > gi.free0) throw std::runtime_error("the non-expert weights of the layers (" + std::to_string(pool_bytes >> 20) + " MiB) do not fit in the free memory of the card (" + std::to_string(gi.free0 >> 20) + " MiB)");
+    pool.alloc(dev, pool_bytes);
+    gi.pool = pool_bytes;
+    {
+        const auto t0 = Clock::now();
+        for (int l : R.layers) { GpuLayer::upload_to(m, l, dev, pool.p + pool_off[size_t(l - la)], false); m.drop_cache(l); }
+        std::printf("%snon-expert weights of %d layers resident: %.2f GiB in %.1f s\n", tag.c_str(), L, double(pool_bytes) / (1 << 30), ms_since(t0) * 1e-3);
+    }
     b0 = k::budget_used();
+    int nmoe = 0, first_moe = -1;
+    for (int l : R.layers) if (has_routed(m, l)) { if (first_moe < 0) first_moe = l; ++nmoe; }
     Fwd f;
-    f.alloc(br.modality, R.blk);
+    f.alloc(br.modality, R.blk, nmoe > 0);
     const int N = f.N;
-    const size_t fwd_nrows = (f.rope.size() + f.coef.size() + f.time.size() + f.dmod.size()) * 4 + (f.g.size() + f.qkv.size() + f.gated.size()) * 2;
+    size_t fwd_nrows = (f.rope.size() + f.coef.size() + f.time.size() + f.dmod.size()) * 4 + (f.g.size() + f.qkv.size() + f.gated.size()) * 2;
+    if (nmoe) fwd_nrows += (f.moe_in.size() + f.routed.size()) * 2 + (f.idx.size() + f.probs.size()) * 4;   // the MoE input, routes and output of the whole sequence
     gi.block = k::budget_used() - b0 - fwd_nrows;
     Prof prof;
     if (R.timing) { prof.init(16384); f.prof = &prof; }
@@ -2016,6 +2447,7 @@ void run_gpu(StepRun& R, int g, const std::function<void()>& sync) {
     if (R.test) x_imp.alloc(size_t(N) * 12288);
     Dev<float> vel(size_t(N) * 64), dvid(size_t(br.nv) * 48), daud(size_t(br.na) * 64), dtext(size_t(br.nt) * 5120);
     f.tnorm.alloc(size_t(N));
+    f.chunk.alloc(size_t(std::min(N, kChunk)) * 12288);   // the adapters' intermediate, allocated now so the free memory measured below is the final one
     dtext.up(br.text.data(), br.text.size());
     {   // the RoPE table only depends on the coordinates: once
         Dev<float> coords = dev_from(br.coords);
@@ -2028,40 +2460,33 @@ void run_gpu(StepRun& R, int g, const std::function<void()>& sync) {
     const int ld[3] = {48, 64, 5120}, row0[3] = {0, br.nv, br.nv + br.na};
     for (int i = 0; i < 3; ++i) { tk.p[i] = base[i]; tk.ld[i] = ld[i]; tk.row0[i] = row0[i]; }
     R.vel[g].resize(size_t(N) * 64);
+    std::unique_ptr<CardExperts> ex;
+    if (nmoe) ex.reset(new CardExperts(m, dev, ts, expert_layout(m, first_moe), nmoe, R.profile_count));
+    if (ex) gi.stage = ex->stage_bytes();
+    k::ck(cudaDeviceSynchronize(), "setup");
+    {   // everything but the resident experts is in place: what is left decides how many experts the cards keep (both cards agree on the smaller)
+        size_t fr = 0, t = 0;
+        k::ck(cudaMemGetInfo(&fr, &t), "cudaMemGetInfo");
+        gi.free_set = fr;
+    }
+    plan_sync();   // the barrier's completion function makes the plan (make_plan)
+    if (R.failed) throw std::runtime_error("stopped: the placement of the experts or the other card failed");
+    const Plan& P = *R.plan;
+    if (ex) { ex->setup(P); gi.experts = P.res_bytes; }
     sample_free();
-    std::printf("%sbranch: %d tokens (%d video, %d audio, %d text), %d blocks of %d rows, %d layers per pass, slots 2 x %.0f MiB, budget used %.0f MiB\n", tag.c_str(), N, br.nv, br.na, br.nt,
-                int(f.bsegs.size()), f.B, L, double(slot_bytes) / (1 << 20), double(k::budget_used()) / (1 << 20));
+    std::printf("%sbranch: %d tokens (%d video, %d audio, %d text), %d blocks of %d rows, %d layers per pass, non-expert weights %.2f GiB, staging %.2f GiB, resident experts %.2f GiB, budget used %.0f MiB\n", tag.c_str(), N, br.nv, br.na, br.nt,
+                int(f.bsegs.size()), f.B, L, double(pool_bytes) / (1 << 30), double(gi.stage) / (1 << 30), double(gi.experts) / (1 << 30), double(k::budget_used()) / (1 << 20));
     if (R.test) {
         gate("rope table vs the golden", cmp(host_f32(f.rope, size_t(N) * 96), br.gold->f32("rope")), 1e-5);
         if (br.gold->has("coords")) gate("coordinates built here vs the golden", cmp(host_f32(dev_from(br.coords), br.coords.size()), br.gold->f32("coords")), 0.0);
     }
     const std::vector<int> ord = R.layers;
-    std::vector<double> wait_seq(size_t(R.steps) * size_t(L), 0.0), h2d_seq(size_t(R.steps) * size_t(L), 0.0);
     const long total = long(R.steps) * L;
+    std::vector<double> wait_gi(size_t(total), 0.0);
 
-    // copies the layer of sequence `seq` from the ring to its slot on the transfer stream, once the layer that was in that slot has been computed
-    auto prefetch = [&](long seq) {
-        const int sd = int(seq % 2), layer = ord[size_t(seq % L)];
-        double w = 0;
-        const uint8_t* hb = R.ring->acquire(seq, &w);
-        wait_seq[size_t(seq)] = w * 1e3;
-        k::ck(cudaStreamWaitEvent(ts, done[sd], 0), "wait done");
-        k::ck(cudaEventRecord(cp0[sd], ts), "event");
-        std::vector<size_t> off;
-        GpuLayer::layout(m, layer, off);
-        const std::vector<Extent>& ext = R.ring->extents(layer);
-        const std::vector<int>& ids = m.layers.at(layer);
-        for (size_t i = 0; i < ids.size(); ++i) {
-            const Tensor& t = m.tensors[size_t(ids[i])];
-            if (t.info.nbytes) k::ck(cudaMemcpyAsync(slots.p[sd] + off[i], host_tensor(ext, hb, t), size_t(t.info.nbytes), cudaMemcpyHostToDevice, ts), "weights H2D");
-        }
-        k::ck(cudaEventRecord(copied[sd], ts), "event");
-    };
-
-    prefetch(0);
     for (int step = 0; step < R.steps && !R.failed; ++step) {
         const auto t_step = Clock::now();
-        const float tn = float(R.sv->timesteps()[size_t(R.t_idx + step)]) / 1000.0f;   // the sampler's t / 1000 in fp32; 0 for text
+        const float tn = float(R.sv->timesteps()[size_t(R.t_idx + (R.test ? 0 : step))]) / 1000.0f;   // the sampler's t / 1000 in fp32; 0 for text.  A test that runs several steps repeats the same one (its goldens)
         std::vector<float> th(size_t(N), 0.0f);
         for (int i = 0; i < br.nv + br.na; ++i) th[size_t(i)] = tn;
         f.tnorm.up(th.data(), th.size());
@@ -2077,23 +2502,33 @@ void run_gpu(StepRun& R, int g, const std::function<void()>& sync) {
             if (la > 0) x.up(to_bf16_bits(br.gold->f32("layer" + std::to_string(la - 1) + "_out")).data(), size_t(N) * 12288);   // a partial run starts from the golden stream
         }
         for (int i = 0; i < L; ++i) {
-            const long seq = long(step) * L + i;
-            const int sd = int(seq % 2), layer = ord[size_t(i)];
-            k::ck(cudaStreamWaitEvent(nullptr, copied[sd], 0), "wait copies");   // the weights of this layer have landed (device side: the host does not wait)
+            const long gi_ = long(step) * L + i;
+            const int layer = ord[size_t(i)], li = P.index(layer);
+            const long seq = P.seq_of[size_t(gi_)];
             prof.mark(-1, -1);
-            LayerView lv(m, layer, slots.p[sd]);
+            const uint8_t* hb = nullptr;
+            const std::vector<Extent>* ext = nullptr;
+            if (seq >= 0) {   // the layer is read from the disk (blocks the host until it is in; the card works on the previous layer meanwhile)
+                double w = 0;
+                hb = R.ring->acquire(seq, &w);
+                ext = &R.ring->extents(layer);
+                wait_gi[size_t(gi_)] = w * 1e3;
+            }
+            LayerView lv(m, layer, pool.p + pool_off[size_t(i)], false);
+            HeadFeed* fd = li >= 0 ? ex.get() : nullptr;
+            if (li >= 0) ex->begin(li, hb, ext, step == 0);
             if (R.test) {   // (a): this layer on the golden input of the layer, before the chained run
                 x_imp.up(to_bf16_bits(br.gold->f32(layer == 0 ? "x_in" : "layer" + std::to_string(layer - 1) + "_out")).data(), size_t(N) * 12288);
-                run_layer(lv, layer, f, x_imp, nullptr, f.mt[sd]);
+                run_layer(lv, layer, f, x_imp, nullptr, f.mt[0], fd);
+                if (li >= 0) ex->begin(li, hb, ext, false);
             }
-            run_layer(lv, layer, f, x, nullptr, f.mt[sd]);
-            k::ck(cudaEventRecord(done[sd], nullptr), "event");
-            if (seq + 1 < total) prefetch(seq + 1);   // the next layer's copy runs while this one computes
-            k::ck(cudaEventSynchronize(copied[sd]), "copies");
-            float cp_ms = 0;
-            cudaEventElapsedTime(&cp_ms, cp0[sd], copied[sd]);
-            h2d_seq[size_t(seq)] = cp_ms;
-            R.ring->release(seq);
+            run_layer(lv, layer, f, x, nullptr, f.mt[0], fd);
+            if (seq >= 0) {
+                if (g == 0 && step == 0 && P.lp[size_t(li)].cached) ex->fill_cache(li);   // one card packs the layer's experts into the RAM cache while the other copies them
+                k::ck(cudaEventRecord(ev_end, ts), "event");
+                k::ck(cudaEventSynchronize(ev_end), "copies");   // everything the ring copy feeds has been copied: the slot can be read again
+                R.ring->release(seq);
+            }
             if (R.test) {
                 const std::string key = "layer" + std::to_string(layer);
                 const std::vector<float> gold = br.gold->f32(key + "_out");
@@ -2109,17 +2544,18 @@ void run_gpu(StepRun& R, int g, const std::function<void()>& sync) {
         } else {
             k::ck(cudaDeviceSynchronize(), "end of step");
         }
+        k::ck(cudaStreamSynchronize(ts), "transfer stream");
         sample_free();
         StepT stt;
         stt.wall = ms_since(t_step);
         stt.layers.resize(size_t(L));
         for (int i = 0; i < L; ++i) {
-            const long seq = long(step) * L + i;
+            const long gi_ = long(step) * L + i;
             LayerT& lt = stt.layers[size_t(i)];
             lt.layer = ord[size_t(i)];
-            lt.wait = wait_seq[size_t(seq)];
-            lt.h2d = h2d_seq[size_t(seq)];
-            lt.rd = R.ring->stat(seq);
+            lt.wait = wait_gi[size_t(gi_)];
+            if (P.index(lt.layer) >= 0) lt.h2d = ex->h2d_ms(P.index(lt.layer));
+            if (P.seq_of[size_t(gi_)] >= 0) lt.rd = R.ring->stat(P.seq_of[size_t(gi_)]);
         }
         for (size_t e = 1; e < prof.n; ++e) {
             if (prof.cat[e] < 0) continue;
@@ -2132,9 +2568,10 @@ void run_gpu(StepRun& R, int g, const std::function<void()>& sync) {
         sync();   // both cards have their velocity: the completion function mixes and steps the sampler
     }
     sample_free();
-    gi.other = k::budget_used() - gi.global - gi.slots - gi.block - gi.nrows;   // tokens, tnorm, the adapters' chunk, MoE tables
+    if (ex && R.profile_count) { R.pcnt[g].resize(size_t(nmoe) * kExpN); ex->cnt.down(R.pcnt[g].data(), R.pcnt[g].size()); }
+    gi.other = k::budget_used() - gi.global - gi.pool - gi.stage - gi.block - gi.nrows;   // tokens, tnorm, the adapters' chunk, MoE tables
     R.rc |= rc;
-    for (int i = 0; i < 2; ++i) { cudaEventDestroy(copied[i]); cudaEventDestroy(cp0[i]); cudaEventDestroy(done[i]); }
+    cudaEventDestroy(ev_end);
     cudaStreamDestroy(ts);
 }
 
@@ -2194,11 +2631,19 @@ void report_step(StepRun& R, double ring_gib) {
     for (int g = 0; g < R.ngpu; ++g) {
         const GpuInfo& gi = R.info[g];
         std::printf("  gpu%d VRAM: peak taken by this process %.2f GiB (CUDA context excluded; the card shows %.2f GiB used in all, other processes and context included) of %.1f GiB; "
-                    "our allocations: layer slots %.2f, adapters %.2f, buffers per token of the sequence %.2f, block buffers %.2f, other %.2f GiB\n",
-                    R.dev[g], double(gi.free0 - gi.min_free) / GiB, double(gi.total - gi.min_free) / GiB, double(gi.total) / GiB, double(gi.slots) / GiB, double(gi.global) / GiB,
-                    double(gi.nrows) / GiB, double(gi.block) / GiB, double(gi.other) / GiB);
+                    "our allocations: resident experts %.2f, non-expert weights of the layers %.2f, expert staging + tables %.2f, adapters %.2f, buffers per token of the sequence %.2f, block buffers %.2f, other %.2f GiB\n",
+                    R.dev[g], double(gi.free0 - gi.min_free) / GiB, double(gi.total - gi.min_free) / GiB, double(gi.total) / GiB, double(gi.experts) / GiB, double(gi.pool) / GiB, double(gi.stage) / GiB,
+                    double(gi.global) / GiB, double(gi.nrows) / GiB, double(gi.block) / GiB, double(gi.other) / GiB);
     }
-    std::printf("  host RAM: pinned ring %.2f GiB, process peak resident %.2f GiB (page cache: not used by the weights, O_DIRECT)\n", ring_gib, vm_hwm_gib());
+    const Plan& P = *R.plan;
+    const double all_exp = double(P.lp.size()) * kExpN, on_disk = all_exp - double(P.res_experts) - double(P.cached_experts);
+    double h2d_last = 0, rd_last = 0;
+    for (const LayerT& l : R.st[0].back().layers) { h2d_last += l.h2d; rd_last += double(l.rd.bytes); }
+    std::printf("  tiers (routed experts, %.0f in all): VRAM per card %ld (%.1f%%, %.2f GiB), pinned RAM cache %ld (%.1f%%, %.2f GiB, %d layers), disk %.0f (%.1f%%, %d layers): %.2f GB expected per step after the first, %.2f GB read in the last step; "
+                "copies to gpu%d in the last step %.1f s\n", all_exp, P.res_experts, all_exp > 0 ? 100.0 * double(P.res_experts) / all_exp : 0.0, double(P.res_bytes) / GiB, P.cached_experts,
+                all_exp > 0 ? 100.0 * double(P.cached_experts) / all_exp : 0.0, double(P.cache_bytes) / GiB, P.cached_layers, on_disk, all_exp > 0 ? 100.0 * on_disk / all_exp : 0.0, P.disk_layers,
+                double(P.disk_bytes) * 1e-9, rd_last * 1e-9, R.dev[0], h2d_last * 1e-3);
+    std::printf("  host RAM: pinned ring %.2f GiB, expert cache %.2f GiB, process peak resident %.2f GiB (page cache: not used by the weights, O_DIRECT)\n", ring_gib, double(P.cache_bytes) / GiB, vm_hwm_gib());
     // extrapolation: the last step is the steady one (the reader prefetched its first layers during the previous step's tail); the clip is 100 steps of the preview, no refiner
     double wall = 0, rd_busy = 0, busy0 = 0;
     for (int g = 0; g < R.ngpu; ++g) wall = std::max(wall, R.st[size_t(g)][last].wall);
@@ -2208,41 +2653,61 @@ void report_step(StepRun& R, double ring_gib) {
                 wall * 1e-3, wall * 1e-3 * 100 / 60.0, rd_busy * 1e-3, busy0 * 1e-3, R.layers.size() == 40 ? "" : "  (partial layer range: not a clip estimate)");
 }
 
+// the routing counts of this run added to the profile read at the start, written back (a temporary file, then renamed over it)
+void write_profile(StepRun& R) {
+    const std::string path = R.o.get("--expert-profile", "");
+    const Plan& P = *R.plan;
+    for (int g = 0; g < R.ngpu; ++g) {
+        if (R.pcnt[g].size() != P.lp.size() * kExpN) continue;
+        for (size_t i = 0; i < P.lp.size(); ++i)
+            for (size_t e = 0; e < size_t(kExpN); ++e) R.prof[size_t(P.lp[i].row) * kExpN + e] += R.pcnt[g][i * kExpN + e];
+    }
+    const std::string tmp = path + ".tmp";
+    std::FILE* fp = std::fopen(tmp.c_str(), "wb");
+    const bool ok = fp && std::fwrite(R.prof.data(), 4, R.prof.size(), fp) == R.prof.size();
+    if (fp) std::fclose(fp);
+    if (!ok || std::rename(tmp.c_str(), path.c_str()) != 0) { std::remove(tmp.c_str()); std::printf("expert profile %s: not written\n", path.c_str()); return; }
+    std::printf("expert profile %s: %zu layers x %d experts written\n", path.c_str(), R.prof.size() / kExpN, kExpN);
+}
+
 // shared by test-step and bench-step: ring, one thread per card, host step in the barrier's completion function
 int run_step(StepRun& R) {
     k::ck(cudaSetDevice(R.dev[0]), "cudaSetDevice");   // the pinned buffers of the ring belong to a card that is used
     for (const auto& kv : R.m->layers) R.m->drop_cache(kv.first);   // opening the model read the small comfy_quant tensors through the mapping: nothing of it stays in the page cache
-    std::vector<int> order = R.layers;
-    LayerRing ring(*R.m, order, R.steps, R.o.geti("--ring", 3), R.ngpu, size_t(R.o.geti("--read-block-mib", 32)) << 20, R.o.geti("--read-threads", 2));
-    R.ring = &ring;
+    struct Done { StepRun& R; ~Done() { R.ring = nullptr; R.ring_own.reset(); R.plan.reset(); } } done_guard{R};   // the ring and the caches go before the model they read
     R.sv.reset(new FlowUniPC(R.sched, 7.0));
     R.sa.reset(new FlowUniPC(R.sched, 7.0));
     if (!R.test) { R.sv->begin(R.t_idx); R.sa->begin(R.t_idx); }
-    std::printf("ring: %d pinned buffers of %.2f GiB = %.2f GiB, reads of %d MiB by %d threads, O_DIRECT; %zu layers x %d steps\n", R.o.geti("--ring", 3),
-                double(ring.pinned_bytes()) / (R.o.geti("--ring", 3) * double(1 << 30)), double(ring.pinned_bytes()) / (1 << 30), R.o.geti("--read-block-mib", 32), R.o.geti("--read-threads", 2),
-                R.layers.size(), R.steps);
+    R.profile_count = !R.test && !R.o.get("--expert-profile", "").empty() && R.o.geti("--profile-readonly", 0) == 0;
+    auto plan_done = [&]() noexcept {   // runs once, when both cards have everything but their resident experts allocated: the placement, the ring, the RAM cache
+        try { if (!R.failed) make_plan(R); }
+        catch (const std::exception& e) { std::printf("placement of the experts: error: %s\n", e.what()); R.failed = true; R.rc = 1; }
+    };
     auto completion = [&]() noexcept {   // runs once per step, when both cards have handed in their velocity
         try { if (!R.failed) step_host(R); }
-        catch (const std::exception& e) { std::printf("host step: error: %s\n", e.what()); R.failed = true; R.rc = 1; ring.abort(); }
+        catch (const std::exception& e) { std::printf("host step: error: %s\n", e.what()); R.failed = true; R.rc = 1; if (R.ring) R.ring->abort(); }
     };
+    std::barrier pbar(R.ngpu, plan_done);
     std::barrier bar(R.ngpu, completion);
     const std::function<void()> sync = [&] { bar.arrive_and_wait(); };
-    ring.start();
+    const std::function<void()> plan_sync = [&] { pbar.arrive_and_wait(); };
     std::vector<std::thread> th;
     for (int g = 0; g < R.ngpu; ++g)
         th.emplace_back([&, g] {
-            try { run_gpu(R, g, sync); }
+            try { run_gpu(R, g, sync, plan_sync); }
             catch (const std::exception& e) {
                 std::printf("gpu %d: error: %s\n", R.dev[g], e.what());
                 R.failed = true;
                 R.rc = 1;
-                ring.abort();
+                if (R.ring) R.ring->abort();
+                pbar.arrive_and_drop();
                 bar.arrive_and_drop();
             }
         });
     for (auto& t : th) t.join();
     if (R.failed || R.st[0].empty()) return 2;
-    report_step(R, double(ring.pinned_bytes()) / (1 << 30));
+    report_step(R, R.ring ? double(R.ring->pinned_bytes()) / (1 << 30) : 0.0);
+    if (R.profile_count) write_profile(R);
     return R.rc;
 }
 
@@ -2264,10 +2729,13 @@ void step_layers(const Opts& o, StepRun& R) {
 
 // test-step: one step on the tiny sequence, cond on one card and uncond (another text) on the other, against the goldens
 int cmd_test_step(const Opts& o) {
-    if (o.pos.size() != 2) throw std::runtime_error("usage: test-step <index.json> <goldens dir> [--layers a..b] [--gpus 0,1] [--block B] [--ring R] [--read-block-mib M] [--read-threads T] [--host-only 1]");
+    if (o.pos.size() != 2) throw std::runtime_error("usage: test-step <index.json> <goldens dir> [--layers a..b] [--gpus 0,1] [--block B] [--ring R] [--read-block-mib M] [--read-threads T] [--host-only 1] [--steps S] "
+                                                    "[--vram-experts F] [--reserve-mib M] [--ram-gb G] [--ram-floor-gb G]");
     StepRun R;
     R.test = true;
     step_layers(o, R);
+    R.steps = o.geti("--steps", 1);
+    if (R.steps < 1 || R.steps > 10) throw std::runtime_error("--steps: 1..10");
     const std::string dir = o.pos[1];
     Model m({o.pos[0]});
     R.m = &m;
@@ -2324,7 +2792,7 @@ int cmd_test_step(const Opts& o) {
 // bench-step: one step (or --steps S) at the real size with synthetic inputs, timings per layer
 int cmd_bench_step(const Opts& o) {
     if (o.pos.size() != 1) throw std::runtime_error("usage: bench-step <index.json> [--tokens N] [--video T,H,W] [--audio A] [--uncond-text U] [--steps S] [--layers a..b] [--gpus 0,1] [--block B] "
-                                                    "[--ring R] [--read-block-mib M] [--read-threads T] [--timing 0|1]");
+                                                    "[--ring R] [--read-block-mib M] [--read-threads T] [--timing 0|1] [--vram-experts F] [--reserve-mib M] [--ram-gb G] [--ram-floor-gb G] [--expert-profile P] [--profile-readonly 0|1]");
     StepRun R;
     step_layers(o, R);
     Model m({o.pos[0]});
@@ -2382,7 +2850,8 @@ void write_safetensors(const std::string& path, const std::vector<OutTensor>& ts
 int cmd_generate(const Opts& o) {
     if (o.pos.size() != 2 || (!o.kv.count("--out") && !o.kv.count("--prepare-only")))
         throw std::runtime_error("usage: generate <index.json> <embeddings.safetensors> --out <latents.safetensors> [--seed S] [--steps N] [--width W] [--height H] [--seconds D] [--gpus 0,1] "
-                                 "[--block B] [--ring R] [--read-block-mib M] [--read-threads T] [--timing 0|1] [--budget-mib M] [--prepare-only <inputs.safetensors>]");
+                                 "[--block B] [--ring R] [--read-block-mib M] [--read-threads T] [--timing 0|1] [--budget-mib M] [--prepare-only <inputs.safetensors>] [--vram-experts F] [--reserve-mib M] [--ram-gb G] [--ram-floor-gb G] "
+                                 "[--expert-profile P] [--profile-readonly 0|1]");
     StepRun R;
     step_layers(o, R);
     if (!R.full || R.ngpu != 2) throw std::runtime_error("generate: the whole model (--layers 0..39) on two cards (--gpus 0,1)");

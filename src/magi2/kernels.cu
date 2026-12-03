@@ -152,6 +152,7 @@ __global__ void rot_quant_kernel(const TIn* __restrict__ x, int8_t* __restrict__
 // a row needs G = K / 256 of them, or 16 half-warps looping over GPH groups each when G > 16); the row's absmax is the only block-level step (one barrier).
 // The rotated values stay in registers until the scale is known; the int8 result is packed through shared memory into 16-byte coalesced stores.
 // --------------------------------------------------------------------------------------------------------------------------------------
+struct RqLd { int x, q, s; };   // elements between the rows of x, of q, of s (K, planes * K, 1 when the rows are contiguous)
 constexpr int RQ_HW_WORDS = 304;   // shared words per half-warp: 256 floats + 4 pad words per 32, then 16 more so that two half-warps use opposite banks
 
 __device__ __forceinline__ void h4(float& r0, float& r1, float& r2, float& r3) {
@@ -200,7 +201,7 @@ template <> struct Raw16<float> {
 
 // RIT: row slots per block (all their loads are issued before the first one is processed: the latency of the next rows hides behind the work on the current)
 template <typename TIn, bool PORT, int PLANES, int GPH, int RIT>
-__global__ void __launch_bounds__(256) rq256_kernel(const TIn* __restrict__ x, int8_t* __restrict__ q, float* __restrict__ s, bf16* __restrict__ xr, int rows, int K) {
+__global__ void __launch_bounds__(256) rq256_kernel(const TIn* __restrict__ x, int8_t* __restrict__ q, float* __restrict__ s, bf16* __restrict__ xr, int rows, int K, RqLd ld) {
     __shared__ __align__(16) float scr[16][RQ_HW_WORDS];
     __shared__ float red[2][16];
     const int tid = threadIdx.x, hw = tid >> 4, l = tid & 15;
@@ -216,7 +217,7 @@ __global__ void __launch_bounds__(256) rq256_kernel(const TIn* __restrict__ x, i
 #pragma unroll
         for (int gi = 0; gi < GPH; ++gi) {
             const int row = row0 + ri * RPB, grp = hr + HPR * gi;
-            if (rib < RPB && row < rows && grp < G) raw[ri][gi].load(x + (size_t) row * K + (size_t) grp * 256 + 16 * l);
+            if (rib < RPB && row < rows && grp < G) raw[ri][gi].load(x + (size_t) row * ld.x + (size_t) grp * 256 + 16 * l);
             else raw[ri][gi].zero();
         }
 
@@ -268,7 +269,7 @@ __global__ void __launch_bounds__(256) rq256_kernel(const TIn* __restrict__ x, i
         float ramax = 0.0f;
         for (int t = 0; t < HPR; ++t) ramax = fmaxf(ramax, red[ri & 1][rib * HPR + t]);
         const float sc = fmaxf(ramax / 127.0f, 1e-30f);
-        if (active && hr == 0 && l == 0) s[row] = sc;
+        if (active && hr == 0 && l == 0) s[(size_t) row * ld.s] = sc;
         const float sbf = bf16r(sc);   // PORT: x / scale.to(bf16)
         const float rcp = __frcp_rn(sbf);
 
@@ -314,7 +315,7 @@ __global__ void __launch_bounds__(256) rq256_kernel(const TIn* __restrict__ x, i
             if (ok) {
 #pragma unroll
                 for (int p = 0; p < PLANES; ++p)
-                    *reinterpret_cast<uint4*>(q + (size_t) row * PLANES * K + (size_t) p * K + (size_t) grp * 256 + 16 * l) = *reinterpret_cast<const uint4*>(sb_hw + 256 * p + 16 * l);
+                    *reinterpret_cast<uint4*>(q + (size_t) row * ld.q + (size_t) p * K + (size_t) grp * 256 + 16 * l) = *reinterpret_cast<const uint4*>(sb_hw + 256 * p + 16 * l);
             }
             __syncwarp();
         }
@@ -322,23 +323,23 @@ __global__ void __launch_bounds__(256) rq256_kernel(const TIn* __restrict__ x, i
 }
 
 template <typename TIn, bool PORT, int PLANES, int GPH, int RIT>
-void launch_rq256_r(const TIn* x, int8_t* q, float* s, bf16* xr, int rows, int K, int rpb, cudaStream_t st) {
+void launch_rq256_r(const TIn* x, int8_t* q, float* s, bf16* xr, int rows, int K, RqLd ld, int rpb, cudaStream_t st) {
     const unsigned blocks = (unsigned)((rows + rpb * RIT - 1) / (rpb * RIT));
-    rq256_kernel<TIn, PORT, PLANES, GPH, RIT><<<blocks, 256, 0, st>>>(x, q, s, xr, rows, K);
+    rq256_kernel<TIn, PORT, PLANES, GPH, RIT><<<blocks, 256, 0, st>>>(x, q, s, xr, rows, K, ld);
 }
 
 template <typename TIn, bool PORT, int PLANES>
-void launch_rq256(const TIn* x, int8_t* q, float* s, bf16* xr, int rows, int K, cudaStream_t st) {
+void launch_rq256(const TIn* x, int8_t* q, float* s, bf16* xr, int rows, int K, RqLd ld, cudaStream_t st) {
     const int G = K >> 8, hpr = G < 16 ? G : 16, rpb = 16 / hpr, gph = (G + hpr - 1) / hpr;
     // RIT = 1: two or four row slots per block (loads of the next rows in flight during the work on the current one) gave no speed-up - the kernel runs at the
     // memory-system limit - and compute-sanitizer's racecheck flags the barrier pattern of the multi-slot variant, so only the one-slot kernel is launched
-    if (gph == 1) launch_rq256_r<TIn, PORT, PLANES, 1, 1>(x, q, s, xr, rows, K, rpb, st);
-    else if (gph == 2) launch_rq256_r<TIn, PORT, PLANES, 2, 1>(x, q, s, xr, rows, K, rpb, st);
-    else launch_rq256_r<TIn, PORT, PLANES, 3, 1>(x, q, s, xr, rows, K, rpb, st);
+    if (gph == 1) launch_rq256_r<TIn, PORT, PLANES, 1, 1>(x, q, s, xr, rows, K, ld, rpb, st);
+    else if (gph == 2) launch_rq256_r<TIn, PORT, PLANES, 2, 1>(x, q, s, xr, rows, K, ld, rpb, st);
+    else launch_rq256_r<TIn, PORT, PLANES, 3, 1>(x, q, s, xr, rows, K, ld, rpb, st);
 }
 
 template <typename TIn>
-void rot_quant_t(const TIn* x, int8_t* q, float* s, bf16* xr, int rows, int K, Flavor f, int planes, cudaStream_t st, bool force_ref) {
+void rot_quant_t(const TIn* x, int8_t* q, float* s, bf16* xr, int rows, int K, Flavor f, int planes, cudaStream_t st, bool force_ref, RqLd ld = {0, 0, 1}) {
     if (rows <= 0) return;
     if (K <= 0 || K > 12288) throw std::runtime_error("rot_quant: K out of range");
     if (planes != 1 && planes != 2) throw std::runtime_error("rot_quant: planes must be 1 or 2");
@@ -346,10 +347,13 @@ void rot_quant_t(const TIn* x, int8_t* q, float* s, bf16* xr, int rows, int K, F
     const int g = group_size_for(K);
     const bool ref_env = std::getenv("MAGI2_ROTQ_REF") != nullptr;
     const bool aligned = (((uintptr_t) x | (uintptr_t) q) % 16) == 0;   // the fast path moves 16 bytes per access
-    if (g == 256 && !force_ref && !ref_env && aligned) {
-        if (f == Flavor::Port) launch_rq256<TIn, true, 1>(x, q, s, xr, rows, K, st);
-        else if (planes == 1) launch_rq256<TIn, false, 1>(x, q, s, xr, rows, K, st);
-        else launch_rq256<TIn, false, 2>(x, q, s, xr, rows, K, st);
+    const bool strided = ld.x != 0;   // rows apart in x / q / s (one head's rows of the MoE input): the fast path only, it does not look at MAGI2_ROTQ_REF
+    if (strided && !(g == 256 && aligned)) throw std::runtime_error("rot_quant: strided rows need K % 256 == 0 and 16-byte aligned x and q");
+    if (!strided) ld = {K, planes * K, 1};
+    if (g == 256 && (strided || (!force_ref && !ref_env)) && aligned) {
+        if (f == Flavor::Port) launch_rq256<TIn, true, 1>(x, q, s, xr, rows, K, ld, st);
+        else if (planes == 1) launch_rq256<TIn, false, 1>(x, q, s, xr, rows, K, ld, st);
+        else launch_rq256<TIn, false, 2>(x, q, s, xr, rows, K, ld, st);
         launch_ck("rot_quant");
         return;
     }
@@ -372,7 +376,7 @@ enum { MODE_DENSE = 0, MODE_GU = 1, MODE_DOWN = 2 };
 
 // one row tile of one expert (the scan kernel fills the list; the grouped kernels read their whole job in one 64-byte load)
 struct TileDesc {
-    int gid, row0, nrows, pad;
+    int gid, row0, nrows, lrow;   // row0: first slot of the tile; lrow: its row in the group's hb / hq / yd (= row0 when the group is every head)
     const int8_t *wg, *wu, *wd;   // gate / up / down weights of the expert (null: not resident)
     const float *sg, *su, *sd;    // their per-output-row scales
 };
@@ -390,7 +394,7 @@ struct GemmArgs {
     int out_f32;
     // grouped (tab layout: cnt[E] | off[E+1] | fill[E] | ts[E+1]); tiles = TileDesc[cap_tiles]
     const int32_t* tab;
-    int E;
+    int E, e0, e1;   // experts [e0, e1) are the ones with tiles in `tiles` (tile i of expert e at ts[e] - ts[e0] + i)
     const int2* tiles;
     const int32_t* src;
     bf16* hb;
@@ -456,7 +460,7 @@ __global__ void __launch_bounds__(256, ST == 2 ? 2 : 1) gemm_s8_kernel(const Gem
     const int K = a.K, planes = a.planes, lda = planes * K;
     __shared__ float s_sx[BM], s_sw[BN];   // grouped modes: the row scales (gathered) and the output-row scales of this block, fetched with cp.async during the mainloop
 
-    int m0 = 0, n0 = 0, nrows = BM, gid = 0, row0 = 0;
+    int m0 = 0, n0 = 0, nrows = BM, gid = 0, row0 = 0, lrow = 0;
     const int8_t* wB = a.W;
     const int8_t* wU = nullptr;
     const float* sB = a.sw;
@@ -474,10 +478,12 @@ __global__ void __launch_bounds__(256, ST == 2 ? 2 : 1) gemm_s8_kernel(const Gem
         // (then from L2) and the weights of an expert stay hot for its tiles
         constexpr int NFB = MODE == MODE_GU ? kExpertHid / GU_FEATS : kExpertIn / BN;
         const int tile = blockIdx.x / NFB, fb = blockIdx.x - tile * NFB;
-        if (tile >= a.tab[4 * E + 1]) return;   // ts[E]: the number of tiles
+        const int32_t* ts = a.tab + 3 * E + 1;
+        if (tile >= ts[a.e1] - ts[a.e0]) return;   // the number of tiles of the group
         const TileDesc td = reinterpret_cast<const TileDesc*>(a.tiles)[tile];
         gid = td.gid;
         row0 = td.row0;
+        lrow = td.lrow;
         nrows = td.nrows;
         wB = MODE == MODE_GU ? td.wg : td.wd;
         sB = MODE == MODE_GU ? td.sg : td.sd;
@@ -496,7 +502,7 @@ __global__ void __launch_bounds__(256, ST == 2 ? 2 : 1) gemm_s8_kernel(const Gem
         const int r = lr + 64 * c;
         av[c] = r < nrows ? 16 : 0;
         int arow = 0;
-        if (r < nrows) arow = MODE == MODE_DENSE ? m0 + r : MODE == MODE_GU ? a.src[row0 + r] : row0 + r;
+        if (r < nrows) arow = MODE == MODE_DENSE ? m0 + r : MODE == MODE_GU ? a.src[row0 + r] : lrow + r;
         ap[c] = a.A + (size_t) arow * lda + lc;
         if (MODE != MODE_DENSE && (tid & 3) == 0) {
             if (r < nrows) cp4(s_sx + r, a.sx + arow);
@@ -596,7 +602,7 @@ __global__ void __launch_bounds__(256, ST == 2 ? 2 : 1) gemm_s8_kernel(const Gem
                         const float up = bf16r(((float) acc[i][j + 2][2 * h + e] * sxv) * s_sw[GU_FEATS + fl + e]);
                         o[e] = swiglu7f(gt, up);
                     }
-                    *(__nv_bfloat162*) (a.hb + (size_t)(row0 + r) * kExpertHid + f) = __floats2bfloat162_rn(o[0], o[1]);
+                    *(__nv_bfloat162*) (a.hb + (size_t)(lrow + r) * kExpertHid + f) = __floats2bfloat162_rn(o[0], o[1]);
                 }
             } else {
 #pragma unroll
@@ -606,7 +612,7 @@ __global__ void __launch_bounds__(256, ST == 2 ? 2 : 1) gemm_s8_kernel(const Gem
                     const float v0 = ((float) acc[i][j][2 * h] * sxv) * sw0;
                     const float v1 = ((float) acc[i][j][2 * h + 1] * sxv) * sw1;
                     if (MODE == MODE_DOWN) {
-                        *(float2*) (a.yd + (size_t)(row0 + r) * kExpertIn + c) = make_float2(v0, v1);
+                        *(float2*) (a.yd + (size_t)(lrow + r) * kExpertIn + c) = make_float2(v0, v1);
                     } else if (a.out_f32) {
                         *(float2*) ((float*) a.out + (size_t)(m0 + r) * a.N + c) = make_float2(v0, v1);
                     } else {
@@ -965,7 +971,7 @@ __global__ void count_kernel(const int32_t* __restrict__ ids, int64_t n, int E, 
 }
 
 // one block of 1024 threads, a run of ceil(E / 1024) experts each
-__global__ void scan_kernel(int32_t* tab, TileDesc* tiles, int E, MoeBank bank) {
+__global__ void scan_kernel(int32_t* tab, int E) {
 #if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800
     __shared__ int sh[32];
     int32_t *cnt = tab, *off = tab + E, *fill = tab + 2 * E + 1, *ts = tab + 3 * E + 1;
@@ -980,17 +986,25 @@ __global__ void scan_kernel(int32_t* tab, TileDesc* tiles, int E, MoeBank bank) 
         off[e] = o;
         fill[e] = o;
         ts[e] = to;
-        for (int i = 0; i < n; ++i) {
-            TileDesc d{};
-            d.gid = e; d.row0 = o + i * BM; d.nrows = min(BM, cc - i * BM);
-            d.wg = bank.gate[e]; d.wu = bank.up[e]; d.wd = bank.down[e];
-            d.sg = bank.gate_s[e]; d.su = bank.up_s[e]; d.sd = bank.down_s[e];
-            tiles[to + i] = d;
-        }
         o += cc;
         to += n;
     }
     if (threadIdx.x == 0) { off[E] = rows; ts[E] = ntiles; }
+#endif
+}
+
+// the tiles of the experts [e0, e0 + gridDim.x) (a group of heads), whose weights are `bank`'s: slots of the group are contiguous (experts in id order), so lrow starts at 0
+__global__ void tiles_kernel(const int32_t* __restrict__ tab, TileDesc* __restrict__ tiles, int E, int e0, MoeBank bank) {
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800
+    const int32_t *cnt = tab, *off = tab + E, *ts = tab + 3 * E + 1;
+    const int e = e0 + blockIdx.x, cc = cnt[e], n = (cc + BM - 1) / BM;
+    for (int i = threadIdx.x; i < n; i += blockDim.x) {
+        TileDesc d{};
+        d.gid = e; d.row0 = off[e] + i * BM; d.lrow = off[e] - off[e0] + i * BM; d.nrows = min(BM, cc - i * BM);
+        d.wg = bank.gate[e]; d.wu = bank.up[e]; d.wd = bank.down[e];
+        d.sg = bank.gate_s[e]; d.su = bank.up_s[e]; d.sd = bank.down_s[e];
+        tiles[ts[e] - ts[e0] + i] = d;
+    }
 #endif
 }
 
@@ -1005,14 +1019,15 @@ __global__ void place_kernel(const int32_t* __restrict__ ids, int64_t n, int E, 
     src[p] = (int32_t)(i / kTopK);
 }
 
-// out[t][h*256 + c] = bf16(sum_k probs[t][h][k] * yd[slot[t][h][k]][c]) for h in [head_lo, head_lo + gridDim.y)
+// out[t][h*256 + c] = bf16(sum_k probs[t][h][k] * yd[slot[t][h][k] - *slot0][c]) for h in [head_lo, head_lo + gridDim.y); yd starts at the first slot of the group (*slot0 = off[head_lo * 256])
 __global__ void combine_kernel(const float* __restrict__ yd, const int32_t* __restrict__ slot, const float* __restrict__ probs, int H, int head_lo,
-                               bf16* __restrict__ out) {
+                               const int32_t* __restrict__ slot0, bf16* __restrict__ out) {
     const int t = blockIdx.x, h = head_lo + blockIdx.y, c = threadIdx.x;
     const size_t row = (size_t) t * H + h;
+    const int base = *slot0;
     float acc = 0.0f;
 #pragma unroll
-    for (int k = 0; k < kTopK; ++k) acc += probs[row * kTopK + k] * yd[(size_t) slot[row * kTopK + k] * kExpertIn + c];
+    for (int k = 0; k < kTopK; ++k) acc += probs[row * kTopK + k] * yd[(size_t)(slot[row * kTopK + k] - base) * kExpertIn + c];
     out[row * 256 + c] = __float2bfloat16_rn(acc);
 }
 
@@ -1032,6 +1047,9 @@ void rot_quant(const bf16* x, int8_t* q, float* s, bf16* xr, int rows, int K, Fl
 }
 void rot_quant(const float* x, int8_t* q, float* s, bf16* xr, int rows, int K, Flavor f, int planes, cudaStream_t st) {
     rot_quant_t<float>(x, q, s, xr, rows, K, f, planes, st, false);
+}
+void rot_quant_strided(const bf16* x, int ldx, int8_t* q, int ldq, float* s, int lds, int rows, int K, Flavor f, int planes, cudaStream_t st) {
+    rot_quant_t<bf16>(x, q, s, nullptr, rows, K, f, planes, st, false, {ldx, ldq, lds});
 }
 void rot_quant_ref(const bf16* x, int8_t* q, float* s, bf16* xr, int rows, int K, Flavor f, int planes, cudaStream_t st) {
     rot_quant_t<bf16>(x, q, s, xr, rows, K, f, planes, st, true);
@@ -1082,6 +1100,19 @@ void route(const bf16* xh, const float* gate, const float* bias, int N, int H, f
     launch_ck("route");
 }
 
+namespace {
+__global__ void route_count_kernel(const int32_t* __restrict__ idx, int64_t n, int H, uint32_t* __restrict__ cnt) {
+    for (int64_t i = (int64_t) blockIdx.x * blockDim.x + threadIdx.x; i < n; i += (int64_t) gridDim.x * blockDim.x)
+        atomicAdd(&cnt[((i / kTopK) % H) * kPerHead + idx[i]], 1u);
+}
+}  // namespace
+
+void route_count(const int32_t* idx, int64_t n, int H, uint32_t* cnt, cudaStream_t st) {
+    if (n <= 0) return;
+    route_count_kernel<<<(unsigned) std::min<int64_t>(1024, (n + 255) / 256), 256, 0, st>>>(idx, n, H, cnt);
+    launch_ck("route_count");
+}
+
 void MoeWork::alloc(int cap_tokens_, int heads_, int mode_) {
     cap_tokens = cap_tokens_; heads = heads_; mode = mode_;
     const size_t R = size_t(cap_tokens) * heads * kTopK, rows = size_t(cap_tokens) * heads, E = size_t(heads) * kPerHead, P = size_t(planes());
@@ -1097,6 +1128,11 @@ void MoeWork::alloc(int cap_tokens_, int heads_, int mode_) {
     hq.alloc(R * kExpertHid * P);
     hs.alloc(R);
     yd.alloc(R * kExpertIn);
+}
+
+MoePlan MoeWork::plan(int32_t* base) const {
+    const size_t R = size_t(cap_tokens) * heads * kTopK;
+    return {base, base + R, base + 2 * R};
 }
 
 size_t MoeWork::bytes() const {
@@ -1120,50 +1156,79 @@ struct Stamps {
 };
 }  // namespace
 
-void moe_routed(const bf16* xh, const int32_t* idx, const float* probs, int nc, int H, const MoeBank& bank, MoeWork& w, int head_lo, int head_hi,
-                bf16* out, cudaStream_t st, MoeTimes* times) {
+void moe_plan(const int32_t* idx, int nc, int H, MoeWork& w, const MoePlan& p, cudaStream_t st) {
+    if (nc <= 0) return;
+    if (nc > w.cap_tokens || H != w.heads) throw std::runtime_error("moe_plan: scratch too small for this call");
+    const int E = H * kPerHead;
+    const int64_t R = (int64_t) nc * H * kTopK;
+    gid_kernel<<<(unsigned)((R + 255) / 256), 256, 0, st>>>(idx, w.ids, R, H);
+    ck(cudaMemsetAsync(p.tab, 0, size_t(4 * E + 2) * 4, st), "memset tab");
+    count_kernel<<<(unsigned) std::min<int64_t>(1024, (R + 255) / 256), 256, size_t(E) * 4, st>>>(w.ids, R, E, p.tab);
+    scan_kernel<<<1, 1024, 0, st>>>(p.tab, E);
+    place_kernel<<<(unsigned)((R + 255) / 256), 256, 0, st>>>(w.ids, R, E, p.tab + 2 * E + 1, p.slot, p.src);
+    launch_ck("moe grouping");
+}
+
+namespace {
+// the work of the heads [head_lo, head_hi) on a plan: only their experts' tiles, hb / hq / yd hold only their routes (nc * heads * 6 rows, the experts of a head being contiguous slots)
+void moe_run(const bf16* xh, const float* probs, int nc, int H, const MoeBank& bank, MoeWork& w, const MoePlan& p, int head_lo, int head_hi, bf16* out, cudaStream_t st,
+             Stamps& ts) {
     if (nc <= 0) return;
     if (nc > w.cap_tokens || H != w.heads) throw std::runtime_error("moe_routed: scratch too small for this call");
     if (head_lo < 0 || head_hi > H || head_lo >= head_hi) throw std::runtime_error("moe_routed: bad head range");
-    const int E = H * kPerHead, P = w.planes();
-    const int64_t R = (int64_t) nc * H * kTopK, rows = (int64_t) nc * H;
+    const int E = H * kPerHead, P = w.planes(), gh = head_hi - head_lo, e0 = head_lo * kPerHead, e1 = head_hi * kPerHead;
+    const int64_t Rg = (int64_t) nc * gh * kTopK;
+    const int cap_tiles = int((Rg + BM - 1) / BM + (e1 - e0));
     const Flavor fl = w.mode == 1 ? Flavor::Fp32 : Flavor::Port;
-    Stamps ts(times != nullptr, st);
 
-    rot_quant(xh, w.xq, w.xs, nullptr, (int) rows, kExpertIn, fl, P, st);   // one row per (token, head): K = 256, one rotation group
-    ts.mark(st);
-
-    gid_kernel<<<(unsigned)((R + 255) / 256), 256, 0, st>>>(idx, w.ids, R, H);
-    ck(cudaMemsetAsync(w.tab, 0, size_t(4 * E + 2) * 4, st), "memset tab");
-    count_kernel<<<(unsigned) std::min<int64_t>(1024, (R + 255) / 256), 256, size_t(E) * 4, st>>>(w.ids, R, E, w.tab);
-    scan_kernel<<<1, 1024, 0, st>>>(w.tab, reinterpret_cast<TileDesc*>(w.tiles.get()), E, bank);
-    place_kernel<<<(unsigned)((R + 255) / 256), 256, 0, st>>>(w.ids, R, E, w.tab + 2 * E + 1, w.slot, w.src);
-    launch_ck("moe grouping");
+    // one row per (token, head), K = 256, one rotation group; the group's heads only, at the row t * H + h the plan's src points to
+    if (gh == H) rot_quant(xh, w.xq, w.xs, nullptr, nc * H, kExpertIn, fl, P, st);
+    else
+        for (int h = head_lo; h < head_hi; ++h)
+            rot_quant_strided(xh + (size_t) h * kExpertIn, H * kExpertIn, w.xq.get() + (size_t) h * P * kExpertIn, H * P * kExpertIn, w.xs.get() + h, H, nc, kExpertIn, fl, P, st);
+    tiles_kernel<<<e1 - e0, 64, 0, st>>>(p.tab, reinterpret_cast<TileDesc*>(w.tiles.get()), E, e0, bank);
+    launch_ck("moe tiles");
     ts.mark(st);
 
     GemmArgs a{};
     a.K = kExpertIn; a.planes = P;
     a.A = w.xq; a.sx = w.xs;
-    a.tab = w.tab; a.E = E; a.tiles = w.tiles; a.src = w.src; a.hb = w.hb;
-    launch_mode<MODE_GU>(stages_of("MAGI2_ST_GU", 2), dim3((unsigned)(w.cap_tiles * (kExpertHid / GU_FEATS))), a, st);
+    a.tab = p.tab; a.E = E; a.e0 = e0; a.e1 = e1; a.tiles = w.tiles; a.src = p.src; a.hb = w.hb;
+    launch_mode<MODE_GU>(stages_of("MAGI2_ST_GU", 2), dim3((unsigned)(cap_tiles * (kExpertHid / GU_FEATS))), a, st);
     ts.mark(st);
 
-    rot_quant(w.hb.get(), w.hq, w.hs, nullptr, (int) R, kExpertHid, fl, P, st);   // 1280 = 5 rotation groups of 256
+    rot_quant(w.hb.get(), w.hq, w.hs, nullptr, (int) Rg, kExpertHid, fl, P, st);   // 1280 = 5 rotation groups of 256
     ts.mark(st);
 
     GemmArgs d{};
     d.K = kExpertHid; d.planes = P;
     d.A = w.hq; d.sx = w.hs;
-    d.tab = w.tab; d.E = E; d.tiles = w.tiles; d.src = w.src; d.yd = w.yd;
-    launch_mode<MODE_DOWN>(stages_of("MAGI2_ST_DOWN", 2), dim3((unsigned)(w.cap_tiles * (kExpertIn / BN))), d, st);
+    d.tab = p.tab; d.E = E; d.e0 = e0; d.e1 = e1; d.tiles = w.tiles; d.src = p.src; d.yd = w.yd;
+    launch_mode<MODE_DOWN>(stages_of("MAGI2_ST_DOWN", 2), dim3((unsigned)(cap_tiles * (kExpertIn / BN))), d, st);
     ts.mark(st);
 
-    combine_kernel<<<dim3((unsigned) nc, (unsigned)(head_hi - head_lo)), 256, 0, st>>>(w.yd, w.slot, probs, H, head_lo, out);
+    combine_kernel<<<dim3((unsigned) nc, (unsigned) gh), 256, 0, st>>>(w.yd, p.slot, probs, H, head_lo, p.tab + E + e0, out);
     launch_ck("moe combine");
     ts.mark(st);
+}
+}  // namespace
+
+void moe_experts(const bf16* xh, const float* probs, int nc, int H, const MoeBank& bank, MoeWork& w, const MoePlan& p, int head_lo, int head_hi, bf16* out, cudaStream_t st) {
+    Stamps ts(false, st);
+    moe_run(xh, probs, nc, H, bank, w, p, head_lo, head_hi, out, st, ts);
+}
+
+void moe_routed(const bf16* xh, const int32_t* idx, const float* probs, int nc, int H, const MoeBank& bank, MoeWork& w, int head_lo, int head_hi,
+                bf16* out, cudaStream_t st, MoeTimes* times) {
+    if (nc <= 0) return;
+    const MoePlan p{w.slot, w.src, w.tab};
+    Stamps ts(times != nullptr, st);
+    moe_plan(idx, nc, H, w, p, st);
+    ts.mark(st);
+    moe_run(xh, probs, nc, H, bank, w, p, head_lo, head_hi, out, st, ts);
     if (times) {
         ck(cudaEventSynchronize(ts.e[ts.n - 1]), "moe timing");
-        times->quant_x = ts.ms(0, 1); times->group = ts.ms(1, 2); times->gate_up = ts.ms(2, 3);
+        times->group = ts.ms(0, 1); times->quant_x = ts.ms(1, 2); times->gate_up = ts.ms(2, 3);
         times->quant_h = ts.ms(3, 4); times->down = ts.ms(4, 5); times->combine = ts.ms(5, 6);
     }
 }

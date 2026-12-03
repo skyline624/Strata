@@ -87,6 +87,9 @@ enum class Flavor { Port, Fp32 };
 // (K % 256 == 0), which is bit-identical to rot_quant_ref.
 void rot_quant(const bf16* x, int8_t* q, float* s, bf16* xr, int rows, int K, Flavor f, int planes, cudaStream_t st);
 void rot_quant(const float* x, int8_t* q, float* s, bf16* xr, int rows, int K, Flavor f, int planes, cudaStream_t st);
+// the rows of x, q and s `ldx`, `ldq`, `lds` elements apart (one head's rows of an [rows, H * 256] input: x + h * 256, ldx = H * 256, q + h * planes * 256,
+// ldq = H * planes * 256, s + h, lds = H); K % 256 == 0 and aligned, always the fast path; the same values as the contiguous call
+void rot_quant_strided(const bf16* x, int ldx, int8_t* q, int ldq, float* s, int lds, int rows, int K, Flavor f, int planes, cudaStream_t st);
 // the first-version kernel (one block per row, a barrier per butterfly level): the reference the fast path (K % 256 == 0) is tested against bit for bit,
 // and the path taken for the other group sizes
 void rot_quant_ref(const bf16* x, int8_t* q, float* s, bf16* xr, int rows, int K, Flavor f, int planes, cudaStream_t st);
@@ -122,6 +125,9 @@ void add_bf16(const bf16* a, const bf16* b, bf16* out, size_t n, cudaStream_t st
 void route(const bf16* xh, const float* gate, const float* bias, int N, int H, float route_scale, int32_t* idx, float* probs, float* scores,
            cudaStream_t st);
 
+// cnt[head * 256 + expert] += 1 for each of the n picks of idx [n / 6, H, 6] (J5: the routing profile that ranks the experts); cnt: u32 [H * 256], accumulated across calls
+void route_count(const int32_t* idx, int64_t n, int H, uint32_t* cnt, cudaStream_t st);
+
 // ---- grouped MoE ------------------------------------------------------------------------------------------------------------------
 // Per-global-expert device pointer tables (E = H*256 entries each, gid = head*256 + expert); an entry may be null for an expert whose
 // weights are not resident - its rows are skipped and their outputs are undefined.  gate/up: int8 [1280, 256] + scale [1280];
@@ -137,6 +143,10 @@ struct MoeBank {
 
 constexpr int kExpertIn = 256, kExpertHid = 1280, kTopK = 6, kPerHead = 256;
 
+// The grouping of one block of tokens (which slot of the expert-sorted rows each (token, head, k) route takes), independent of the heads: slot, src [nc * H * 6], tab [4 * H * 256 + 2].
+// moe_plan builds it once, moe_experts then runs any group of heads on it, so a layer that streams its experts a head at a time groups and quantizes each block once.
+struct MoePlan { int32_t *slot = nullptr, *src = nullptr, *tab = nullptr; };
+
 // scratch for up to cap_tokens tokens x H heads; mode 0: W8A8 (Port flavor, one plane), mode 1: W8A8x2 (Fp32 flavor, two planes: the
 // activation error drops to ~1e-5, standing in for the reference's W8A16)
 struct MoeWork {
@@ -144,7 +154,7 @@ struct MoeWork {
     int planes() const { return mode == 1 ? 2 : 1; }
     Dev<int8_t> xq;
     Dev<float> xs;
-    Dev<int32_t> ids, slot, src, tab;
+    Dev<int32_t> ids, slot, src, tab;   // slot, src, tab: the plan moe_routed keeps for itself (the fed path keeps one per block instead, see MoePlan)
     Dev<int2> tiles;
     Dev<bf16> hb;
     Dev<int8_t> hq;
@@ -152,7 +162,14 @@ struct MoeWork {
     int cap_tiles = 0;
     void alloc(int cap_tokens, int heads, int mode);
     size_t bytes() const;
+    size_t plan_ints() const { return 2 * size_t(cap_tokens) * heads * kTopK + 4 * size_t(heads) * kPerHead + 2; }   // ints of one MoePlan (~2.4 MB at 4096 tokens)
+    MoePlan plan(int32_t* base) const;
 };
+
+void moe_plan(const int32_t* idx, int nc, int H, MoeWork& w, const MoePlan& p, cudaStream_t st);   // idx [nc, H, 6]; w.ids is scratch
+// heads [head_lo, head_hi) of the block planned in `p`: out [nc, H*256] columns of those heads only; `bank` holds their experts (null entries skipped).  hb / hq / yd take
+// only the group's routes.  Same values as moe_routed on the same data.
+void moe_experts(const bf16* xh, const float* probs, int nc, int H, const MoeBank& bank, MoeWork& w, const MoePlan& p, int head_lo, int head_hi, bf16* out, cudaStream_t st);
 
 struct MoeTimes { float quant_x = 0, group = 0, gate_up = 0, quant_h = 0, down = 0, combine = 0; };   // ms, filled when `times` != null
 

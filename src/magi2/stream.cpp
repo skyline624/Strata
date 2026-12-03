@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <map>
 #include <stdexcept>
 
 #include "gpu.hpp"
@@ -27,13 +28,13 @@ double now() {
 
 }  // namespace
 
-std::vector<Extent> layer_extents(const Model& m, int layer, uint64_t& host_bytes) {
+std::vector<Extent> layer_extents(const Model& m, int layer, uint64_t& host_bytes, bool routed_only) {
     auto it = m.layers.find(layer);
     if (it == m.layers.end()) throw std::runtime_error("no tensors for layer " + std::to_string(layer));
     std::vector<Extent> ext;
     for (int i : it->second) {
         const Tensor& t = m.tensors[size_t(i)];
-        if (t.info.nbytes == 0) continue;
+        if (t.info.nbytes == 0 || (routed_only && !is_routed_expert(t))) continue;
         ext.push_back({t.shard, t.info.offset / kPage * kPage, (t.info.offset + t.info.nbytes + kPage - 1) / kPage * kPage, 0});
     }
     std::sort(ext.begin(), ext.end(), [](const Extent& a, const Extent& b) { return a.shard != b.shard ? a.shard < b.shard : a.begin < b.begin; });
@@ -53,13 +54,19 @@ const uint8_t* host_tensor(const std::vector<Extent>& ext, const uint8_t* buf, c
     throw std::runtime_error(t.info.name + ": not inside the host copy of its layer");
 }
 
-LayerRing::LayerRing(const Model& m, const std::vector<int>& order, int passes, int slots, int consumers, size_t block, int threads, bool pinned)
-    : m_(m), order_(order), total_(long(order.size()) * passes), slots_(slots), consumers_(consumers), threads_(threads), block_(block), pinned_(pinned) {
-    if (order.empty() || passes < 1 || slots < 2 || consumers < 1 || threads < 1 || block == 0 || block % kPage) throw std::runtime_error("LayerRing: bad arguments");
+LayerRing::LayerRing(const Model& m, const std::vector<int>& sequence, int slots, int consumers, size_t block, int threads, bool pinned, bool routed_only)
+    : m_(m), order_(sequence), total_(long(sequence.size())), slots_(slots), consumers_(consumers), threads_(threads), block_(block), pinned_(pinned) {
+    if (sequence.empty() || slots < 2 || consumers < 1 || threads < 1 || block == 0 || block % kPage) throw std::runtime_error("LayerRing: bad arguments");
+    std::map<int, std::pair<std::vector<Extent>, uint64_t>> seen;   // the extents of a layer are worked out once, whatever the number of times it is read
     for (int l : order_) {
-        uint64_t hb = 0;
-        ext_.push_back(layer_extents(m, l, hb));
-        slot_bytes_ = std::max<size_t>(slot_bytes_, size_t(hb));
+        auto it = seen.find(l);
+        if (it == seen.end()) {
+            uint64_t hb = 0;
+            std::vector<Extent> e = layer_extents(m, l, hb, routed_only);
+            it = seen.emplace(l, std::make_pair(std::move(e), hb)).first;
+        }
+        ext_.push_back(it->second.first);
+        slot_bytes_ = std::max<size_t>(slot_bytes_, size_t(it->second.second));
     }
     for (const Shard& s : m.shards) {
         const int fd = ::open(s.path.c_str(), O_RDONLY | O_DIRECT);
@@ -179,7 +186,7 @@ void LayerRing::read_layer(int pos, uint8_t* dst, uint64_t* bytes) {
 void LayerRing::run() {
     try {
         for (long seq = 0; seq < total_; ++seq) {
-            const size_t k = size_t(seq % slots_), pos = size_t(seq % long(order_.size()));
+            const size_t k = size_t(seq % slots_), pos = size_t(seq);
             {
                 std::unique_lock<std::mutex> lk(mu_);
                 cv_.wait(lk, [&] { return abort_ || slot_[k].seq == -1; });   // the previous occupant of the slot (seq - slots_) is released
@@ -233,7 +240,7 @@ int run_ring_test(const std::vector<std::string>& args) {
         for (const Extent& e : ext) std::printf(" shard %d [%llu, %llu)", e.shard, (unsigned long long)e.begin, (unsigned long long)e.end);
         std::printf(" -> %.1f MiB read\n", double(hb) / (1 << 20));
     }
-    LayerRing ring(m, order, 1, 2, 1, size_t(32) << 20, 2, false);
+    LayerRing ring(m, order, 2, 1, size_t(32) << 20, 2, false);
     ring.start();
     double bytes = 0, secs = 0;
     for (long seq = 0; seq < ring.sequences(); ++seq) {

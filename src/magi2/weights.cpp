@@ -181,6 +181,13 @@ void Model::drop_cache(int layer) const {
     for (int fd : fds) if (fd >= 0) ::close(fd);
 }
 
+bool is_routed_expert(const Tensor& t) {
+    static const char* const kKinds[] = {"mlp.moe_mlp.gate_proj.weight", "mlp.moe_mlp.up_proj.weight", "mlp.moe_mlp.down_proj.weight", "mlp.moe_mlp.gate_proj.weight_scale",
+                                         "mlp.moe_mlp.up_proj.weight_scale", "mlp.moe_mlp.down_proj.weight_scale"};
+    for (const char* k : kKinds) if (t.kind == k) return true;
+    return false;
+}
+
 GpuLayer::~GpuLayer() { gpu::release(device, const_cast<uint8_t*>(base)); }
 
 size_t GpuLayer::padded_bytes(const Model& m, int layer) {
@@ -190,16 +197,32 @@ size_t GpuLayer::padded_bytes(const Model& m, int layer) {
     return n;
 }
 
-size_t GpuLayer::layout(const Model& m, int layer, std::vector<size_t>& offset) {
+size_t GpuLayer::layout(const Model& m, int layer, std::vector<size_t>& offset, bool routed) {
     auto it = m.layers.find(layer);
     if (it == m.layers.end()) throw std::runtime_error("no tensors for layer " + std::to_string(layer));
     size_t off = 0;
     offset.clear();
     for (int i : it->second) {
+        if (!routed && is_routed_expert(m.tensors[size_t(i)])) { offset.push_back(kNoOffset); continue; }
         offset.push_back(off);
         off += round_up(size_t(m.tensors[size_t(i)].info.nbytes));
     }
     return off;
+}
+
+void GpuLayer::upload_to(const Model& m, int layer, int device, uint8_t* block, bool routed) {
+    std::vector<size_t> off;
+    layout(m, layer, off, routed);
+    const std::vector<int>& ids = m.layers.at(layer);
+    for (size_t j = 0; j < ids.size(); ++j) {
+        if (off[j] == kNoOffset) continue;
+        const Tensor& t = m.tensors[size_t(ids[j])];
+        for (size_t done = 0; done < t.info.nbytes;) {
+            const size_t c = std::min<size_t>(size_t(t.info.nbytes) - done, size_t(1) << 30);
+            gpu::h2d(device, block + off[j] + done, t.data + done, c);
+            done += c;
+        }
+    }
 }
 
 std::unique_ptr<GpuLayer> GpuLayer::upload(const Model& m, int layer, int device, size_t staging_bytes) {

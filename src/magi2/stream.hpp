@@ -1,7 +1,7 @@
 // src/magi2/stream.hpp - J5: the weights of one layer read once from the shard files (O_DIRECT, big aligned blocks, no page cache) into a ring of pinned host buffers,
 // from where every card copies them with cudaMemcpyAsync.  One reader for all the consumers: a layer crosses the disk once per pass, whatever the number of cards.
 //
-// Plain C++ (the pinned allocation goes through gpu.hpp).  Layers are read in `order`, `passes` times, strictly in sequence; sequence number `seq` is layer order[seq % n].
+// Plain C++ (the pinned allocation goes through gpu.hpp).  Layers are read strictly in the order of the `sequence` given; sequence number `seq` is layer sequence[seq].
 #pragma once
 
 #include <atomic>
@@ -20,7 +20,8 @@ namespace magi2 {
 // `host` is where this range starts in the buffer (a multiple of 4096).  Real checkpoints have one range per shard the layer touches.
 struct Extent { int shard; uint64_t begin, end, host; };
 
-std::vector<Extent> layer_extents(const Model& m, int layer, uint64_t& host_bytes);
+// routed_only: just the six routed-expert tensors of an MoE layer (J5: the rest of the layer is resident on the cards)
+std::vector<Extent> layer_extents(const Model& m, int layer, uint64_t& host_bytes, bool routed_only = false);
 // where tensor `t` sits in a host copy `buf` of `ext`; throws when it lies outside
 const uint8_t* host_tensor(const std::vector<Extent>& ext, const uint8_t* buf, const Tensor& t);
 
@@ -28,9 +29,10 @@ struct ReadStat { int layer = -1; double t0 = 0, t1 = 0; uint64_t bytes = 0; }; 
 
 class LayerRing {
 public:
-    // slots: pinned buffers (each as big as the biggest layer of `order`); consumers: how many threads acquire and release every sequence number;
+    // sequence: the layers to read, one entry per sequence number (the same layer may come many times, a layer a pass does not need is simply left out);
+    // slots: pinned buffers (each as big as the biggest layer of `sequence`); consumers: how many threads acquire and release every sequence number;
     // block: bytes per read call (multiple of 4096); threads: parallel readers inside one layer; pinned false: plain aligned memory (test-ring, no CUDA call)
-    LayerRing(const Model& m, const std::vector<int>& order, int passes, int slots, int consumers, size_t block, int threads, bool pinned = true);
+    LayerRing(const Model& m, const std::vector<int>& sequence, int slots, int consumers, size_t block, int threads, bool pinned = true, bool routed_only = false);
     ~LayerRing();
     LayerRing(const LayerRing&) = delete;
     LayerRing& operator=(const LayerRing&) = delete;
@@ -50,7 +52,7 @@ private:
     void read_layer(int pos, uint8_t* dst, uint64_t* bytes);   // pos: position in `order_`
 
     const Model& m_;
-    std::vector<int> order_;
+    std::vector<int> order_;                 // the sequence
     long total_ = 0;
     int slots_, consumers_, threads_;
     size_t block_, slot_bytes_ = 0;

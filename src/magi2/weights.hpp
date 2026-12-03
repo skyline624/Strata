@@ -64,6 +64,10 @@ private:
     std::map<std::string, int> by_name_;
 };
 
+// The six tensors that hold the routed experts of an MoE layer (gate / up / down weights and their scales, [3072 experts, ...]): the expert tiers of J5 place them apart from the rest.
+bool is_routed_expert(const Tensor& t);
+constexpr size_t kNoOffset = size_t(-1);   // GpuLayer::layout: the tensor has no place in the block
+
 // One layer's tensors in one device allocation, each at a 256-byte aligned offset, bytes copied as they are in the file.
 class GpuLayer {
 public:
@@ -81,8 +85,10 @@ public:
 
     static size_t padded_bytes(const Model& m, int layer);   // what upload() will allocate
     // where upload() puts each tensor of the layer inside its device block (same order as Model::layers[layer], 256-byte aligned); returns the block size.
-    // J5 streams layers into fixed device slots with this layout instead of calling upload().
-    static size_t layout(const Model& m, int layer, std::vector<size_t>& offset);
+    // J5 keeps the layers' non-expert tensors in one device block with this layout instead of calling upload().  routed false: the six routed-expert tensors get kNoOffset and no room.
+    static size_t layout(const Model& m, int layer, std::vector<size_t>& offset, bool routed = true);
+    // copies the layer's tensors (not the routed experts when `routed` is false) from the mapped file into `block` (device, `device`) at the layout() offsets
+    static void upload_to(const Model& m, int layer, int device, uint8_t* block, bool routed);
     // staging_bytes > 0: copy through a pinned buffer of that size (chunked); 0: cudaMemcpy straight from the mapped file
     static std::unique_ptr<GpuLayer> upload(const Model& m, int layer, int device, size_t staging_bytes);
     // copies tensor `k` (position in `ids`) back from the device, `n` bytes from byte `from`
