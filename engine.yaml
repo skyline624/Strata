@@ -29,6 +29,9 @@ requirements:
   minComputeCapability: "8.6"
   startupTimeoutSeconds: 1200  # 83-154 s warm, 553 s seen cold on 2026-11-16 (under investigation)
   idleTimeoutSeconds: 0        # stay loaded; another engine needing the GPUs still evicts it
+  supportsStandby: true        # SLEEP/WAKE: the weights go to host RAM, the process stays (see README.serveur-ia.md)
+  standbyResidentVramMibPerGpu: 1280   # measured 2026-12-03: 906 / 1142 MiB per card while asleep (CUDA context, verifier, prefill, graphs)
+  standbyHostRamMib: 9216     # measured 2026-12-03: host_mib 8243 (non-expert weights copied to RAM; the expert cache is refilled from the resident arena)
 profiles:
   normal:
     args: []

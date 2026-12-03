@@ -8,6 +8,7 @@
 #include "strata/kernels/gfx_arch.hpp"
 #include "strata/kernels/native_mmvq.hpp"
 #include "strata/platform/memory.hpp"
+#include "strata/core/sleep_pool.hpp"   // serveur-ia: sleep
 
 #include <cuda_runtime.h>
 #include <algorithm>
@@ -199,7 +200,7 @@ bool bf16_as_q8_0(const strata::TensorInfo& tensor, const WeightRef& ref) {
            ref.ne0 > 0 && ref.ne0 <= INT_MAX && ref.ne1 > 0 && ref.ne1 <= INT_MAX && ref.ne0 % 32 == 0 &&
            tensor.shape[0] == (uint64_t) ref.ne0 && tensor.shape[1] == (uint64_t) ref.ne1;
 }
-struct DeviceFree { void operator()(void* p) const { if (p) cudaFree(p); } };
+struct DeviceFree { void operator()(void* p) const { if (p) strata::core::sleep_pool::release(p); } };   // serveur-ia: sleep (was cudaFree)
 using DevicePtr = std::unique_ptr<void, DeviceFree>;
 struct Pending {
     WeightRef* ref;
@@ -328,7 +329,7 @@ void NativeDense::release() {
                 if (b != nullptr && std::find(weights_.begin(), weights_.end(), b) != weights_.end()) b = nullptr;
     for (const void* p : packed_keys_) strata::kernels::native_q8_0_packed_unregister(p);
     if (scratch_) cudaFree(scratch_);
-    for (void* p : weights_) cudaFree(p);
+    for (void* p : weights_) strata::core::sleep_pool::release(p);   // serveur-ia: sleep (was cudaFree)
     scratch_ = nullptr;
     weights_.clear();
     packed_keys_.clear();
@@ -442,7 +443,7 @@ bool NativeDense::load(const std::vector<std::string>& shards, WeightTable& tabl
                     const uint64_t n = (uint64_t) ref.ne0 * (uint64_t) ref.ne1;
                     const std::vector<uint8_t> q8 = q8_0_of_bf16((const uint16_t*) gguf.tensor_data(tensor), n);
                     void* allocation = nullptr;
-                    auto status = cudaMalloc(&allocation, q8.size());
+                    auto status = strata::core::sleep_pool::alloc(&allocation, q8.size(), strata::core::sleep_pool::Policy::Keep);   // serveur-ia: sleep (was cudaMalloc)
                     DevicePtr data(allocation);
                     if (status == cudaSuccess) status = cudaMemcpy(data.get(), q8.data(), q8.size(), cudaMemcpyHostToDevice);
                     if (status != cudaSuccess) {
@@ -470,7 +471,7 @@ bool NativeDense::load(const std::vector<std::string>& shards, WeightTable& tabl
                                         strata::kernels::native_q8_0_inplace_enabled() &&
                                         strata::kernels::native_q8_0_inplace_eligible((int) ref.ne0, (int) ref.ne1);
                 void* allocation = nullptr;
-                auto status = cudaMalloc(&allocation, bytes);
+                auto status = strata::core::sleep_pool::alloc(&allocation, bytes, strata::core::sleep_pool::Policy::Keep);   // serveur-ia: sleep (was cudaMalloc)
                 DevicePtr data(allocation);
                 if (status == cudaSuccess) {
                     if (do_inplace) {
@@ -505,7 +506,7 @@ bool NativeDense::load(const std::vector<std::string>& shards, WeightTable& tabl
                     strata::kernels::native_q8_0_pack_host(gguf.tensor_data(tensor), host.data(), (int) ref.ne0,
                                                            (int) ref.ne1);
                     void* packed_allocation = nullptr;
-                    auto packed_status = cudaMalloc(&packed_allocation, bytes);
+                    auto packed_status = strata::core::sleep_pool::alloc(&packed_allocation, bytes, strata::core::sleep_pool::Policy::Keep);   // serveur-ia: sleep (was cudaMalloc)
                     packed.reset(packed_allocation);
                     if (packed_status == cudaSuccess)
                         packed_status = cudaMemcpy(packed.get(), host.data(), bytes, cudaMemcpyHostToDevice);

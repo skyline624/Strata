@@ -1018,6 +1018,31 @@ void qsa_state_zero(const QsaState& st, const ModelGeometry& g, void* stream) {
     cudaMemsetAsync(st.idx_pooled, 0, (size_t) st.idx_pooled_rows * s.idx_dim * 4, cs);
 }
 
+// serveur-ia: sleep: the same pools and byte counts as the memsets of qsa_state_zero above
+void qsa_state_kv_ranges(const QsaState& st, const ModelGeometry& g, std::vector<std::pair<void*, size_t>>& out) {
+    if (st.kv_elastic >= 0) return;
+    const QsaShapes s = qsa_shapes(g);
+    const size_t rows = (size_t) st.n_slots * s.n_head_kv * s.page_size;
+    const size_t gq = (size_t) (s.head_dim / strata::kernels::KV_Q8_GROUP) * 2;
+    auto add = [&](void* p, size_t n) { if (p != nullptr && n > 0) out.emplace_back(p, n); };
+    if (st.kv_hybrid) {
+        add(st.k_q, rows * s.head_dim);
+        add(st.k_scale, rows * gq);
+        add(st.v_q4, rows * strata::kernels::kv_q4_bytes_per_head((int) s.head_dim));
+    } else if (st.kv_q4) {
+        add(st.k_q4, rows * strata::kernels::kv_q4_bytes_per_head((int) s.head_dim));
+        add(st.v_q4, rows * strata::kernels::kv_q4_bytes_per_head((int) s.head_dim));
+    } else if (st.kv_int8) {
+        add(st.k_q, rows * s.head_dim);
+        add(st.v_q, rows * s.head_dim);
+        add(st.k_scale, rows * gq);
+        add(st.v_scale, rows * gq);
+    } else {
+        add(st.k_pool, rows * s.head_dim * 2);
+        add(st.v_pool, rows * s.head_dim * 2);
+    }
+}
+
 strata::kernels::QsaAttnPools qsa_attn_pools(const QsaState& st) {
     strata::kernels::QsaAttnPools pools;
     pools.page_table = st.page_table;

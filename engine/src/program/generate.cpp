@@ -48,6 +48,7 @@
 #include "strata/core/device.hpp"
 #include "strata/core/remote_expert_opt.hpp"
 #include "strata/core/expert_cache.hpp"
+#include "strata/core/sleep_pool.hpp"   // serveur-ia: sleep
 #include "strata/core/expert_nibble.hpp"
 #include "strata/core/conversation_snapshot.hpp"
 #include "strata/core/lookup_default.hpp"
@@ -1735,6 +1736,15 @@ struct GpuStage {
     bool adapt_live = false;                             ///< swaps of this request are in flight on it
     int32_t* mrope = nullptr;                            ///< --vision: the image-position table on its device
 };
+
+// serveur-ia: sleep: a session's K/V pools are most of its arena and are cleared for every new conversation anyway, so SLEEP does not
+// copy them (WAKE zeroes them); everything else in the arena (rope tables, page tables, buffers) is kept
+static void sleep_note_session(const strata::core::SessionState& s, const strata::core::ModelGeometry& g) {
+    if (!strata::core::sleep_pool::enabled()) return;
+    std::vector<std::pair<void*, size_t>> r;
+    for (int64_t j = 0; j < s.qsa_alloc; ++j) strata::core::qsa_state_kv_ranges(s.qsa_states[s.qsa_ord0 + j], g, r);
+    for (const auto& [p, n] : r) strata::core::sleep_pool::discard_range(p, n);
+}
 
 // what a refusal on the RAM guard says it had: "900 MiB available, source cgroup" (the smallest of MemAvailable, the
 // cgroup limits above the engine and --memory-limit-mib; see strata/core/conversation_memory.hpp)
@@ -5990,13 +6000,16 @@ int main(int argc, char** argv) {
                              "projections are used\n");
     const bool hc_q8 = hc_req8_env && !multi_gpu;
     if (hc_q8) strata::core::WeightTable::hc_q8_names(g.n_layers, skip);
+    // serveur-ia: sleep: --serve on NVIDIA: the big device allocations go through the sleep pool (SLEEP / WAKE); STRATA_SLEEP=0 turns it off
+    if (o.serve && !(std::getenv("STRATA_SLEEP") != nullptr && std::getenv("STRATA_SLEEP")[0] == '0') && strata::core::sleep_pool::enable())
+        std::fprintf(stderr, "strata generate: SLEEP / WAKE are available (the weights, sessions and expert caches are virtual-memory regions)\n");
     uint64_t pool_bytes = 0;
     if (!strata::core::WeightTable::pool_bytes(o.pack, pool_bytes, err, skip.empty() ? nullptr : &skip)) {
         std::fprintf(stderr, "strata generate: %s\n", err.c_str());
         return 1;
     }
     void* arena = nullptr;
-    if (const cudaError_t ce = cudaMalloc(&arena, pool_bytes); ce != cudaSuccess) {
+    if (const cudaError_t ce = strata::core::sleep_pool::alloc(&arena, pool_bytes, strata::core::sleep_pool::Policy::Keep); ce != cudaSuccess) {   // serveur-ia: sleep (was cudaMalloc)
         // #486: the arena is the first large allocation and its size does not depend on the context, so what is
         // missing is held by something else: say how much was free
         cudaGetLastError();
@@ -6636,7 +6649,7 @@ int main(int argc, char** argv) {
             skip_s = skip;
         }
         void* arena_s = nullptr;
-        if (cudaMalloc(&arena_s, pool_s) != cudaSuccess ||
+        if (strata::core::sleep_pool::alloc(&arena_s, pool_s, strata::core::sleep_pool::Policy::Keep) != cudaSuccess ||   // serveur-ia: sleep (was cudaMalloc)
             !st.wt.load(o.pack, arena_s, pool_s, err, skip_s.empty() ? nullptr : &skip_s)) {
             cudaGetLastError();
             size_t free_b = 0, total_b = 0;   // #486: what that card had free
@@ -7612,9 +7625,9 @@ int main(int argc, char** argv) {
             // set_layer_range (an explicit split loads its later stages eagerly): reset it to ours
             strata::core::NativeDense::set_layer_range((int) lo, (int) hi);
             table = strata::core::WeightTable{};
-            cudaFree(base);
+            strata::core::sleep_pool::release(base);   // serveur-ia: sleep (was cudaFree)
             base = nullptr;
-            if (cudaMalloc(&base, bytes) != cudaSuccess) {
+            if (strata::core::sleep_pool::alloc(&base, bytes, strata::core::sleep_pool::Policy::Keep) != cudaSuccess) {   // serveur-ia: sleep (was cudaMalloc)
                 cudaGetLastError();
                 err = "the trimmed weight arena could not be allocated";
                 return false;
@@ -7731,7 +7744,7 @@ int main(int argc, char** argv) {
             strata::core::qsa_set_kv_elastic(on, iv != nullptr && std::atoll(iv) > 0 ? std::atoll(iv) : 16384);
             strata::core::ExpertCache::set_vmm(on);
         }
-        if (cudaMalloc(&sbuf, strata::core::session_bytes(g, o.max_context, K, 0, hi0)) != cudaSuccess) {
+        if (strata::core::sleep_pool::alloc(&sbuf, strata::core::session_bytes(g, o.max_context, K, 0, hi0), strata::core::sleep_pool::Policy::Keep) != cudaSuccess) {   // serveur-ia: sleep (was cudaMalloc)
             std::fprintf(stderr, "strata generate: session state allocation failed\n");
             return 1;
         }
@@ -7739,6 +7752,7 @@ int main(int argc, char** argv) {
             std::fprintf(stderr, "strata generate: session_init failed\n");
             return 1;
         }
+        sleep_note_session(ss, g);   // serveur-ia: sleep
         if (g.n_qsa_layers() > 0 && ss.qsa_states[ss.qsa_primary()].kv_mode == 1)
             std::fprintf(stderr, "strata generate: KV streaming: %lld of %lld cells per QSA layer in VRAM, the K/V in "
                                  "%.2f GiB of pinned RAM\n",
@@ -7767,11 +7781,12 @@ int main(int argc, char** argv) {
         GpuStage& st = *stages[i];
         const strata::core::OnDevice on(st.dev);
         void* sbuf_s = nullptr;
-        if (cudaMalloc(&sbuf_s, strata::core::session_bytes(g, o.max_context, K, st.lb, st.le)) != cudaSuccess ||
+        if (strata::core::sleep_pool::alloc(&sbuf_s, strata::core::session_bytes(g, o.max_context, K, st.lb, st.le), strata::core::sleep_pool::Policy::Keep) != cudaSuccess ||   // serveur-ia: sleep (was cudaMalloc)
             strata::core::session_init(g, o.max_context, K, sbuf_s, st.ss, st.lb, st.le) == 0) {
             std::fprintf(stderr, "strata generate: layer split, CUDA%d: the session state failed\n", st.dev);
             return 1;
         }
+        sleep_note_session(st.ss, g);   // serveur-ia: sleep
         const bool last = i + 1 == stages.size();
         const strata::core::WeightRef* wo_s = st.wt.find("output.weight");
         if (wo_s == nullptr ||
@@ -8073,9 +8088,9 @@ int main(int argc, char** argv) {
             for (int b = 0; b < fit; ++b) {
                 auto u = std::make_unique<strata::core::SessionState>();
                 void* buf = nullptr;
-                if (cudaMalloc(&buf, bytes) != cudaSuccess || strata::core::session_init(g, o.max_context, K, buf, *u, lo, hi) == 0) {
+                if (strata::core::sleep_pool::alloc(&buf, bytes, strata::core::sleep_pool::Policy::Keep) != cudaSuccess || strata::core::session_init(g, o.max_context, K, buf, *u, lo, hi) == 0) {   // serveur-ia: sleep (was cudaMalloc)
                     cudaGetLastError();
-                    if (buf != nullptr) cudaFree(buf);
+                    if (buf != nullptr) strata::core::sleep_pool::release(buf);   // serveur-ia: sleep (was cudaFree)
                     size_t fb = 0, tb = 0;
                     cudaMemGetInfo(&fb, &tb);
                     std::fprintf(stderr, "strata generate: WARNING: --batch %d: slot %d's session does not fit on CUDA%d "
@@ -8085,6 +8100,7 @@ int main(int argc, char** argv) {
                     break;
                 }
                 strata::core::session_zero(*u, g, nullptr, nullptr);
+                sleep_note_session(*u, g);   // serveur-ia: sleep
                 bslot_ss[k].push_back(std::move(u));
             }
             cudaDeviceSynchronize();
@@ -18399,6 +18415,137 @@ int main(int argc, char** argv) {
                 if (!pump(false)) return false;
             return pmtp_settle();
         };
+        // ---- serveur-ia: sleep: SLEEP / WAKE, between requests like VRAM (strata/core/sleep_pool.hpp).  SLEEP copies the weights (the
+        // arenas, the dense matrices, the head, the draft layer, the sessions' state but not their K/V pools) to host RAM and gives every
+        // big device region back to the driver.  WAKE maps them again at the SAME addresses, so the captured graphs and every stored
+        // pointer stay valid, puts the bytes back, refills each expert cache with the experts it held from the host source, and
+        // starts the conversation caches over: the K/V is gone, the next request reads its prompt from token 0.
+        bool sleep_refill_pending = false;   // WAKE has the memory back but not the experts yet: still asleep for the requests
+        auto sleep_is_on = [&] { return strata::core::sleep_pool::asleep() || sleep_refill_pending; };
+        auto sleep_sync_devices = [&](std::string& e) -> bool {
+            std::vector<int> devs{primary_device};
+            for (auto& st : stages) devs.push_back(st->dev);
+            for (const int d : devs) {
+                const strata::core::OnDevice on(d);
+                if (cudaDeviceSynchronize() != cudaSuccess) {
+                    e = "CUDA" + std::to_string(d) + ": " + cudaGetErrorString(cudaGetLastError());
+                    return false;
+                }
+            }
+            return true;
+        };
+        auto sleep_command = [&](std::string& e, std::string& done) -> bool {
+            namespace sp = strata::core::sleep_pool;
+            const size_t n_cards = 1 + stages.size();
+            if (sleep_is_on()) {   // asleep already: the same answer, nothing freed
+                std::string z;
+                for (size_t i = 0; i < n_cards; ++i) z += i == 0 ? "0" : ",0";
+                done = "SLEEP OK freed_mib=" + z + " host_mib=0 ms=0";
+                return true;
+            }
+            if (!sp::enabled()) {
+                e = "sleep is off (STRATA_SLEEP=0, or this GPU or driver has no virtual memory management)";
+                return false;
+            }
+            bool odd = xcache.segmented() || xcache.sealed() || kvg.on || peer.valid() || src.complement_ready();
+            for (auto& st : stages) odd = odd || st->cache.segmented() || st->cache.sealed();
+            for (const int r : o.expert_cache_remote) odd = odd || r > 0;
+            if (odd) {
+                e = "not with --vram-elastic, --kv-grow, --peer-device, --expert-cache-remote, STRATA_EXPERT_NIBBLE or the resident low-RAM mode";
+                return false;
+            }
+            if (batch_on() || (piped && pipe_inflight())) { e = "batch slots are decoding"; return false; }
+            for (const PfPart& p : pf_parts)
+                if (!p.lent.empty()) { e = "a prompt's loan is still out"; return false; }
+            if (!ver.wait_commit(e)) return false;
+            for (auto& st : stages) {
+                const strata::core::OnDevice on(st->dev);
+                if (!st->ver.wait_commit(e)) return false;
+            }
+            adapt_quiesce();                                  // the adaptive tier's swaps in flight land first (async too)
+            strata::core::conversation_park_join();           // STRATA_PARK_ASYNC: a park still copying the K/V
+            strata::core::conversation_checkpoint_join();     // STRATA_CKPT_ASYNC: a checkpoint still copying the GDN state
+            (void) strata::core::conversation_park_vram_release_all();   // STRATA_PARK_VRAM_MIB slots (0 and untouched when unset)
+            if (!sleep_sync_devices(e)) return false;
+            const uint64_t need = sp::host_bytes_needed();
+            if (const auto avail = strata::core::available_host_bytes(); avail && *avail < need + (uint64_t(1) << 30)) {
+                e = "not enough free RAM for the weights' copy: " + std::to_string(need >> 20) + " MiB needed, " +
+                    std::to_string(*avail >> 20) + " MiB free";
+                return false;
+            }
+            const auto t0 = Clock::now();
+            sp::Report rep;
+            if (!sp::sleep_all(e, rep)) return false;
+            const long long ms = (long long) std::chrono::duration<double, std::milli>(Clock::now() - t0).count();
+            std::string freed;
+            for (const auto& [dev, mib] : rep.freed_mib) freed += (freed.empty() ? "" : ",") + std::to_string(mib);
+            std::fprintf(stderr, "strata serve: SLEEP: %d regions given back (freed MiB per card %s), %llu MiB copied to host RAM, in %lld ms\n",
+                         rep.regions, freed.c_str(), (unsigned long long) (rep.host_bytes >> 20), ms);
+            done = "SLEEP OK freed_mib=" + freed + " host_mib=" + std::to_string(rep.host_bytes >> 20) + " ms=" + std::to_string(ms);
+            return true;
+        };
+        auto wake_command = [&](std::string& e, std::string& done) -> bool {
+            namespace sp = strata::core::sleep_pool;
+            if (!sleep_is_on()) { done = "WAKE OK ms=0"; return true; }   // awake already
+            const auto t0 = Clock::now();
+            if (sp::asleep()) {
+                sp::Report rep;
+                if (!sp::wake_all(e, rep)) return false;   // what was mapped stays mapped: a second WAKE goes on from there
+                sleep_refill_pending = true;
+            }
+            // the expert caches: every slot the residency table names gets its expert back from the host source (the same copy
+            // as the loan's refill), each card's copies queued first and waited for after
+            struct Card { strata::core::ExpertCache* c; int dev; int64_t lo, hi; int32_t first_slot = -1; const uint8_t* first_blob = nullptr; int64_t first_bytes = 0; };
+            std::vector<Card> cards;
+            cards.push_back({&xcache, primary_device, 0, stages.empty() ? (int64_t) g.n_layers : stages.front()->lb});
+            for (auto& st : stages) cards.push_back({&st->cache, st->dev, st->lb, st->le});
+            int64_t refilled = 0;
+            for (Card& cd : cards) {
+                if (!cd.c->valid()) continue;
+                const strata::core::OnDevice on(cd.dev);
+                for (int64_t l = cd.lo; l < cd.hi; ++l)
+                    for (int64_t x = 0; x < g.n_expert; ++x) {
+                        const int32_t slot = cd.c->slot_of(l, x);
+                        if (slot == strata::core::kNotResident) continue;
+                        const uint8_t* b = srcp->blob_stable(l, x);
+                        const int64_t nb = (int64_t) strata::kernels::cpu::expert_layout().blob_bytes(l);
+                        if (b == nullptr || !cd.c->fill_slot_queued(slot, b, e, nb)) {
+                            e = "refilling CUDA" + std::to_string(cd.dev) + "'s expert cache failed" + (e.empty() ? "" : ": " + e);
+                            return false;
+                        }
+                        srcp->note_async_read(b, nullptr);
+                        if (cd.first_blob == nullptr) { cd.first_slot = slot; cd.first_blob = b; cd.first_bytes = nb; }
+                        ++refilled;
+                    }
+            }
+            for (Card& cd : cards) {
+                if (!cd.c->valid()) continue;
+                const strata::core::OnDevice on(cd.dev);
+                if (!cd.c->sync_queued(e) ||
+                    (cd.first_blob != nullptr && !cd.c->verify_slot(cd.first_slot, cd.first_blob, e, cd.first_bytes))) {
+                    e = "refilling CUDA" + std::to_string(cd.dev) + "'s expert cache failed: " + e;
+                    return false;
+                }
+            }
+            sleep_refill_pending = false;
+            // the K/V is gone: no conversation, checkpoint, parked image or idle slot may be continued (as after non-finite logits, #879)
+            live.clear();
+            live_imgs.clear();
+            live_ok = false;
+            checks.clear();
+            tail_ckpt_len = -1;
+            (void) (conversations.clear() + spill_clear());
+            for (BSlot& sl : bs) {
+                sl.cached = false;
+                sl.partial = false;
+                sl.checks.clear();
+            }
+            const long long ms = (long long) std::chrono::duration<double, std::milli>(Clock::now() - t0).count();
+            std::fprintf(stderr, "strata serve: WAKE: the regions are back, %lld experts refilled, the conversation caches cleared, in %lld ms\n",
+                         (long long) refilled, ms);
+            done = "WAKE OK ms=" + std::to_string(ms);
+            return true;
+        };
         for (;;) {
             line_drain_ms = 0.0;
             strata::core::manifest::instance().flush_if_dirty("request");   // STRATA_MANIFEST: what the last request added (a no-op when off)
@@ -18460,6 +18607,23 @@ int main(int argc, char** argv) {
                 if (trace && piped)
                     std::fprintf(stderr, "strata trace: BYIELD dropped, %d groups in flight\n",
                                  (int) std::count_if(pg.begin(), pg.end(), [](const PGroup& G) { return G.inflight; }));
+                continue;
+            }
+            if (line == "SLEEP" || line == "WAKE") {   // serveur-ia: sleep: between requests, not a request
+                std::string serr, sdone;
+                const bool is_sleep = line[0] == 'S';
+                if (is_sleep ? sleep_command(serr, sdone) : wake_command(serr, sdone)) {
+                    std::printf("%s\n", sdone.c_str());
+                } else {
+                    for (char& ch : serr) if (ch == '\n' || ch == '\r') ch = ' ';
+                    std::printf("%s ERR %s\n", is_sleep ? "SLEEP" : "WAKE", serr.c_str());
+                }
+                std::fflush(stdout);
+                continue;
+            }
+            if (line != "QUIT" && sleep_is_on()) {   // serveur-ia: sleep: no request runs on a card that is not there
+                std::printf("ERR asleep: the engine is asleep (the model is out of the GPUs): send WAKE first\n");
+                std::fflush(stdout);
                 continue;
             }
             if (line.rfind("VRAM", 0) == 0) {   // #533 (above): between requests, not a request
@@ -25558,8 +25722,8 @@ int main(int argc, char** argv) {
     cudaFree(d_logits);
     cudaFree(d_emb);
     cudaFree(d_parts);
-    cudaFree(sbuf);
-    cudaFree(arena);
+    strata::core::sleep_pool::release(sbuf);   // serveur-ia: sleep (was cudaFree)
+    strata::core::sleep_pool::release(arena);   // serveur-ia: sleep (was cudaFree)
     return 0;
 }
 

@@ -48,6 +48,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <utility>   // serveur-ia: sleep
+#include <vector>    // serveur-ia: sleep
 
 namespace strata::core {
 
@@ -340,6 +342,9 @@ void qsa_kv_resolve(const QsaState& st, const ModelGeometry& g, const int32_t* i
 /// Zeroes the pools AND the indexer, so a fresh sequence matches the reference's own `zeros()`.  The KV pool
 /// matters even for cells that are never attended, because `kv_gather` reads whatever the selection names.
 void qsa_state_zero(const QsaState& st, const ModelGeometry& g, void* stream);
+// serveur-ia: sleep.  The K/V pool ranges (device address, bytes) that qsa_state_zero clears - the bulk of a session's arena,
+// rewritten from zero for every new conversation, so SLEEP need not copy them.  None for an elastic state (its pools are not in the arena).
+void qsa_state_kv_ranges(const QsaState& st, const ModelGeometry& g, std::vector<std::pair<void*, size_t>>& out);
 
 // ================================ PER-STAGE TIMING, DEBUG ONLY ================================
 //

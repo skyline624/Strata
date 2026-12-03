@@ -105,8 +105,26 @@ def main(argv=None) -> int:
         values = {"engineDir": str(Path(__file__).resolve().parents[2]), "modelsDir": a.models_dir, "dataDir": data}
         rendered = Path(data) / "config" / f"{a.engine_id or "strata"}.json"
         args += ["--config", render_config(a.config, str(rendered), values, os.environ.get("CUDA_VISIBLE_DEVICES"))]
-    return run_hosted(lambda: server.main(args + rest, lifecycle_event=lifecycle), socket_path=a.socket, engine_id=a.engine_id,
-                      version=VERSION, bridge=bridge, state=state)
+    def suspend() -> None:                          # serveur-ia: sleep (any error: the brain ends the engine and starts another)
+        svc = bridge.svc
+        if svc is None or not svc.loaded():
+            raise RuntimeError("the engine is not running")
+        svc.sleep()
+
+    def resume() -> None:
+        svc = bridge.svc
+        if svc is None:
+            raise RuntimeError("the engine is not running")
+        svc.wake()
+
+    try:
+        from engine_memory import standby_socket
+    except ImportError:                             # an SDK without the helper: no standby, the brain restarts as before
+        return run_hosted(lambda: server.main(args + rest, lifecycle_event=lifecycle), socket_path=a.socket,
+                          engine_id=a.engine_id, version=VERSION, bridge=bridge, state=state)
+    with standby_socket(a.socket, suspend, resume):
+        return run_hosted(lambda: server.main(args + rest, lifecycle_event=lifecycle), socket_path=a.socket, engine_id=a.engine_id,
+                          version=VERSION, bridge=bridge, state=state)
 
 
 if __name__ == "__main__":

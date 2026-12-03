@@ -7,6 +7,7 @@
 #include "strata/core/coupled_draft.hpp"
 #include "strata/core/spec_prob.hpp"
 #include "strata/core/on_device.hpp"
+#include "strata/core/sleep_pool.hpp"   // serveur-ia: sleep
 #include "strata/core/progress.hpp"
 
 #include "strata/core/native_head.hpp"
@@ -244,12 +245,12 @@ MtpDrafter::~MtpDrafter() {
     if (owns_weights_ && dense_) {
         for (const auto& t : tensors_)   // the STRATA_MTP_Q8_SM60 registrations first (a no-op for the rest)
             if (t.kind == "q8_0") strata::kernels::native_q8_0_sm60_release(dense_ + t.off);
-        cudaFree(dense_);
+        strata::core::sleep_pool::release(dense_);   // serveur-ia: sleep (was cudaFree)
     }
-    if (owns_weights_ && experts_) cudaFree(experts_);
+    if (owns_weights_ && experts_) strata::core::sleep_pool::release(experts_);   // serveur-ia: sleep (was cudaFree)
     if (experts_host_) cudaFreeHost(experts_host_);   // the prompt room's host snapshot (the device copy never left)
-    if (state_arena_) cudaFree(state_arena_);
-    if (arena_) cudaFree(arena_);
+    if (state_arena_) strata::core::sleep_pool::release(state_arena_);   // serveur-ia: sleep (was cudaFree)
+    if (arena_) strata::core::sleep_pool::release(arena_);   // serveur-ia: sleep (was cudaFree)
     if (head_logits_) cudaFree(head_logits_);
     if (owns_draft_head_ && dhead_) {
         strata::kernels::native_q6_k_unpack(dhead_);
@@ -394,7 +395,7 @@ bool MtpDrafter::load(const std::string& rt_dir, const ModelGeometry& g, Session
         }
         std::vector<uint8_t> blob;
         if (!read_file(rt_dir + "/dense.bin", blob)) { err = "mtp: cannot read dense.bin"; return false; }
-        const cudaError_t alloc = cudaMalloc((void**) &dense_, blob.size());
+        const cudaError_t alloc = strata::core::sleep_pool::alloc((void**) &dense_, blob.size(), strata::core::sleep_pool::Policy::Keep);   // serveur-ia: sleep (was cudaMalloc)
         if (alloc != cudaSuccess) {
             size_t free_bytes = 0, total_bytes = 0;
             const cudaError_t info = cudaMemGetInfo(&free_bytes, &total_bytes);
@@ -470,7 +471,7 @@ bool MtpDrafter::load(const std::string& rt_dir, const ModelGeometry& g, Session
             FILE* f;
             ~Closer() { if (f != nullptr) std::fclose(f); }
         } closer{f};
-        if (cudaMalloc((void**) &experts_, bytes) != cudaSuccess) { err = "mtp: the 512 experts do not fit in VRAM"; return false; }
+        if (strata::core::sleep_pool::alloc((void**) &experts_, bytes, strata::core::sleep_pool::Policy::Keep) != cudaSuccess) { err = "mtp: the 512 experts do not fit in VRAM"; return false; }   // serveur-ia: sleep (was cudaMalloc)
 #if !defined(_WIN32)
         strata::platform::advise_willneed(fileno(f), 0, bytes);
 #endif
@@ -522,16 +523,16 @@ bool MtpDrafter::load(const std::string& rt_dir, const ModelGeometry& g, Session
     qsa_set_kv_hybrid(false);
     if (kv_hybrid_was) qsa_set_kv_int8(true);   // the drafter under --kv k8v4: plain INT8
     uint64_t sb = qsa_state_bytes(g, max_cells, false, ring);
-    if (cudaMalloc(&state_arena_, sb) != cudaSuccess) { err = "mtp: the K/V state does not fit"; return false; }
+    if (strata::core::sleep_pool::alloc(&state_arena_, sb, strata::core::sleep_pool::Policy::Keep) != cudaSuccess) { err = "mtp: the K/V state does not fit"; return false; }   // serveur-ia: sleep (was cudaMalloc; Keep: the ring's page table is not zero)
     if (qsa_state_init(g, max_cells, state_arena_, st_, &ss.qsa_states[ss.qsa_primary()], ring) == 0) {
         if (st_.kv_mode == 0) { err = "mtp: state init failed"; return false; }
         std::fprintf(stderr, "strata mtp: no pinned RAM left for the draft layer's K/V copy; keeping it in VRAM\n");
         cudaGetLastError();
-        cudaFree(state_arena_);
+        strata::core::sleep_pool::release(state_arena_);   // serveur-ia: sleep (was cudaFree)
         st_ = QsaState{};
         ring = -1;   // fully resident
         sb = qsa_state_bytes(g, max_cells, false, ring);
-        if (cudaMalloc(&state_arena_, sb) != cudaSuccess) { err = "mtp: the K/V state does not fit"; return false; }
+        if (strata::core::sleep_pool::alloc(&state_arena_, sb, strata::core::sleep_pool::Policy::Keep) != cudaSuccess) { err = "mtp: the K/V state does not fit"; return false; }   // serveur-ia: sleep (was cudaMalloc)
         if (qsa_state_init(g, max_cells, state_arena_, st_, &ss.qsa_states[ss.qsa_primary()], ring) == 0) { err = "mtp: state init failed"; return false; }
     }
     qsa_set_kv_int8(kv_int8_was);
@@ -598,7 +599,7 @@ bool MtpDrafter::load(const std::string& rt_dir, const ModelGeometry& g, Session
     };
     Bump count;
     carve(count);
-    if (cudaMalloc(&arena_, count.used) != cudaSuccess) { err = "mtp: buffers do not fit"; return false; }
+    if (strata::core::sleep_pool::alloc(&arena_, count.used, strata::core::sleep_pool::Policy::Keep) != cudaSuccess) { err = "mtp: buffers do not fit"; return false; }   // serveur-ia: sleep (was cudaMalloc; Keep: ident_ and the GR workspace are initialized here)
     cudaMemset(arena_, 0, count.used);
     Bump real;
     real.base = (uint8_t*) arena_;

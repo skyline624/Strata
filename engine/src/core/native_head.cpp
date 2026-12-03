@@ -7,6 +7,7 @@
 #include "strata/kernels/verify_kernels.hpp"
 #include "strata/kernels/vhead_bitplane.hpp"
 #include "strata/platform/memory.hpp"
+#include "strata/core/sleep_pool.hpp"   // serveur-ia: sleep
 
 #include <cuda_runtime.h>
 #include <algorithm>
@@ -70,14 +71,14 @@ void NativeHead::unload() {
         if (weights_) strata::kernels::native_q8_0_sm60_release(weights_);
         if (scratch_) cudaFree(scratch_);
         if (host_) cudaFreeHost(host_);   // the mapped-host fallback (weights_ is its device alias)
-        else if (weights_) cudaFree(weights_);
+        else if (weights_) strata::core::sleep_pool::release(weights_);   // serveur-ia: sleep (was cudaFree)
         (void) cudaGetLastError();
     } else {
         if (weights_) strata::kernels::native_q6_k_unpack(weights_);
         if (weights_) strata::kernels::native_q8_0_sm60_release(weights_);
         if (scratch_) cudaFree(scratch_);
         if (host_) cudaFreeHost(host_);
-        else if (weights_) cudaFree(weights_);
+        else if (weights_) strata::core::sleep_pool::release(weights_);   // serveur-ia: sleep (was cudaFree)
     }
     scratch_ = nullptr;
     weights_ = nullptr;
@@ -219,7 +220,7 @@ bool NativeHead::load(const std::vector<std::string>& shards, int64_t n_in, int6
         // spill whole; every logits row then reads it over PCIe (about 18 ms per row at 28 GB/s), so decode is slower, but the start works.  Taken only when the
         // allocation in VRAM fails (or STRATA_HEAD_HOST=1 asks for it); the GEMV kernels read the same pointer either way.  Q5_K and the plain MMVQ types: the
         // repacked Q6_K / SM60 layouts rewrite the weights in place and stay in VRAM.
-        cudaError_t status = ask_host ? cudaErrorMemoryAllocation : cudaMalloc(&weights, bytes);
+        cudaError_t status = ask_host ? cudaErrorMemoryAllocation : strata::core::sleep_pool::alloc(&weights, bytes, strata::core::sleep_pool::Policy::Keep);   // serveur-ia: sleep (was cudaMalloc)
         bool discrete = false;
         { int d = 0; cudaDeviceProp pr{}; if (cudaGetDevice(&d) == cudaSuccess && cudaGetDeviceProperties(&pr, d) == cudaSuccess) discrete = strata::spill_allowed(strata::kSpillMetalBuild, pr.integrated != 0); else (void) cudaGetLastError(); }
         if (status != cudaSuccess && discrete && std::getenv("STRATA_HEAD_HOST_OFF") == nullptr && !strata::kernels::native_q6_k_packed_enabled()) {
@@ -247,7 +248,7 @@ bool NativeHead::load(const std::vector<std::string>& shards, int64_t n_in, int6
             if (host) cudaFreeHost(host);
             weights = host ? nullptr : weights;
             if (scratch) cudaFree(scratch);
-            if (weights) cudaFree(weights);
+            if (weights) strata::core::sleep_pool::release(weights);   // serveur-ia: sleep (was cudaFree)
             err = std::string("native head upload: ") + cudaGetErrorString(status);
             return false;
         }
@@ -311,7 +312,7 @@ bool NativeHead::to_host(std::string& err) {
         err = "native head: the head could not be moved to host memory";
         return false;
     }
-    cudaFree(weights_);
+    strata::core::sleep_pool::release(weights_);   // serveur-ia: sleep (was cudaFree)
     weights_ = dp;
     host_ = hp;
     return true;

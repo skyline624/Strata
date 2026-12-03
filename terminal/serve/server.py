@@ -1411,6 +1411,48 @@ class StrataEngine:
             if time.time() > deadline:
                 raise EngineDied("the engine did not answer the VRAM command")
 
+    # serveur-ia: sleep
+    def sleep(self, timeout: float = 120.0) -> dict:
+        """`SLEEP` between requests (the caller holds the service's FIFO): the engine copies its non-expert weights to host
+        RAM and gives its GPU memory back, keeping the process and its virtual addresses.  -> {"freed_mib": [..], "host_mib", "ms"};
+        ValueError with the engine's reason when it refuses, EngineDied when it ended."""
+        with self._exclusive_control():
+            return self._sleep_cmd("SLEEP", timeout)
+
+    # serveur-ia: sleep
+    def wake(self, timeout: float = 120.0) -> dict:
+        """`WAKE`: the weights come back to the GPU at the same addresses, the KV starts empty.  -> {"ms"}."""
+        with self._exclusive_control():
+            return self._sleep_cmd("WAKE", timeout)
+
+    # serveur-ia: sleep
+    def _sleep_cmd(self, cmd: str, timeout: float) -> dict:
+        """Send SLEEP or WAKE and read its one answer line (`<CMD> OK k=v,... ` or `<CMD> ERR <reason>`) from the same lines VRAM reads."""
+        if not self.alive():
+            raise EngineDied("the engine is not running")
+        self.proc.stdin.write(cmd + "\n")
+        self.proc.stdin.flush()
+        deadline = time.time() + timeout
+        while True:
+            try:
+                line = self.lines.get(timeout=max(0.1, deadline - time.time()))
+            except queue.Empty:
+                raise EngineDied(f"the engine did not answer the {cmd} command") from None
+            if line is None:
+                raise EngineDied("the engine ended")
+            line = line.strip()
+            if line.startswith(cmd + " ERR") or line.startswith("ERR"):
+                raise ValueError(line.split(None, 2)[-1] if line.count(" ") else f"the engine refused the {cmd} command")
+            if line.startswith(cmd + " OK"):
+                out = {}
+                for kv in line.split()[2:]:
+                    k, _, v = kv.partition("=")
+                    out[k] = ([int(x) for x in v.split(",") if x.lstrip("-").isdigit()] if k == "freed_mib"
+                              else int(v) if v.lstrip("-").isdigit() else v)
+                return out
+            if time.time() > deadline:
+                raise EngineDied(f"the engine did not answer the {cmd} command")
+
     def pen_from_key(self, orig_len: int, prompt_len: int) -> str:
         """` pen_from=N` for a leg that continues a request (prompt + what it generated): where the reply began, Strata's penalty window start. The all-cards split engine
         (sFNX) and Hy4-Flash (`strata-hy4`) refuse the key (GEN: unknown/unsupported key pen_from): it is not sent."""
@@ -5070,6 +5112,11 @@ class Service:
     def ensure_loaded(self):
         """Start the engine if it is not running (unloaded, or it died - issue #27), after the before_load hook and
         the free-VRAM check.  The caller holds self.fifo."""
+        if self._asleep():                               # serveur-ia: sleep (a request wakes it first: it never fails on sleep)
+            self._wake_locked(background_vision=False)
+        t = self._vision_wake
+        if t is not None and t.is_alive():               # the encoder is restarting after a wake: wait for it, do not start it twice
+            t.join()
         if self.loaded() and not self._vision_down():
             return
         hook_failed = None
@@ -5216,7 +5263,7 @@ class Service:
         """POST /load and every generation request: start the engine now if it is unloaded (raises GpuBusy)."""
         # a request is on its way: the idle thread must not unload between this and the request's own start
         self.last_request_at = time.time()
-        if self.loaded() and not self._vision_down():
+        if self.loaded() and not self._vision_down() and not self.sleeping:   # serveur-ia: sleep
             return
         trace = getattr(self.request_trace, "record", None)
         waiting = time.perf_counter()
@@ -5292,6 +5339,7 @@ class Service:
             if idle_for is not None and time.time() - (self.last_request_at or self.started_at) < idle_for:
                 return "busy"
             self.engine.unload()
+            self.sleeping = False                               # serveur-ia: sleep (a sleeping engine is ended like any other)
             if self.vision is not None and hasattr(self.vision, "unload"):
                 self.vision.unload()
             self.vision_held = False
@@ -5300,6 +5348,70 @@ class Service:
             return "unloaded"
         finally:
             self.fifo.release()
+
+    sleeping = False                                     # serveur-ia: sleep (the engine process runs, its weights are in host RAM)
+    _vision_wake = None
+
+    def _asleep(self) -> bool:
+        if self.sleeping and not self.loaded():             # the engine died or was ended while asleep
+            self.sleeping = False
+        return self.sleeping
+
+    def sleep(self) -> dict:
+        """POST /v1/sleep: the weights leave the GPU for host RAM (the engine keeps its process), the encoder ends.  Between
+        requests only ("busy" otherwise).  Any failure raises: the caller (the brain) then ends the engine and starts it again."""
+        if not hasattr(self.engine, "sleep"):
+            raise ValueError("this engine cannot sleep")
+        if not self.fifo.acquire(blocking=False):
+            raise ModelBusy("a request is running or queued")
+        try:
+            if self._asleep():
+                return {"status": "asleep"}
+            if not self.engine.alive():
+                raise EngineDied("the engine is not running")
+            with self.status_lock:
+                if self.status.get("busy") or self.status.get("queued"):
+                    raise ModelBusy("a request is running or queued")
+            if self.vision is not None and hasattr(self.vision, "unload"):
+                self.vision.unload()
+                self.vision_held = False
+            out = self.engine.sleep()                       # on failure the encoder stays down: the next request starts it again
+            self.sleeping = True
+            print(f"[strata] asleep: {out}", flush=True)
+            return {"status": "asleep", **out}
+        finally:
+            self.fifo.release()
+
+    def _wake_locked(self, background_vision: bool) -> dict:
+        """The caller holds the fifo.  An engine that cannot wake is ended (QUIT works on it) so that the next request starts a fresh one."""
+        try:
+            out = self.engine.wake()
+        except Exception:
+            self.sleeping = False
+            try:
+                self.engine.unload()
+            except Exception as e:                           # noqa: BLE001 - the original error is the one to report
+                print(f"[strata] the engine that failed to wake could not be ended: {e}", flush=True)
+            raise
+        self.sleeping = False
+        if self.vision is not None and hasattr(self.vision, "restart"):
+            def start_vision():
+                try:
+                    self.vision.restart()
+                except Exception as e:                       # noqa: BLE001 - a request that needs it starts it again (_vision_down)
+                    print(f"[strata] the vision encoder did not restart after the wake: {e}", flush=True)
+            if background_vision:
+                self._vision_wake = threading.Thread(target=start_vision, daemon=True)
+                self._vision_wake.start()
+        print(f"[strata] awake: {out}", flush=True)
+        return {"status": "awake", **out}
+
+    def wake(self) -> dict:
+        """POST /v1/wake: the weights come back to the GPU; the encoder restarts in the background."""
+        with self.fifo:
+            if not self._asleep():
+                return {"status": "awake"}
+            return self._wake_locked(background_vision=True)
 
     def start_idle_unload(self):
         if not self.idle_unload_s or not hasattr(self.engine, "unload"):
@@ -5310,7 +5422,8 @@ class Service:
             while True:
                 time.sleep(max(1.0, min(30.0, self.idle_unload_s / 4)))
                 try:
-                    self.unload(idle_for=self.idle_unload_s)
+                    if not self._asleep():                  # serveur-ia: sleep (the scheduler wakes or ends a sleeper itself)
+                        self.unload(idle_for=self.idle_unload_s)
                 except EngineStuck as e:                # tried again at the next turn; the thread keeps running
                     print(f"[strata] idle unload: {e}", flush=True)
         threading.Thread(target=loop, daemon=True).start()
@@ -5579,6 +5692,7 @@ class Service:
         return {
             "service": "strata", "model": self.model,
             "loaded": self.loaded(), "auto_load": hasattr(self.engine, "restart"),
+            "sleeping": self._asleep(),                      # serveur-ia: sleep
             "structured_output": {"formats": ["json_object", "json_schema"], "method": "prompt_and_validate",
                                   "constrained_decoding": False, "stream_buffered": True},
             "engine": (getattr(self.engine, "info", {}) or {}).get("version"),
@@ -6287,7 +6401,7 @@ class Service:
                     # loaded engine has nothing to start, so it does not wait for the fifo at all
                     if not par:
                         self.ensure_loaded()
-                    elif not (self.loaded() and not self._vision_down()):
+                    elif self.sleeping or not (self.loaded() and not self._vision_down()):   # serveur-ia: sleep
                         with self._inference_fifo(deadline, cancel):
                             self.ensure_loaded()
                     with self.status_lock:
@@ -8035,6 +8149,16 @@ def make_handler(svc: Service):
                 if path.startswith("/v1/responses/"):        # retrieve/delete/cancel/compact: nothing is stored
                     self._json(404, responses_error_body("this server keeps no responses (stateless); send the "
                                                          "whole conversation to POST /v1/responses", code="not_found"))
+                    return
+                if path in ("/v1/sleep", "/v1/wake"):       # serveur-ia: sleep
+                    if not self._own_page("the model can sleep or wake"):
+                        return
+                    try:
+                        result = svc.sleep() if path == "/v1/sleep" else svc.wake()
+                    except EngineDied as e:
+                        self._json(503, {"error": {"type": "server_error", "message": str(e)}})
+                        return
+                    self._json(200, {**result, **svc.v1_status()})
                     return
                 if path in ("/v1/load", "/v1/unload"):
                     if not self._own_page("the model can be loaded or unloaded"):

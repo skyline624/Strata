@@ -43,6 +43,29 @@ CUDA_VISIBLE_DEVICES=0,1 ../.venv/bin/python -m serve.grpc_adapter --socket /tmp
 
 Game profile: `--config $PWD/../config/ista-iq3_s.game.json`.
 
+## Sleep (standby)
+
+When another engine needs the GPUs, the brain puts Strata to sleep instead of ending it (`supportsStandby: true`); the next
+request wakes it in seconds instead of a full restart. The adapter opens the brain's standby socket (`<socket>.memory`,
+`engine_memory.standby_socket`; the artifact build copies `engine_memory.py` into `terminal/`). `sleep`/`wake` call
+`Service.sleep()`/`Service.wake()`, also reachable as `POST /v1/sleep` and `POST /v1/wake`; `GET /v1/status` has `sleeping`.
+
+- Engine stdin protocol: `SLEEP` answers `SLEEP OK freed_mib=<a>,<b> host_mib=<n> ms=<t>` or `SLEEP ERR <reason>`; `WAKE`
+  answers `WAKE OK ms=<t>` or `WAKE ERR <reason>`. Both are idempotent. While asleep, GEN/BGEN/VRAM answer an error containing `asleep`.
+- Copied to host RAM at SLEEP and back at WAKE: non-expert weights (pack arenas, dense matrices, output head, MTP). Experts
+  are not copied (their host source stays resident; the cache is refilled at WAKE). Dropped and zeroed at WAKE: KV, session,
+  prefill scratch, MTP snapshots. Virtual addresses do not change (driver VMM unmap/remap), so CUDA graphs and pointers stay valid.
+- The vision encoder (`strata-vision`) is ended at SLEEP and restarted in the background after WAKE.
+- A generation request that arrives while asleep wakes the engine first. The idle unload skips a sleeping engine; `/v1/unload`
+  still ends it.
+- Failure: any error on sleep or wake makes the socket answer `ERROR`; the brain then ends the engine and starts a new one (the
+  previous behaviour). A wake that fails ends the engine process itself.
+- Measured 2026-12-03 (2x RTX 3090, ista-iq3_s, standalone server): awake 22545 / 22478 MiB per card (vision encoder included),
+  asleep 906 / 1142 MiB; SLEEP 5.7-10 s (`host_mib` 8243, RSS +8.2 GiB); WAKE 3.6 s; a chat sent while asleep answers its
+  first token in 5.4 s; decode unchanged after wake (71-84 tok/s on the same prompt, 73-78 with `STRATA_SLEEP=0`).
+  Manifest: `standbyResidentVramMibPerGpu: 1280`, `standbyHostRamMib: 9216`.
+- `STRATA_SLEEP=0` turns the VMM pool off (allocations are plain `cudaMalloc`, SLEEP refuses).
+
 ## Historical measurements (engine 0.1.58, 2x RTX 3090, 2026-11-16)
 
 The current 0.1.70 build has not yet been measured.
