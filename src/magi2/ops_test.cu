@@ -13,6 +13,11 @@
 //                           [--host-only 1]   (the CFG + sampler glue alone, on the goldens' velocities: no GPU, no weights)
 //   strata-magi2 bench-step <index.json> [--tokens N] [--video T,H,W] [--audio A] [--uncond-text U] [--steps S] [--layers a..b] [--gpus 0,1] [--block B] [--ring R]
 //                           [--read-block-mib M] [--read-threads T] [--timing 0|1] [--budget-mib M]   (J5: layers streamed from the disk, CFG on two cards; budget 20000)
+//   strata-magi2 generate   <index.json> <embeddings.safetensors> --out <latents.safetensors> [--seed 42] [--steps 100] [--width 896] [--height 512] [--seconds 10]
+//                           [--gpus 0,1] [--block B] [--ring R] [--read-block-mib M] [--read-threads T] [--timing 0|1] [--budget-mib M]
+//                           [--prepare-only <inputs.safetensors>]   (J6: the whole preview clip, no refiner; the latents' noise and the coordinates alone, no CUDA call)
+//                           embeddings: `cond` [Lc, 5120], `uncond` [Lu, 5120] (bf16 or fp32), optional `lens` [2] (tools/magi2_run/text_encoder.py).
+//                           out: `video` [48, T, H, W] and `audio` [A, 64], fp32, the latents of the last step (what decode.py reads).
 //
 // Every command allocates through magi2::k::Dev, which refuses to go past --budget-mib (default 900): the GPUs are shared.
 // test-mlp / test-moe read, next to the J0 goldens, `j2_<policy>.safetensors` (tools/magi2_ref/make_goldens_j2.py): the input of the MLP
@@ -1874,7 +1879,9 @@ struct StepRun {
     Opts o;
     std::vector<int> layers;
     int steps = 1, ngpu = 2, dev[2] = {0, 1}, blk = 4096, t_idx = 0;
-    bool full = true, test = false, timing = true;
+    int sched = 100;   // length of the sampler's schedule (bench-step and test-step run the first steps of the 100-step one; generate runs a whole schedule of `steps`)
+    bool full = true, test = false, timing = true, gen = false;   // gen: print the progress of the clip after each step
+    std::chrono::steady_clock::time_point t_run;
     Branch br[2];
     LayerRing* ring = nullptr;
     std::vector<float> xv, xa;   // the sampler state in token layout: video [nv, 48], audio [na, 64]
@@ -1940,6 +1947,13 @@ void step_host(StepRun& R) {
         R.sa->step(ma.data(), R.xa.data(), R.xa.size());
     }
     R.host_ms.push_back(std::chrono::duration<double, std::milli>(Clock::now() - t0).count());
+    if (R.gen) {
+        const double done = double(R.host_ms.size()), elapsed = std::chrono::duration<double>(Clock::now() - R.t_run).count();
+        const double step_s = R.st[0].back().wall * 1e-3, eta = elapsed / done * (double(R.steps) - done);   // eta: the mean step so far (the first one is the coldest)
+        auto hms = [](double s) { char b[32]; std::snprintf(b, sizeof b, "%d:%02d:%02d", int(s / 3600), int(s / 60) % 60, int(s) % 60); return std::string(b); };
+        std::printf("generate: step %d/%d  %.1f s  elapsed %s  remaining ~%s\n", int(done), R.steps, step_s, hms(elapsed).c_str(), hms(eta).c_str());
+        std::fflush(stdout);
+    }
 }
 
 // one card: allocates what a forward on its branch needs, then for every step streams the layers (copy of layer n+1 overlapping the compute of layer n), computes the velocity
@@ -2201,8 +2215,8 @@ int run_step(StepRun& R) {
     std::vector<int> order = R.layers;
     LayerRing ring(*R.m, order, R.steps, R.o.geti("--ring", 3), R.ngpu, size_t(R.o.geti("--read-block-mib", 32)) << 20, R.o.geti("--read-threads", 2));
     R.ring = &ring;
-    R.sv.reset(new FlowUniPC(100, 7.0));
-    R.sa.reset(new FlowUniPC(100, 7.0));
+    R.sv.reset(new FlowUniPC(R.sched, 7.0));
+    R.sa.reset(new FlowUniPC(R.sched, 7.0));
     if (!R.test) { R.sv->begin(R.t_idx); R.sa->begin(R.t_idx); }
     std::printf("ring: %d pinned buffers of %.2f GiB = %.2f GiB, reads of %d MiB by %d threads, O_DIRECT; %zu layers x %d steps\n", R.o.geti("--ring", 3),
                 double(ring.pinned_bytes()) / (R.o.geti("--ring", 3) * double(1 << 30)), double(ring.pinned_bytes()) / (1 << 30), R.o.geti("--read-block-mib", 32), R.o.geti("--read-threads", 2),
@@ -2334,10 +2348,111 @@ int cmd_bench_step(const Opts& o) {
     return run_step(R);
 }
 
+// ======================================================================================================================================
+// J6: generate = the whole preview clip.  Same machinery as bench-step (streamed layers, cond / uncond on the two cards, CFG + FlowUniPC on the host),
+// but with the real text embeddings, the clip's own initial noise and a schedule of `--steps` steps from its first step; the final latents are written out.
+// ======================================================================================================================================
+struct OutTensor { std::string name; std::vector<int64_t> shape; const std::vector<float>* data; };   // fp32 only
+
+void write_safetensors(const std::string& path, const std::vector<OutTensor>& ts, const std::vector<std::pair<std::string, std::string>>& meta) {
+    std::string h = "{\"__metadata__\":{";
+    for (size_t i = 0; i < meta.size(); ++i) h += (i ? ",\"" : "\"") + meta[i].first + "\":\"" + meta[i].second + "\"";
+    h += "}";
+    uint64_t off = 0;
+    for (const OutTensor& t : ts) {
+        size_t n = 1;
+        for (int64_t d : t.shape) n *= size_t(d);
+        if (n != t.data->size()) throw std::runtime_error("write_safetensors: " + t.name + " shape does not match its data");
+        h += ",\"" + t.name + "\":{\"dtype\":\"F32\",\"shape\":[";
+        for (size_t i = 0; i < t.shape.size(); ++i) h += (i ? "," : "") + std::to_string(t.shape[i]);
+        h += "],\"data_offsets\":[" + std::to_string(off) + "," + std::to_string(off + n * 4) + "]}";
+        off += n * 4;
+    }
+    h += "}";
+    while (h.size() % 8) h += ' ';
+    std::FILE* f = std::fopen(path.c_str(), "wb");
+    if (!f) throw std::runtime_error("cannot write " + path);
+    const uint64_t hl = h.size();   // little-endian on every platform this builds on
+    bool ok = std::fwrite(&hl, 8, 1, f) == 1 && std::fwrite(h.data(), 1, h.size(), f) == h.size();
+    for (const OutTensor& t : ts) ok = ok && std::fwrite(t.data->data(), 4, t.data->size(), f) == t.data->size();
+    ok = (std::fclose(f) == 0) && ok;
+    if (!ok) throw std::runtime_error("write error on " + path);
+}
+
+int cmd_generate(const Opts& o) {
+    if (o.pos.size() != 2 || (!o.kv.count("--out") && !o.kv.count("--prepare-only")))
+        throw std::runtime_error("usage: generate <index.json> <embeddings.safetensors> --out <latents.safetensors> [--seed S] [--steps N] [--width W] [--height H] [--seconds D] [--gpus 0,1] "
+                                 "[--block B] [--ring R] [--read-block-mib M] [--read-threads T] [--timing 0|1] [--budget-mib M] [--prepare-only <inputs.safetensors>]");
+    StepRun R;
+    step_layers(o, R);
+    if (!R.full || R.ngpu != 2) throw std::runtime_error("generate: the whole model (--layers 0..39) on two cards (--gpus 0,1)");
+    R.gen = true;
+    R.sched = R.steps = o.geti("--steps", 100);
+    if (R.steps < 1 || R.steps > 1000) throw std::runtime_error("--steps: 1..1000");
+    const int seed = o.geti("--seed", 42);
+    // the clip's geometry as SandAI computes it (Magi2InferenceEngine._resolve_lengths and evaluate): fps 12.5, vae_stride 8 x 16 x 16, patch 1, audio latents at 25 Hz.
+    // shortcut: fps / strides / audio rate are the preview's constants, not read from a config; change them here if another model of the family is ever run.
+    const double seconds = std::atof(o.get("--seconds", "10").c_str());
+    const int width = o.geti("--width", 896), height = o.geti("--height", 512);   // the 540p preset: 896 x 512 -> latent 32 x 56
+    const int frames = int(std::nearbyint(seconds * 12.5 * 2));                   // Python round(): ties to even
+    const int T = (frames - 1) / 8 + 1, H = height / 16, W = width / 16, na = int(std::nearbyint(seconds * 25.0));
+    if (frames < 1 || H < 1 || W < 1 || na < 1) throw std::runtime_error("--seconds / --width / --height: too small");
+    const int nv = T * H * W;
+
+    Gold emb(o.pos[1]);
+    if (emb.shape("cond").size() != 2 || emb.shape("cond")[1] != 5120 || emb.shape("uncond").size() != 2 || emb.shape("uncond")[1] != 5120)
+        throw std::runtime_error("embeddings: cond and uncond must be [L, 5120]");
+    if (emb.has("lens")) {
+        const std::vector<int64_t> l = emb.i64("lens");
+        if (l.size() != 2 || l[0] != emb.shape("cond")[0] || l[1] != emb.shape("uncond")[0]) throw std::runtime_error("embeddings: lens does not match the tensors");
+    }
+    if (emb.shape("cond")[0] < 1 || emb.shape("uncond")[0] < 1) throw std::runtime_error("embeddings: empty text");   // shortcut: SandAI's no-negative-prompt case (0 uncond tokens) is not run here; the preview config uses a negative prompt
+
+    // initial noise, drawn in SandAI's order: video [1, 48, T, H, W] first, then audio [1, A, 64].
+    // shortcut: std::mt19937 + normal_distribution, not torch's CUDA generator (not reproducible off a GPU of the same shape): the same distribution, not the same numbers as SandAI's seed 42.
+    std::mt19937 rng{uint32_t(seed)};
+    std::normal_distribution<float> nd(0.0f, 1.0f);
+    std::vector<float> noise_v(size_t(nv) * 48), xa(size_t(na) * 64);
+    for (float& e : noise_v) e = nd(rng);
+    for (float& e : xa) e = nd(rng);
+    R.xv.resize(noise_v.size());   // token layout [(t h w), 48] (SandAI's img2tokens with a 1 x 1 x 1 patch)
+    for (int c = 0; c < 48; ++c)
+        for (int tok = 0; tok < nv; ++tok) R.xv[size_t(tok) * 48 + size_t(c)] = noise_v[size_t(c) * size_t(nv) + size_t(tok)];
+    R.xa = xa;
+    R.br[0] = make_branch(T, H, W, na, emb.f32("cond"));
+    R.br[1] = make_branch(T, H, W, na, emb.f32("uncond"));
+
+    if (o.kv.count("--prepare-only")) {   // what a check against SandAI needs; returns before any CUDA call
+        const Branch& b = R.br[0];
+        std::vector<float> modality(b.modality.begin(), b.modality.end()), geom = {float(T), float(H), float(W), float(na), float(b.nt), float(R.br[1].nt)};
+        write_safetensors(o.get("--prepare-only", ""), {{"noise_video", {48, T, H, W}, &noise_v}, {"tokens_video", {nv, 48}, &R.xv}, {"audio", {na, 64}, &R.xa},
+                                                        {"coords", {b.N, 9}, &b.coords}, {"modality", {b.N}, &modality}, {"geometry", {6}, &geom}},
+                          {{"seed", std::to_string(seed)}});
+        std::printf("generate --prepare-only: %d x %d x %d video tokens (%d), %d audio, %d + %d text; written to %s\n", T, H, W, nv, na, b.nt, R.br[1].nt, o.get("--prepare-only", "").c_str());
+        return 0;
+    }
+
+    Model m({o.pos[0]});
+    R.m = &m;
+    std::printf("generate: seed %d, %d step(s), CFG %.1f video / %.1f audio, video latent 48 x %d x %d x %d (%d tokens), audio %d, text %d cond / %d uncond -> %d / %d tokens per branch\n", seed,
+                R.steps, double(R.gv), double(R.ga), T, H, W, nv, na, R.br[0].nt, R.br[1].nt, R.br[0].N, R.br[1].N);
+    std::fflush(stdout);
+    R.t_run = std::chrono::steady_clock::now();
+    const int rc = run_step(R);
+    if (rc != 0) return rc;
+    std::vector<float> video(R.xv.size());   // back to [48, T, H, W]
+    for (int c = 0; c < 48; ++c)
+        for (int tok = 0; tok < nv; ++tok) video[size_t(c) * size_t(nv) + size_t(tok)] = R.xv[size_t(tok) * 48 + size_t(c)];
+    write_safetensors(o.get("--out", ""), {{"video", {48, T, H, W}, &video}, {"audio", {na, 64}, &R.xa}},
+                      {{"seed", std::to_string(seed)}, {"steps", std::to_string(R.steps)}, {"seconds", std::to_string(seconds)}});
+    std::printf("generate: latents written to %s\n", o.get("--out", "").c_str());
+    return 0;
+}
+
 }  // namespace
 
 bool is_ops_command(const std::string& c) {
-    return c == "test-ops" || c == "test-mlp" || c == "test-moe" || c == "bench-gemm" || c == "bench-moe" || c == "bench-mma" || c == "bench-quant" || c == "test-attn" || c == "bench-attn" || c == "test-forward" || c == "test-step" || c == "bench-step";
+    return c == "test-ops" || c == "test-mlp" || c == "test-moe" || c == "bench-gemm" || c == "bench-moe" || c == "bench-mma" || c == "bench-quant" || c == "test-attn" || c == "bench-attn" || c == "test-forward" || c == "test-step" || c == "bench-step" || c == "generate";
 }
 
 int run_ops_command(const std::vector<std::string>& args) {
@@ -2355,6 +2470,7 @@ int run_ops_command(const std::vector<std::string>& args) {
     if (c == "test-forward") return cmd_test_forward(o);
     if (c == "test-step") return cmd_test_step(o);
     if (c == "bench-step") return cmd_bench_step(o);
+    if (c == "generate") return cmd_generate(o);
     throw std::runtime_error("unknown command " + c);
 }
 

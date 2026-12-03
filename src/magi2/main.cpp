@@ -5,7 +5,7 @@
 //
 // `checksum` prints one CRC-32 (zlib polynomial) per tensor of the layer, taken from the mapped file and, unless --host-only,
 // from the bytes read back from the GPU after the upload.  tools/magi2_ref/check_checksums.py computes the same CRC-32 with
-// Python's zlib, from the files alone.  J2 adds test-ops, test-mlp, test-moe, bench-gemm, bench-moe, J3 adds test-attn, bench-attn (ops_test.cu, attention.cu), J4 test-forward, J5 test-sampler and test-ring (host only: sampler.cpp, stream.cpp), test-step, bench-step (ops_test.cu).  Exit status: 0 all good, 1 a checksum differs, 2 usage or I/O error.
+// Python's zlib, from the files alone.  J2 adds test-ops, test-mlp, test-moe, bench-gemm, bench-moe, J3 adds test-attn, bench-attn (ops_test.cu, attention.cu), J4 test-forward, J5 test-sampler and test-ring (host only: sampler.cpp, stream.cpp), test-step, bench-step (ops_test.cu), J6 generate (ops_test.cu).  Exit status: 0 all good, 1 a checksum differs, 2 usage or I/O error.
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
