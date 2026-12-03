@@ -5,13 +5,14 @@
 //   strata-magi2 test-moe   <index.json> <goldens dir> --layer 2..37         [--policy ...] [--heads-per-pass P | --full-bank 1] [--gpu K] [--budget-mib M]
 //   strata-magi2 bench-gemm [--rows M] [--iters I] [--gpu K] [--budget-mib M]
 //   strata-magi2 bench-moe  [--tokens N] [--iters I] [--gpu K] [--budget-mib M]
-//   strata-magi2 test-attn  <index.json> <goldens dir> [--case tiny|long|both] [--layers 0,2,39] [--policy port|sandai|both] [--bn 32|64]
+//   strata-magi2 test-attn  <index.json> <goldens dir> [--case tiny|long|both] [--layers 0,2,39] [--policy port|sandai|both] [--bn 32|64] [--attn bf16|int8]   (both kernels without --attn)
 //                           [--gpu K | --gpus 0,1] [--budget-mib M]
-//   strata-magi2 bench-attn [--tokens N] [--iters I] [--bn 32|64] [--flash-only 1] [--check 1] [--gpu K] [--budget-mib M]   (N = 60000 needs --budget-mib 1700)
-//   strata-magi2 test-forward <index.json> <goldens dir> [--layers a..b] [--gpu K | --gpus 0,1] [--budget-mib M]   (J4: default 0..39, budget 4096)
+//   strata-magi2 bench-attn [--tokens N] [--iters I] [--bn 32|64] [--attn bf16|int8] [--flash-only 1] [--check 1] [--gpu K] [--budget-mib M]   (N = 60000 needs --budget-mib 1700, 2300 with int8; both kernels without --attn)
+//   strata-magi2 test-forward <index.json> <goldens dir> [--layers a..b] [--attn bf16|int8] [--gpu K | --gpus 0,1] [--budget-mib M]   (J4: default 0..39, budget 4096, attention bf16)
 //   strata-magi2 test-step  <index.json> <goldens dir> [--layers a..b] [--gpus 0,1] [--block B] [--ring R] [--read-block-mib M] [--read-threads T] [--budget-mib M]
 //                           [--host-only 1]   (the CFG + sampler glue alone, on the goldens' velocities: no GPU, no weights)
 //                           [--steps S]   (the same step S times: the later ones read the experts from the VRAM / RAM tiers, see below)
+//   --attn bf16|int8 (test-step, bench-step, generate; default bf16): the attention kernel of every layer; int8 = SageAttention-style Q K^T on the int8 tensor cores, ~375 MB of scratch per card at 60 k tokens
 //   J5 tiers (test-step, bench-step, generate): the non-expert weights of the 40 layers (~5.6 GB) stay in VRAM on both cards; the routed experts (110 GB) are placed by heat, the same on both cards:
 //                           [--vram-experts F]   share of what is free in VRAM (once the buffers are allocated, minus the reserve) given to resident experts (default 1)
 //                           [--reserve-mib M]    VRAM kept free for the rest (default 600)
@@ -1175,9 +1176,32 @@ std::vector<int> parse_ints(const std::string& s) {
 // random, it averages out over the keys) and by rounding flips of the output: expected scale a few 1e-3, 1e-2 leaves a factor ~3 and
 // still catches any real mistake (a wrong sink, mask, scale or fragment gives O(0.1 .. 1)).  linear_qkv / linear_proj are the J2 W8A8
 // kernels against goldens that are W8A8 (port) or bf16 (sandai): the same 2e-2 as test-mlp.
-constexpr double kTolRope = 1e-5, kTolPrep = 2e-3, kTolFlash = 1e-2, kTolGemm = 2e-2;
+// The int8 kernel (--attn int8) quantizes Q (32-row groups) and K (64-row tiles) to 8 bits after smoothing K: per element the step is absmax / 127 (~0.03 sigma on
+// gaussian data), a logit (q.k / sqrt(128)) is off by ~0.012 sigma_q sigma_k, random, so the softmax weights are off by that fraction and the output by about the same, a few 1e-2 at
+// worst on peaky rows or channels with outliers; P is rounded to bf16 as before.  Expected 1e-2 .. 4e-2 rel L2, 6e-2 leaves a bit more and still catches a wrong sink correction,
+// scale or fragment (those give O(0.1 .. 1)).  To be tightened once measured.
+constexpr double kTolRope = 1e-5, kTolPrep = 2e-3, kTolFlash = 1e-2, kTolInt8 = 6e-2, kTolGemm = 2e-2;
 
-int attn_layer(const Model& m, const Gold& gd, int L, const std::string& label, int bn, Cap* cap) {
+// --attn bf16|int8 for the step commands and test-forward: the J3 attention of run_layer
+bool attn_is_int8(const Opts& o, const char* dflt) {
+    const std::string v = o.get("--attn", dflt);
+    if (v != "bf16" && v != "int8") throw std::runtime_error("--attn: bf16 or int8");
+    return v == "int8";
+}
+// test-attn / bench-attn: both kernels when --attn is absent (false = bf16, true = int8)
+std::vector<bool> attn_modes(const Opts& o) {
+    if (!o.kv.count("--attn")) return {false, true};
+    return {attn_is_int8(o, "int8")};
+}
+// one attention call of either kind; sc: the scratch of the int8 one (flash_int8_scratch_bytes)
+void flash_run(const k::FlashArgs& fa, bool int8, int bn, Dev<uint8_t>& sc) {
+    if (!int8) { k::flash_attn(fa, bn, nullptr); return; }
+    const size_t need = k::flash_int8_scratch_bytes(fa.N, fa.heads);
+    if (sc.size() < need) sc.alloc(need);
+    k::flash_attn_int8(fa, sc, sc.size(), nullptr);
+}
+
+int attn_layer(const Model& m, const Gold& gd, int L, const std::string& label, int bn, const std::vector<bool>& modes, Cap* cap) {
     constexpr int ld = 9216, W = 3072, H = 24;
     const std::string key = "layer" + std::to_string(L) + "_attn_";
     if (!gd.has(key + "qkv")) { std::printf("%s layer %d: not in the goldens, skipped\n", label.c_str(), L); return 0; }
@@ -1239,23 +1263,33 @@ int attn_layer(const Model& m, const Gold& gd, int L, const std::string& label, 
     k::FlashArgs fa;
     fa.q = fb; fa.k = fb.get() + W; fa.v = fb.get() + 2 * W; fa.ldq = fa.ldk = fa.ldv = ld;
     fa.sinks = w.sinks; fa.out = core; fa.ldo = W; fa.N = N; fa.heads = H;
-    k::flash_attn(fa, bn, nullptr);
-    k::ck(cudaDeviceSynchronize(), "flash_attn");
     const std::vector<float> core_g = gd.f32(key + "core");
-    const std::vector<float> core_h = host_bf16(core, size_t(N) * W);
-    chk("flash core (before gate)", cmp(core_h, core_g), kTolFlash);
-    {   // is the golden sensitive to the sink?  the same kernel without it must be far away
-        fa.sinks = nullptr; fa.out = alt;
-        k::flash_attn(fa, bn, nullptr);
-        k::ck(cudaDeviceSynchronize(), "flash_attn (no sink)");
-        const Err e = cmp(host_bf16(alt, size_t(N) * W), core_g);
-        std::printf("      (sanity: without the sink the same kernel is %.2e away from the golden: that is how much the check sees the sink)\n", e.rel_l2);
-        fa.sinks = w.sinks;
+    Dev<uint8_t> i8sc;
+    std::vector<std::vector<float>> core_hs;   // per mode, for the capture of the chain below
+    for (const bool i8 : modes) {
+        const std::string kn = i8 ? "int8" : "bf16";
+        const double tol = i8 ? kTolInt8 : kTolFlash;
+        fa.sinks = w.sinks; fa.gate = nullptr; fa.out = core;
+        flash_run(fa, i8, bn, i8sc);
+        k::ck(cudaDeviceSynchronize(), "flash_attn");
+        core_hs.push_back(host_bf16(core, size_t(N) * W));
+        chk(("flash core (before gate), " + kn).c_str(), cmp(core_hs.back(), core_g), tol);
+        {   // is the golden sensitive to the sink?  the same kernel without it must be far away
+            fa.sinks = nullptr; fa.out = alt;
+            flash_run(fa, i8, bn, i8sc);
+            k::ck(cudaDeviceSynchronize(), "flash_attn (no sink)");
+            const Err e = cmp(host_bf16(alt, size_t(N) * W), core_g);
+            std::printf("      (sanity, %s: without the sink the same kernel is %.2e away from the golden: that is how much the check sees the sink)\n", kn.c_str(), e.rel_l2);
+            fa.sinks = w.sinks;
+        }
+        fa.gate = gate; fa.ldg = H; fa.out = alt;
+        flash_run(fa, i8, bn, i8sc);
+        k::ck(cudaDeviceSynchronize(), "flash_attn (gate)");
+        chk(("flash gated, " + kn).c_str(), cmp(host_bf16(alt, size_t(N) * W), gd.f32(key + "gated")), tol);
     }
-    fa.gate = gate; fa.ldg = H; fa.out = alt;
-    k::flash_attn(fa, bn, nullptr);
-    k::ck(cudaDeviceSynchronize(), "flash_attn (gate)");
-    chk("flash gated", cmp(host_bf16(alt, size_t(N) * W), gd.f32(key + "gated")), kTolFlash);
+    if (modes.size() == 2) {   // the quantization alone: the int8 core against the bf16 one on the same input (modes = {bf16, int8})
+        chk("flash core, int8 vs the bf16 kernel", cmp(core_hs[1], core_hs[0]), kTolInt8);
+    }
 
     // 5. linear_proj (J2 GEMM) from the golden gated output
     {
@@ -1266,26 +1300,31 @@ int attn_layer(const Model& m, const Gold& gd, int L, const std::string& label, 
     }
 
     // 6. the whole branch from the golden qkv: prologue (own table) -> flash + gate -> proj
-    {
+    for (size_t mi = 0; mi < modes.size(); ++mi) {
+        const bool i8 = modes[mi];
+        const std::string kn = i8 ? "int8" : "bf16";
+        const double tol = i8 ? kTolInt8 : kTolFlash;
         Dev<bf16> cb = dev_bf16(qkv_g), cg(size_t(N) * W), co(size_t(N) * W);
         k::attn_prep(cb, ld, N, H, w.qn, w.kn, w.nmod, dmod, rope, nullptr);
         k::FlashArgs c = fa;
+        c.sinks = w.sinks; c.gate = gate; c.ldg = H;
         c.q = cb; c.k = cb.get() + W; c.v = cb.get() + 2 * W; c.out = cg;
-        k::flash_attn(c, bn, nullptr);
+        flash_run(c, i8, bn, i8sc);
         dense_seg(sc, projp, segs, cg, co);
         k::ck(cudaDeviceSynchronize(), "chain");
         const std::vector<float> gated_h = host_bf16(cg, size_t(N) * W), out_h = host_bf16(co, size_t(N) * W);
-        chk("chain: gated", cmp(gated_h, gd.f32(key + "gated")), kTolFlash);
-        chk("chain: attention branch output", cmp(out_h, gd.f32(key + "out")), kTolGemm);
-        if (cap) { cap->push_back(core_h); cap->push_back(gated_h); cap->push_back(out_h); }
+        chk(("chain: gated, " + kn).c_str(), cmp(gated_h, gd.f32(key + "gated")), tol);
+        chk(("chain: attention branch output, " + kn).c_str(), cmp(out_h, gd.f32(key + "out")), i8 ? kTolInt8 : kTolGemm);
+        if (cap) { cap->push_back(core_hs[mi]); cap->push_back(gated_h); cap->push_back(out_h); }
     }
     return rc;
 }
 
 int test_attn_on(const Opts& o, int gpu, Cap* cap) {
-    if (o.pos.size() != 2) throw std::runtime_error("usage: test-attn <index.json> <goldens dir> [--case tiny|long|both] [--layers 0,2,39] [--policy port|sandai|both] [--bn 32|64]");
+    if (o.pos.size() != 2) throw std::runtime_error("usage: test-attn <index.json> <goldens dir> [--case tiny|long|both] [--layers 0,2,39] [--policy port|sandai|both] [--bn 32|64] [--attn bf16|int8]");
     const std::string dir = o.pos[1], which = o.get("--case", "both");
     const int bn = o.geti("--bn", 64);
+    const std::vector<bool> modes = attn_modes(o);   // both kernels unless --attn picks one
     if (which != "tiny" && which != "long" && which != "both") throw std::runtime_error("--case: tiny, long or both");
     if (bn != 32 && bn != 64) throw std::runtime_error("--bn: 32 or 64");
     Model m({o.pos[0]});
@@ -1298,11 +1337,11 @@ int test_attn_on(const Opts& o, int gpu, Cap* cap) {
             const std::string file = dir + "/j3_" + (is_long ? "long_" : "") + pol + ".safetensors";
             Gold gd(file);
             std::printf("[%s, policy %s] golden %s\n", is_long ? "long" : "tiny", pol.c_str(), file.c_str());
-            for (int L : layers) rc |= attn_layer(m, gd, L, std::string(is_long ? "long/" : "tiny/") + pol, bn, cap);
+            for (int L : layers) rc |= attn_layer(m, gd, L, std::string(is_long ? "long/" : "tiny/") + pol, bn, modes, cap);
         }
     }
-    std::printf("test-attn: %s (tolerances: rope %.0e, q/k %.0e, flash %.0e, GEMMs %.0e rel L2)\n", rc ? "OVER TOLERANCE" : "within tolerance", kTolRope, kTolPrep,
-                kTolFlash, kTolGemm);
+    std::printf("test-attn: %s (tolerances: rope %.0e, q/k %.0e, flash bf16 %.0e, flash int8 %.0e, GEMMs %.0e rel L2)\n", rc ? "OVER TOLERANCE" : "within tolerance", kTolRope, kTolPrep,
+                kTolFlash, kTolInt8, kTolGemm);
     return rc;
 }
 int cmd_test_attn(const Opts& o) { return on_gpus(o, [&](int g, Cap* c) { return test_attn_on(o, g, c); }); }
@@ -1358,14 +1397,18 @@ __global__ void naive_attn_kernel(const bf16* q, const bf16* k, const bf16* v, i
 int cmd_bench_attn(const Opts& o) {
     const int N = o.geti("--tokens", 60000), iters = o.geti("--iters", 3), bn = o.geti("--bn", 64);
     const bool flash_only = o.geti("--flash-only", 0) != 0, check = o.geti("--check", 1) != 0;
-    if (N < 1 || iters < 1 || (bn != 32 && bn != 64)) throw std::runtime_error("bench-attn: --tokens >= 1, --iters >= 1, --bn 32|64");
+    if (N < 1 || iters < 1 || (bn != 32 && bn != 64)) throw std::runtime_error("bench-attn: --tokens >= 1, --iters >= 1, --bn 32|64 (the bf16 kernel; the int8 one has a fixed tile of 64)");
+    const std::vector<bool> modes = attn_modes(o);   // both kernels unless --attn picks one
     setup_device(o);
     constexpr int ld = 9216, H = 24, W = 3072;
     // 3090 dense fp16/bf16 tensor peak at boost. NVIDIA lists 71 with fp32 accumulation, but this kernel (f32 accumulators) measured
-    // 92 TFLOPS at ~1675 MHz, so fp32 accumulation is not half rate here: 142 is the ceiling to compare against.
-    constexpr double kPeakTflops = 142.0;
+    // 92 TFLOPS at ~1675 MHz, so fp32 accumulation is not half rate here: 142 is the ceiling to compare against.  The int8 kernel does half of its FLOPs (S) on the int8 cores
+    // (284 TOPS) and half (P V) in bf16: 1 / (0.5 / 284 + 0.5 / 142) = 189 TFLOPS equivalent if everything else were free.
+    constexpr double kPeakTflops = 142.0, kPeakInt8 = 189.0;
     Dev<bf16> qkv(size_t(N) * ld), out(size_t(N) * W), gate(size_t(N) * H);
     Dev<float> sinks(H), rope(size_t(N) * 96), qn(128), kn(128);
+    Dev<uint8_t> i8sc;
+    for (const bool i8 : modes) if (i8) i8sc.alloc(k::flash_int8_scratch_bytes(N, H));
     fill_gauss_kernel<<<unsigned((size_t(N) * ld + 255) / 256), 256>>>(qkv, size_t(N) * ld, 1);
     fill_gauss_kernel<<<unsigned((size_t(N) * H + 255) / 256), 256>>>(gate, size_t(N) * H, 2);
     fill_unit_kernel<<<unsigned((size_t(N) * 96 + 255) / 256), 256>>>(rope, size_t(N) * 96, 3);
@@ -1376,17 +1419,27 @@ int cmd_bench_attn(const Opts& o) {
     k::FlashArgs fa;
     fa.q = qkv; fa.k = qkv.get() + W; fa.v = qkv.get() + 2 * W; fa.ldq = fa.ldk = fa.ldv = ld;
     fa.sinks = sinks; fa.gate = gate; fa.ldg = H; fa.out = out; fa.ldo = W; fa.N = N; fa.heads = H;
-    const double flops = 4.0 * double(N) * double(N) * 128.0 * H;
+    const double flops = 4.0 * double(N) * double(N) * 128.0 * H;   // the same count for both kernels
     Timer tm;
-    std::printf("bench-attn: N=%d tokens, %d heads x 128, key tile %d, %.2f TFLOP per call (4 N^2 D heads), device now %.0f MiB\n", N, H, bn, flops * 1e-12,
+    std::printf("bench-attn: N=%d tokens, %d heads x 128, key tile %d (bf16), %.2f TFLOP per call (4 N^2 D heads), device now %.0f MiB\n", N, H, bn, flops * 1e-12,
                 double(k::budget_used()) / (1 << 20));
-    k::flash_attn(fa, bn, nullptr);   // warm-up (clocks, caches)
-    k::ck(cudaDeviceSynchronize(), "flash warm-up");
-    tm.start();
-    for (int i = 0; i < iters; ++i) k::flash_attn(fa, bn, nullptr);
-    const double fms = tm.stop_ms() / iters;
-    std::printf("  flash kernel (sink + gate fused)   %9.2f ms   %6.1f TFLOPS   %5.1f%% of the %.0f TFLOPS nominal\n", fms, flops / (fms * 1e-3) * 1e-12,
-                100.0 * flops / (fms * 1e-3) * 1e-12 / kPeakTflops, kPeakTflops);
+    std::vector<double> fms_of;   // per mode, to price the layer below
+    for (const bool i8 : modes) {
+        flash_run(fa, i8, bn, i8sc);   // warm-up (clocks, caches)
+        k::ck(cudaDeviceSynchronize(), "flash warm-up");
+        tm.start();
+        for (int i = 0; i < iters; ++i) flash_run(fa, i8, bn, i8sc);
+        const double fms = tm.stop_ms() / iters, peak = i8 ? kPeakInt8 : kPeakTflops;
+        fms_of.push_back(fms);
+        std::printf("  flash kernel %s (sink + gate fused%s)   %9.2f ms   %6.1f TFLOPS   %5.1f%% of the %.0f TFLOPS nominal\n", i8 ? "int8" : "bf16",
+                    i8 ? ", with K smoothing + quantization" : "", fms, flops / (fms * 1e-3) * 1e-12, 100.0 * flops / (fms * 1e-3) * 1e-12 / peak, peak);
+        if (i8) {   // what the O(N D) passes cost on their own
+            tm.start();
+            for (int i = 0; i < iters; ++i) k::flash_attn_int8(fa, i8sc, i8sc.size(), nullptr, true);
+            std::printf("    of which K mean + Q / K quantization                  %9.2f ms\n", tm.stop_ms() / iters);
+        }
+    }
+    if (modes.size() == 2) std::printf("  int8 / bf16 flash time: %.3f (speed-up x%.2f)\n", fms_of[1] / fms_of[0], fms_of[0] / fms_of[1]);
     if (!flash_only) {
         k::attn_prep(qkv, ld, N, H, qn, kn, 1, nullptr, rope, nullptr);
         k::ck(cudaDeviceSynchronize(), "prep warm-up");
@@ -1394,8 +1447,10 @@ int cmd_bench_attn(const Opts& o) {
         for (int i = 0; i < iters; ++i) k::attn_prep(qkv, ld, N, H, qn, kn, 1, nullptr, rope, nullptr);
         const double pms = tm.stop_ms() / iters;
         std::printf("  prologue (q/k RMSNorm + RoPE)      %9.2f ms\n", pms);
-        std::printf("  attention per layer                %9.2f ms   (x40 layers = %.1f s per forward)\n", fms + pms, 40e-3 * (fms + pms));
+        for (size_t i = 0; i < modes.size(); ++i)
+            std::printf("  attention per layer, %s            %9.2f ms   (x40 layers = %.1f s per forward)\n", modes[i] ? "int8" : "bf16", fms_of[i] + pms, 40e-3 * (fms_of[i] + pms));
     }
+    int rc = 0;
     if (check) {
         const int nr = std::min(N, 32);
         std::vector<int> rows(static_cast<size_t>(nr), 0);
@@ -1403,19 +1458,24 @@ int cmd_bench_attn(const Opts& o) {
         Dev<int> drows = dev_from(rows);
         Dev<float> ref(size_t(nr) * H * 128);
         fa.gate = nullptr;   // the reference has no gate
-        k::flash_attn(fa, bn, nullptr);
         naive_attn_kernel<<<dim3(unsigned(nr), H), 128>>>(fa.q, fa.k, fa.v, ld, N, sinks, drows, H, ref);
         k::ck(cudaDeviceSynchronize(), "naive reference");
-        const std::vector<float> o_all = host_bf16(out, size_t(N) * W), r = host_f32(ref, ref.size());
-        std::vector<float> got(r.size());
-        for (int i = 0; i < nr; ++i)
-            for (int c = 0; c < W; ++c) got[size_t(i) * W + size_t(c)] = o_all[size_t(rows[size_t(i)]) * W + size_t(c)];
-        const Err e = cmp(got, r);
-        show("flash vs fp32 reference, " + std::to_string(nr) + " rows x 24 heads", e);
-        std::printf("bench-attn check: %s (tolerance %.0e rel L2)\n", e.rel_l2 > kTolFlash ? "OVER TOLERANCE" : "within tolerance", kTolFlash);
-        return e.rel_l2 > kTolFlash ? 1 : 0;
+        const std::vector<float> r = host_f32(ref, ref.size());
+        for (const bool i8 : modes) {
+            flash_run(fa, i8, bn, i8sc);
+            k::ck(cudaDeviceSynchronize(), "flash for the check");
+            const std::vector<float> o_all = host_bf16(out, size_t(N) * W);
+            std::vector<float> got(r.size());
+            for (int i = 0; i < nr; ++i)
+                for (int c = 0; c < W; ++c) got[size_t(i) * W + size_t(c)] = o_all[size_t(rows[size_t(i)]) * W + size_t(c)];
+            const Err e = cmp(got, r);
+            const double tol = i8 ? kTolInt8 : kTolFlash;
+            show(std::string("flash ") + (i8 ? "int8" : "bf16") + " vs fp32 reference, " + std::to_string(nr) + " rows x 24 heads", e);
+            std::printf("bench-attn check (%s): %s (tolerance %.0e rel L2)\n", i8 ? "int8" : "bf16", e.rel_l2 > tol ? "OVER TOLERANCE" : "within tolerance", tol);
+            if (e.rel_l2 > tol) rc = 1;
+        }
     }
-    return 0;
+    return rc;
 }
 
 // ======================================================================================================================================
@@ -1535,6 +1595,8 @@ struct Fwd {
     Dev<int32_t> dmod, idx;
     Dev<float> rope, coef, probs, time, tnorm, chunk;
     Dev<bf16> g, qkv, gated;               // N rows
+    bool int8 = false;                     // --attn int8: the attention of run_layer is flash_attn_int8, with its scratch (N rows too: int8 Q and K, ~6.3 KB per row)
+    Dev<uint8_t> asc;
     Dev<bf16> u, h, attn_o, up, act, mlp_o, moe_in, routed, moe_o, x1, x2, a1, a2, y1, y2, ysum;   // B rows
     DenseScratch sc;
     k::MoeWork moe;
@@ -1560,6 +1622,7 @@ struct Fwd {
         dmod = dev_from(std::vector<int32_t>(modality.begin(), modality.end()));
         rope.alloc(n * 96); coef.alloc(n * 24); time.alloc(n * 64);
         g.alloc(n * 24); qkv.alloc(n * 9216); gated.alloc(n * 3072);
+        if (int8) asc.alloc(k::flash_int8_scratch_bytes(N, 24));
         const size_t mr = moe_full ? n : b;
         probs.alloc(mr * 12 * 6); idx.alloc(mr * 12 * 6);
         for (Dev<bf16>* d : {&u, &h, &attn_o, &mlp_o, &moe_o, &y1, &y2, &ysum}) d->alloc(b * 3072);
@@ -1664,7 +1727,8 @@ void run_layer(const LayerView& lv, int L, Fwd& f, bf16* x, const TapFn& tap, Mo
     k::FlashArgs fa;
     fa.q = f.qkv; fa.k = f.qkv.get() + 3072; fa.v = f.qkv.get() + 6144; fa.ldq = fa.ldk = fa.ldv = 9216;
     fa.sinks = F("attention.sinks"); fa.gate = f.g; fa.ldg = 24; fa.out = f.gated; fa.ldo = 3072; fa.N = N; fa.heads = 24;
-    k::flash_attn(fa, 64, nullptr);
+    if (f.int8) k::flash_attn_int8(fa, f.asc, f.asc.size(), nullptr);
+    else k::flash_attn(fa, 64, nullptr);
     f.mark(kCatFlash);
     for (int b = 0; b < nblk; ++b) {   // output side
         const int r0 = b * B, rows = std::min(B, N - r0);
@@ -1788,7 +1852,7 @@ bool parse_range(const std::string& s, int& a, int& b) {
 }
 
 int test_forward_on(const Opts& o0, int gpu, Cap* cap) {
-    if (o0.pos.size() != 2) throw std::runtime_error("usage: test-forward <index.json> <goldens dir> [--layers a..b]");
+    if (o0.pos.size() != 2) throw std::runtime_error("usage: test-forward <index.json> <goldens dir> [--layers a..b] [--attn bf16|int8]");
     Opts o = o0;
     if (!o.kv.count("--budget-mib")) o.kv["--budget-mib"] = "4096";   // one MoE layer is ~3.1 GiB
     int la = 0, lb = 39;
@@ -1813,9 +1877,10 @@ int test_forward_on(const Opts& o0, int gpu, Cap* cap) {
     };
 
     Fwd f;
+    f.int8 = attn_is_int8(o, "bf16");   // the parity test keeps the bf16 kernel unless asked
     f.alloc(inputs.i64("modality"));
     const int N = f.N, tok_ld = int(inputs.shape("tokens")[1]);
-    std::printf("%sforward on %d tokens (%zu modality segments), layers %d..%d, port goldens\n", tag.c_str(), N, f.segs.size(), la, lb);
+    std::printf("%sforward on %d tokens (%zu modality segments), layers %d..%d, port goldens, attention %s\n", tag.c_str(), N, f.segs.size(), la, lb, f.int8 ? "int8" : "bf16");
     const std::vector<float> chain_tol = j4.f32("chain_tol");
 
     // ---- adapters in, and the RoPE table
@@ -2436,9 +2501,10 @@ void run_gpu(StepRun& R, int g, const std::function<void()>& sync, const std::fu
     int nmoe = 0, first_moe = -1;
     for (int l : R.layers) if (has_routed(m, l)) { if (first_moe < 0) first_moe = l; ++nmoe; }
     Fwd f;
+    f.int8 = attn_is_int8(R.o, "bf16");   // bf16 by default: int8 saves ~7 % of a 10 s step, ~1 % of a 3 s one, for a slightly larger error
     f.alloc(br.modality, R.blk, nmoe > 0);
     const int N = f.N;
-    size_t fwd_nrows = (f.rope.size() + f.coef.size() + f.time.size() + f.dmod.size()) * 4 + (f.g.size() + f.qkv.size() + f.gated.size()) * 2;
+    size_t fwd_nrows = (f.rope.size() + f.coef.size() + f.time.size() + f.dmod.size()) * 4 + (f.g.size() + f.qkv.size() + f.gated.size()) * 2 + f.asc.size();
     if (nmoe) fwd_nrows += (f.moe_in.size() + f.routed.size()) * 2 + (f.idx.size() + f.probs.size()) * 4;   // the MoE input, routes and output of the whole sequence
     gi.block = k::budget_used() - b0 - fwd_nrows;
     Prof prof;
@@ -2725,12 +2791,13 @@ void step_layers(const Opts& o, StepRun& R) {
     R.timing = o.geti("--timing", 1) != 0;
     R.o = o;
     if (!R.o.kv.count("--budget-mib")) R.o.kv["--budget-mib"] = "20000";
+    std::printf("attention kernel: %s (--attn)\n", attn_is_int8(o, "bf16") ? "int8 (SageAttention-style Q K^T, bf16 P V)" : "bf16");
 }
 
 // test-step: one step on the tiny sequence, cond on one card and uncond (another text) on the other, against the goldens
 int cmd_test_step(const Opts& o) {
     if (o.pos.size() != 2) throw std::runtime_error("usage: test-step <index.json> <goldens dir> [--layers a..b] [--gpus 0,1] [--block B] [--ring R] [--read-block-mib M] [--read-threads T] [--host-only 1] [--steps S] "
-                                                    "[--vram-experts F] [--reserve-mib M] [--ram-gb G] [--ram-floor-gb G]");
+                                                    "[--vram-experts F] [--reserve-mib M] [--ram-gb G] [--ram-floor-gb G] [--attn bf16|int8]");
     StepRun R;
     R.test = true;
     step_layers(o, R);
@@ -2792,7 +2859,7 @@ int cmd_test_step(const Opts& o) {
 // bench-step: one step (or --steps S) at the real size with synthetic inputs, timings per layer
 int cmd_bench_step(const Opts& o) {
     if (o.pos.size() != 1) throw std::runtime_error("usage: bench-step <index.json> [--tokens N] [--video T,H,W] [--audio A] [--uncond-text U] [--steps S] [--layers a..b] [--gpus 0,1] [--block B] "
-                                                    "[--ring R] [--read-block-mib M] [--read-threads T] [--timing 0|1] [--vram-experts F] [--reserve-mib M] [--ram-gb G] [--ram-floor-gb G] [--expert-profile P] [--profile-readonly 0|1]");
+                                                    "[--ring R] [--read-block-mib M] [--read-threads T] [--timing 0|1] [--vram-experts F] [--reserve-mib M] [--ram-gb G] [--ram-floor-gb G] [--expert-profile P] [--profile-readonly 0|1] [--attn bf16|int8]");
     StepRun R;
     step_layers(o, R);
     Model m({o.pos[0]});
@@ -2851,7 +2918,7 @@ int cmd_generate(const Opts& o) {
     if (o.pos.size() != 2 || (!o.kv.count("--out") && !o.kv.count("--prepare-only")))
         throw std::runtime_error("usage: generate <index.json> <embeddings.safetensors> --out <latents.safetensors> [--seed S] [--steps N] [--width W] [--height H] [--seconds D] [--gpus 0,1] "
                                  "[--block B] [--ring R] [--read-block-mib M] [--read-threads T] [--timing 0|1] [--budget-mib M] [--prepare-only <inputs.safetensors>] [--vram-experts F] [--reserve-mib M] [--ram-gb G] [--ram-floor-gb G] "
-                                 "[--expert-profile P] [--profile-readonly 0|1]");
+                                 "[--expert-profile P] [--profile-readonly 0|1] [--attn bf16|int8]");
     StepRun R;
     step_layers(o, R);
     if (!R.full || R.ngpu != 2) throw std::runtime_error("generate: the whole model (--layers 0..39) on two cards (--gpus 0,1)");

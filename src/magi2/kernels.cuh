@@ -209,6 +209,13 @@ struct FlashArgs {
 // out = bf16(bf16(softmax([q k^T / sqrt(128), sink]) [v; 0]) * bf16(sigmoid(gate))).  bn = key tile: 32 or 64 (0: 64).
 void flash_attn(const FlashArgs& a, int bn, cudaStream_t st);
 
+// The int8 variant (SageAttention v1): same arguments, same output layout and gate / sink semantics, S = Q K^T on the int8 tensor cores.  K is smoothed (minus its mean over the
+// tokens, per head and channel), Q is quantized per 32 rows and head, K per 64 rows and head (absmax / 127); P V stays bf16 with fp32 accumulation.  The sink logit of each row
+// is corrected for the smoothing.  Needs scratch of flash_int8_scratch_bytes(N, heads) bytes (16-byte aligned, device): int8 Q and K (2 x heads x N x 128), scales, the K mean.
+// Four small kernels (mean, mean, Q, K quantization), then the flash kernel; prep_only = true stops after the quantization (to time it).
+size_t flash_int8_scratch_bytes(int N, int heads);
+void flash_attn_int8(const FlashArgs& a, void* scratch, size_t scratch_bytes, cudaStream_t st, bool prep_only = false);
+
 // ---- what surrounds the layers (J4, layer_ops.cu) ----------------------------------------------------------------------------------------------
 // y[r] = x[r] * (1 / sqrt(mean(x[r]^2) + 1e-6)) * (w + 1), fp32 math, one rounding to the output type.  w: fp32 [nmod * D]; nmod > 1: the slice of modality[r]
 // (int32 [rows]).  The reference's MultiModalityRMSNorm: pre_norm of the attention and MLP branches (D = 3072), final norms (D = 12288, fp32 output).
