@@ -54,7 +54,7 @@ void d2h(int device, void* dst, const void* src, size_t bytes) {
 
 void* pinned_alloc(size_t bytes) {
     void* p = nullptr;
-    ck(cudaMallocHost(&p, bytes), "cudaMallocHost");
+    ck(cudaHostAlloc(&p, bytes, cudaHostAllocPortable), "cudaHostAlloc");   // portable: the J5 ring is read by the DMA engines of both cards
     return p;
 }
 

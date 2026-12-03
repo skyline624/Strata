@@ -22,6 +22,8 @@ comparés. Source suivie : `inference/model/magi2_preview.py` de SandAI-org/MAGI
 | `sandai_check_j3.py` | Compare ces taps au vrai `layer.attention` de SandAI (mêmes entrées `attn_in`, politique `sandai`) -> `results/sandai_check_j3_results.json` |
 | `make_goldens_j4.py` | Jalon J4 (forward complet) : `j4_<politique>.safetensors` = coefficients mHC, flux intermédiaires et sortie des normes finales (couches 0, 2, 39) ; pour `port`, l'enveloppe de bruit de la chaîne de 40 couches (`chain_tol`, `vel_tol`), pour `test-forward` de `strata-magi2` |
 | `sandai_check_j4.py` | Le `Transformer.forward` complet de SandAI (adaptateurs, 40 couches, tri par modalité) contre `forward_sandai` -> `results/sandai_check_j4_results.json` |
+| `sampler_golden.py` | Jalon J5 : le vrai `FlowUniPCMultistepScheduler` de SandAI (la classe seule, `diffusers` remplacé par de petits stubs) + le mélange CFG sur des tenseurs aléatoires : `sampler.safetensors` (5 cas : 100 pas shift 7 CFG 5 et 7, 10 pas shift 5, 2 pas, 1 pas), pour `strata-magi2 test-sampler` (sans GPU) |
+| `make_goldens_j5.py` | Jalon J5 : la branche uncond du cas minuscule (autre texte, forward `port` complet, ~6 min CPU) et un pas CFG + scheduler SandAI : `j5_port.safetensors`, pour `strata-magi2 test-step` |
 | `layerwise_precision.py` | Erreur d'une couche à entrée identique, politiques bf16 contre fp32 |
 | `results/` | `sandai_check_results.json`, `sandai_check_j3_results.json`, `report.json`, `report_layerwise.json` (mesures de ce README) |
 
@@ -162,6 +164,18 @@ sature au même niveau en fin de chaîne (~0,11) : à ce niveau la chaîne ne d�
 - 40 couches chaînées (deux chaînes indépendantes) : L2 relatif du flux 9,2e-4 (couche 0), 4,5e-3 (2), 1,6e-2 (5), 4,9e-2 (10), 6,6e-2 (20), 0,116 (30), 0,108 (39) : même courbe qu'en J0 ;
 - vitesse finale : L2 relatif 0,299 (video 0,335, audio 0,051), max_abs / max|ref| = 0,35 ; c'est du même ordre que les chaînes bruitées ci-dessus (0,28 à 0,30) : bruit bf16 amplifié, pas une erreur de logique.
 La parité couche par couche à entrée imposée (40 couches, J0 : médiane 1,9e-4, max 2,2e-3) n'a pas changé : `model.py` n'a reçu que des taps (`layer_forward`, `post_adapter`), aucun calcul modifié.
+
+## Goldens J5 (un pas avec CFG) : `sampler.safetensors`, `j5_port.safetensors`
+
+Commandes (serveur, CPU) : `python sampler_golden.py` (secondes) puis `python make_goldens_j5.py` (~6 min, `OMP_NUM_THREADS=8`).
+- `sampler.safetensors` : cas `c<j>_{steps, shift, scale, sigmas, timesteps, x0, vc, vu, x}` ; `x[i]` = l'échantillon après le pas i de `scheduler.step(vu + scale (vc - vu), t, x)` avec des vitesses factices
+  indépendantes de x. `strata-magi2 test-sampler` (CPU, aucun appel CUDA) : sigmas et timesteps **identiques bit à bit**, échantillon à 7,6e-6 (100 pas, CFG 5), 9,9e-6 (100 pas, CFG 7), 5,7e-7
+  (10 pas), 0 (1 et 2 pas) en L2 relatif. Le bruit float32 de torch lui-même (float32 contre float64, mêmes entrées) est 1,1e-5 et 1,5e-5 : la tolérance est 2e-5.
+- `j5_port.safetensors` : la branche uncond (`text_u [5,5120]`, graine 1 ; mêmes latents video / audio et même t = 731 que `inputs.safetensors`) comme `forward_port` : `x_in`, `rope`, `layer{i}_out`, `velocity`,
+  plus `coords` et `modality` (entrées assemblées) ; et le pas complet : `step_xv_next [32,48]`, `step_xa_next [9,64]` = scheduler SandAI (shift 7, 100 pas, démarré à la position de t = 731, donc
+  ordre 1 sans correcteur) appliqué à la vitesse CFG (5,0 video / 7,0 audio, `uncond + g (cond - uncond)`) des vitesses cond (`forward_port.velocity`) et uncond. Valeurs d'entrée du pas :
+  les tokens video / audio de `inputs.safetensors`. Le CFG de SandAI : texte négatif (`use_negative_prompt: true` dans `magi2_preview.json`, ~1 600 caractères), image de référence gardée dans
+  l'uncond (`use_ref_for_uncond: true`), pas de cfg_trick / rescale / skimmed (tous désactivés dans cette config).
 
 ## Erreurs mesurées (cas minuscule, entrée = bruit gaussien, pas des données réelles)
 

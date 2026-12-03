@@ -80,6 +80,9 @@ public:
     std::vector<uint64_t> nbytes;
 
     static size_t padded_bytes(const Model& m, int layer);   // what upload() will allocate
+    // where upload() puts each tensor of the layer inside its device block (same order as Model::layers[layer], 256-byte aligned); returns the block size.
+    // J5 streams layers into fixed device slots with this layout instead of calling upload().
+    static size_t layout(const Model& m, int layer, std::vector<size_t>& offset);
     // staging_bytes > 0: copy through a pinned buffer of that size (chunked); 0: cudaMemcpy straight from the mapped file
     static std::unique_ptr<GpuLayer> upload(const Model& m, int layer, int device, size_t staging_bytes);
     // copies tensor `k` (position in `ids`) back from the device, `n` bytes from byte `from`

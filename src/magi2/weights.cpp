@@ -190,6 +190,18 @@ size_t GpuLayer::padded_bytes(const Model& m, int layer) {
     return n;
 }
 
+size_t GpuLayer::layout(const Model& m, int layer, std::vector<size_t>& offset) {
+    auto it = m.layers.find(layer);
+    if (it == m.layers.end()) throw std::runtime_error("no tensors for layer " + std::to_string(layer));
+    size_t off = 0;
+    offset.clear();
+    for (int i : it->second) {
+        offset.push_back(off);
+        off += round_up(size_t(m.tensors[size_t(i)].info.nbytes));
+    }
+    return off;
+}
+
 std::unique_ptr<GpuLayer> GpuLayer::upload(const Model& m, int layer, int device, size_t staging_bytes) {
     auto it = m.layers.find(layer);
     if (it == m.layers.end()) throw std::runtime_error("no tensors for layer " + std::to_string(layer));

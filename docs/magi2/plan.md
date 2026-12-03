@@ -13,9 +13,11 @@ Poids : `appmana/MAGI-2-preview-int8` (ConvRot int8), sur le serveur dans `/mnt/
 - Refiner : ~90 PFLOP (attention fenêtrée, 514 k tokens, 5 pas) : **~15-20 min** sur 2 cartes.
 - Total : **~1 h 30 par clip de 10 s**, hors encodage texte et VAE. Moins de pas (50) divise le temps preview par 2,
   au prix d'une perte de qualité à mesurer.
-- Poids : les 115,5 Go sont tous lus à chaque forward. Ils ne tiennent pas en RAM à côté du reste ; lecture NVMe
-  directe (~3 Go/s) = ~40 s par passage, recouverte par le calcul. Les deux cartes lisent la même couche au même moment :
-  une seule lecture disque par couche, copiée vers les deux cartes depuis un anneau pinned.
+- Poids : les 115,5 Go sont tous lus à chaque forward. Ils ne tiennent pas en RAM à côté du reste ; lecture O_DIRECT.
+  **Mesuré (J5) : le disque (Crucial P1, QLC, PCIe 3 x4) plafonne à ~1,6 Go/s en lecture séquentielle**, quels que soient le bloc (4 à 64 Mo) et le
+  nombre de lectures parallèles (1 à 4) : **~72 s par passage**, plus que le calcul (~45 s). Un pas est donc borné par le disque (~75 s), pas par le GPU ;
+  les 100 pas font ~2 h, et seul un cache de couches en RAM (voir le rapport J5) ou un disque plus rapide change ça.
+  Les deux cartes lisent la même couche au même moment : une seule lecture disque par couche, copiée vers les deux cartes depuis un anneau pinned.
 
 ## Choix de conception
 
@@ -49,7 +51,7 @@ Poids : `appmana/MAGI-2-preview-int8` (ConvRot int8), sur le serveur dans `/mnt/
 | J2 | GEMM W8A8 dense + Hadamard + routeur sigmoïde (biais de sélection, L1, x4.9) + MoE groupé | parité couche MLP dense et couche MoE |
 | J3 | Attention flash non causale (sink, gate, RoPE 3D, RMSNorm q/k) | parité attention, puis débit mesuré à N=60 k. **Fait** : 92 TFLOPS bf16 (accumulation fp32, pas à demi-débit sur la 3090 malgré la fiche NVIDIA), 484 ms par couche, 19,4 s d'attention par forward au lieu des ~31 s estimés |
 | J4 | mHC (4 flux), embedding temporel, couches 0..39, adaptateurs d'entrée/sortie par modalité | parité forward complet, séquence minuscule. **Fait** : chaque couche sur entrée imposée ≤ 1,44e-2, chaîne 0,12 et vitesse 0,285 (bruit bf16, comme SandAI contre la référence), 2 cartes bit-identiques. Lecture des poids 0,9 Go/s seulement (0,38 par carte à deux) : à traiter en J5 |
-| J5 | Streaming layer-major depuis le NVMe, 2 cartes en CFG réparti, FlowUniPC + CFG | 1 pas à taille réelle : temps et mémoire mesurés |
+| J5 | Streaming layer-major depuis le NVMe, 2 cartes en CFG réparti, FlowUniPC + CFG | 1 pas à taille réelle : temps et mémoire mesurés. **Fait** : parité du sampler CPU (SandAI, 7,6e-6 à 9,9e-6 sur 100 pas), `test-step` sur 2 cartes dans la tolérance (couche 3e-2). Pas réel (59 594 tokens) : **67,8 s**, borné par le disque (1,71 Go/s, 115 Go) ; calcul 46,9 s (flash 19,0, mHC+normes 13,3, MoE 13,2) ; VRAM 11,3 Gio par carte, RAM 9,6 Gio ; soit ~113 min par clip. compute-sanitizer 0 erreur : `stream.cpp` (lecteur O_DIRECT + anneau pinned), `sampler.cpp` (FlowUniPC + CFG sur l'hôte), `ops_test.cu` (blocs de tokens, deux emplacements de couche en VRAM, un thread par carte) |
 | J6 | Côté Python : encodeur texte, VAE turbo, VAE audio, mux ; premier clip preview (sans refiner) | une vidéo de 10 s lisible |
 | J7 | Refiner (dense, GQA, attention fenêtrée par blocs) | parité puis clip 1080p |
 | J8 | Moteur vidéo `magi2` dans serveur-ia (engine.yaml, adaptateur gRPC) | génération depuis la console |
