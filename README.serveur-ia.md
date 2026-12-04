@@ -52,7 +52,8 @@ GEOMETRY=q4_lite modules/llm/engines/strata/scripts/build.sh     # -> build-q4_l
 ```
 
 The file has 41 blocks: 40 trunk layers plus one in-file MTP layer (`blk.40.*`, `nextn_predict_layers = 1`). Strata runs the
-trunk only: the geometry reader, the dense loader and `iq_pack.py` skip every block from the trunk count on. No `--mtp`.
+trunk only: the geometry reader, the dense loader and `iq_pack.py` skip every block from the trunk count on, so
+`config/qwen4-35b-a3b-q8_0.json` has no `--mtp` (see the MTP drafter below).
 
 Pack (from `terminal/`, once; the Q8_0 matrices stay in the GGUF, the pack holds the small float tensors and the tokenizer):
 
@@ -70,6 +71,17 @@ python3 tools/make_profile.py --no-base --n-layer 40 --n-expert 256 --out {dataD
 Files: `{modelsDir}/qwen4-35b-a3b-q8_0/Q8_0/Qwen4-35B-A3B-Q8_0-0000{1,2}-of-00002.gguf` (shard 2 holds only
 `per_layer_token_embd.weight`, passed as `--ple-gguf`) and `{modelsDir}/qwen4-35b-a3b-q8_0/mmproj-BF16.gguf`. Run it like the
 smoke test below with `--config $PWD/../config/qwen4-35b-a3b-q8_0.json`. `--spec 4` runs with the prompt-lookup drafter (no draft layer).
+
+MTP drafter, `config/qwen4-35b-a3b-q8_0.mtp.json` (the same plus `--mtp`, `--batch-mtp`, `--spec-min-p 0.5`). The rt directory comes
+straight from the GGUF's `blk.40.*` (no checkpoint download); from `terminal/`, once, on the machine that holds the GGUF:
+
+```sh
+/mnt/donnees/serveur-ia-prod/engines/strata/0.1.72/.venv/bin/python tools/mtp_from_gguf.py --gguf {modelsDir}/qwen4-35b-a3b-q8_0/Q8_0/Qwen4-35B-A3B-Q8_0-00001-of-00002.gguf --out {dataDir}/mtp/qwen4-35b-rt
+python3 tools/mtp_from_gguf_test.py     # self-check of the tool (synthetic file)
+```
+
+It writes `dense.bin`, `dense.txt`, `experts.bin` (256 Q8_0 experts, ~0.8 GB of VRAM) and `experts.txt`; no `draft_vocab.bin`, so the
+draft head runs over the whole vocabulary. The engine refuses an rt whose tensor shapes are not this build's.
 
 ## Sleep (standby)
 
