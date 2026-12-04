@@ -240,6 +240,22 @@ int main(int argc, char** argv) {
               "a float where a count belongs is refused");
     }
     {
+        // the 35B-A3B file: block_count counts the in-file MTP layer; the engine reads the trunk and ignores it
+        const fixture::Kv bc = fixture::u32(p + "block_count", 49), nx = fixture::u32(p + "nextn_predict_layers", 1);
+        const std::vector<fixture::Kv> mtp = with(with(full_keys(), bc.key, &bc), nx.key, &nx);
+        const Result r = run(d.path, mtp);
+        check(r.read_err.empty() && r.g.n_layers == 48 && r.g.n_mtp_layers == 0 && r.unsupported.empty() && r.guard.empty(),
+              "block_count 49 with nextn_predict_layers 1: 48 trunk layers, accepted" + r.read_err);
+        const fixture::Kv cr49 = fixture::u32s(p + "attention.compress_ratios", ratios(49, 4, 4));
+        check(run(d.path, with(mtp, cr49.key, &cr49)).guard.empty(), "  compress_ratios of block_count entries are accepted");
+        const fixture::Kv cr47 = fixture::u32s(p + "attention.compress_ratios", ratios(47, 4, 4));
+        check(has(run(d.path, with(mtp, cr47.key, &cr47)).read_err, "one entry for each of the 48"),
+              "  compress_ratios shorter than the trunk are refused");
+        const fixture::Kv big = fixture::u32(p + "nextn_predict_layers", 49);
+        check(has(run(d.path, with(mtp, big.key, &big)).read_err, "not smaller than block_count"),
+              "nextn_predict_layers >= block_count is refused");
+    }
+    {
         // a consistent file of another shape reads, and the kernels refuse it naming the key
         const fixture::Kv bc = fixture::u32(p + "block_count", 40);
         const fixture::Kv cr = fixture::u32s(p + "attention.compress_ratios", ratios(40, 4, 4));

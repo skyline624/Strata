@@ -758,6 +758,15 @@ inline std::string check_architecture_qwen35moe(const GgufFile& g) {
 // and then checked against the shape the kernels are compiled for (core/geometry.hpp), so a file of another
 // shape is refused with the key that differs rather than silently mis-run.
 
+/// qwen4exp.nextn_predict_layers: the MTP layers stored after the trunk (blk.<trunk>..), 0 when the key is absent
+/// (Flash-Next) and -1 when it is not a non-negative integer.  The engine runs without them: a layer >= the trunk is skipped.
+inline int64_t qwen4exp_nextn_layers(const GgufFile& f) {
+    const MetaValue* v = f.get("qwen4exp.nextn_predict_layers");
+    if (!v) return 0;
+    if (!v->is_num() || !meta_is_int_type(v->type)) return -1;
+    return (int64_t) v->u;
+}
+
 /// Fills `g` from the metadata shard `f`.  Returns "" or the first problem.  Another architecture is refused by
 /// name first: its keys carry another prefix, and "missing qwen4exp.block_count" would hide what is wrong.  The six
 /// keys every qwen4exp file has carried since the first guard are required; any other key the file does not carry
@@ -817,6 +826,10 @@ inline std::string read_geometry(const GgufFile& f, core::ModelGeometry& g) {
     };
     for (const Key& k : keys)
         if (!read_int(k.key, g.*k.field, k.required)) return err;
+    // block_count counts an in-file MTP layer (qwen4exp 35B-A3B: 41 = 40 trunk + 1); the engine runs the trunk only
+    const int64_t n_nextn = qwen4exp_nextn_layers(f);
+    if (n_nextn < 0 || n_nextn >= g.n_layers) return p + "nextn_predict_layers is not smaller than block_count";
+    g.n_layers -= n_nextn;
 
     int64_t value_length = g.head_dim, ff_shexp = g.n_ff;
     if (!read_int("attention.value_length", value_length, false) ||
@@ -855,7 +868,9 @@ inline std::string read_geometry(const GgufFile& f, core::ModelGeometry& g) {
     // The layer split, twice over: the interval, and a ratio per layer that is non-zero (the indexer's pooling
     // block) exactly on the full-attention layers.
     if (const MetaValue* v = f.get(p + "attention.compress_ratios")) {
-        if (v->type != MetaType::ARRAY || v->count != (uint64_t) g.n_layers || v->items.size() != v->count)
+        // one entry per trunk layer, or per block_count (the in-file MTP layer's entry is not read)
+        if (v->type != MetaType::ARRAY || (v->count != (uint64_t) g.n_layers && v->count != (uint64_t) (g.n_layers + n_nextn)) ||
+            v->items.size() != v->count)
             return p + "attention.compress_ratios must list one entry for each of the " + std::to_string(g.n_layers) +
                    " layers";
         // A list of zeros only is a converter's placeholder, not a layer split (#2396: orcarouter's

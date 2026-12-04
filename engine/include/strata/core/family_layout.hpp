@@ -18,6 +18,7 @@
 #include "strata/artifact/model_family.hpp"
 #include "strata/core/geometry.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <set>
@@ -77,6 +78,8 @@ inline bool geometry_from_gguf(const strata::GgufFile& meta, ModelGeometry& g, i
         num("hyper_connection.low_rank", g.hc_lr);
         num("attention.indexer.head_count", g.idx_q_heads);
         num("attention.indexer.key_length", g.idx_key_dim);
+        // the in-file MTP layer of a qwen4exp 35B-A3B file is ignored, so n_mtp_layers stays 0 (check_architecture validated the key)
+        block_count -= std::max<int64_t>(0, strata::qwen4exp_nextn_layers(meta));
     }
     g.n_layers = block_count - g.n_mtp_layers;
     g.ssm_conv_channels = 2 * g.ssm_state_size * g.ssm_k_heads + g.ssm_value_dim;
