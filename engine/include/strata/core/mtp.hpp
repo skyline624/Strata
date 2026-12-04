@@ -268,7 +268,7 @@ private:
     /// (STRATA_MTP_ROOM_MIN), so a decode pass would read the prompt's staged blobs as experts.  Every decode entry
     /// checks this before it launches anything.
     bool decode_ready(std::string& err) const {
-        if (experts_lent_) { err = "mtp: the 512 experts are lent to a prompt (STRATA_MTP_ROOM_MIN)"; return false; }
+        if (experts_lent_) { err = "mtp: the routed experts are lent to a prompt (STRATA_MTP_ROOM_MIN)"; return false; }
         return true;
     }
     /// The layer's front for T rows at step rows [row0, +T): the embedding, the fc projections, the attention

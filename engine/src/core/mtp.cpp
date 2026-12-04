@@ -471,7 +471,7 @@ bool MtpDrafter::load(const std::string& rt_dir, const ModelGeometry& g, Session
             FILE* f;
             ~Closer() { if (f != nullptr) std::fclose(f); }
         } closer{f};
-        if (strata::core::sleep_pool::alloc((void**) &experts_, bytes, strata::core::sleep_pool::Policy::Keep) != cudaSuccess) { err = "mtp: the 512 experts do not fit in VRAM"; return false; }   // serveur-ia: sleep (was cudaMalloc)
+        if (strata::core::sleep_pool::alloc((void**) &experts_, bytes, strata::core::sleep_pool::Policy::Keep) != cudaSuccess) { err = "mtp: the routed experts do not fit in VRAM"; return false; }   // serveur-ia: sleep (was cudaMalloc)
 #if !defined(_WIN32)
         strata::platform::advise_willneed(fileno(f), 0, bytes);
 #endif
@@ -488,6 +488,31 @@ bool MtpDrafter::load(const std::string& rt_dir, const ModelGeometry& g, Session
                               "self_attn.v_proj.weight", "self_attn.o_proj.weight", "mlp.shared_expert.gate_proj.weight",
                               "mlp.shared_expert.up_proj.weight", "mlp.shared_expert.down_proj.weight"};
     for (const char* n : required) if (!q8(n)) { err = std::string("mtp: ") + n + " is missing (q8_0)"; return false; }
+    {   // the pack of another model shape (Flash-Next's rt on a 35B-A3B build, or the reverse) would be read out of bounds: refuse it here
+        const int64_t Nm = g.n_embd, HCN = g.hc * g.n_embd, QO = g.n_head * g.head_dim, KV = g.n_head_kv * g.head_dim, LR = g.hc_lr;
+        struct Dim { std::string name; int64_t rows, cols; };
+        std::vector<Dim> dims = {{"fc_embedding.weight", Nm, Nm}, {"fc_hidden.weight", Nm, Nm},
+                                 {"self_attn.q_proj.weight", 2 * QO, Nm}, {"self_attn.k_proj.weight", KV, Nm},
+                                 {"self_attn.v_proj.weight", KV, Nm}, {"self_attn.o_proj.weight", Nm, QO},
+                                 {"mlp.shared_expert.gate_proj.weight", g.n_ff, Nm}, {"mlp.shared_expert.up_proj.weight", g.n_ff, Nm},
+                                 {"mlp.shared_expert.down_proj.weight", Nm, g.n_ff}, {"mlp.gate.weight", g.n_expert, Nm},
+                                 {"mlp.shared_expert_gate.weight", 1, Nm}, {"pre_fc_norm_embedding.weight", 1, Nm},
+                                 {"pre_fc_norm_hidden.weight", 1, HCN}, {"self_attn.q_norm.weight", 1, g.head_dim},
+                                 {"self_attn.k_norm.weight", 1, g.head_dim}, {"hyper_connection_mixer.hc_norm.weight", 1, HCN},
+                                 {"hyper_connection_mixer.input_mix_weight_down.weight", LR, HCN},
+                                 {"hyper_connection_mixer.input_mix_weight_up.weight", HCN, LR}};
+        for (const char* hc : {"attn_hyper_connection.", "mlp_hyper_connection."})
+            for (const Dim& d : {Dim{"hc_norm.weight", 1, HCN}, Dim{"input_mix_weight_down.weight", LR, HCN},
+                                 Dim{"input_mix_weight_up.weight", HCN, LR}, Dim{"block_inject_weight.weight", g.hc, HCN}})
+                dims.push_back({std::string(hc) + d.name, d.rows, d.cols});
+        for (const Dim& d : dims)
+            for (const auto& t : tensors_)
+                if (t.name == d.name && (t.rows != d.rows || t.cols != d.cols)) {
+                    err = "mtp: " + t.name + " is " + std::to_string(t.rows) + " x " + std::to_string(t.cols) + ", this model needs " +
+                          std::to_string(d.rows) + " x " + std::to_string(d.cols) + " (an rt pack of another model?)";
+                    return false;
+                }
+    }
     // STRATA_MTP_Q8_SM60=1: the projections on the Pascal GEMV (--batch's shared drafters read the same pointers), as
     // packed copies like the main model's: the prompt path's draft_kv reads four of them in the GGUF layout (MMQ);
     // --mtp-q4 reads its Q4_0 copies instead
@@ -730,7 +755,7 @@ uint64_t MtpDrafter::experts_bytes() const {
 
 bool MtpDrafter::experts_lend(std::string& err) {
     const uint64_t bytes = experts_bytes();
-    if (bytes == 0) { err = "mtp: the 512 experts are not this drafter's to lend"; return false; }
+    if (bytes == 0) { err = "mtp: the routed experts are not this drafter's to lend"; return false; }
     if (experts_lent_) return true;
     const OnDevice on_device(device_);
     if (!idle(err)) return false;
@@ -740,7 +765,7 @@ bool MtpDrafter::experts_lend(std::string& err) {
         // (675 MiB) per prompt is what this avoids
         if (cudaMallocHost(&experts_host_, (size_t) bytes) != cudaSuccess) {
             (void) cudaGetLastError();
-            err = "mtp: the 512 experts have no room in pinned host memory (they stay the decode's)";
+            err = "mtp: the routed experts have no room in pinned host memory (they stay the decode's)";
             return false;
         }
         experts_host_bytes_ = bytes;
@@ -749,7 +774,7 @@ bool MtpDrafter::experts_lend(std::string& err) {
     // this snapshot is what they are worth again once the prompt has read over them.
     if (cudaMemcpy(experts_host_, experts_, (size_t) bytes, cudaMemcpyDeviceToHost) != cudaSuccess) {
         (void) cudaGetLastError();
-        err = "mtp: copying the 512 experts to host memory failed (they stay the decode's)";
+        err = "mtp: copying the routed experts to host memory failed (they stay the decode's)";
         return false;
     }
     experts_lent_ = true;
@@ -763,7 +788,7 @@ bool MtpDrafter::experts_reclaim(std::string& err) {
     // IN PLACE: the address is the one the round and step graphs were captured with, so there is nothing to drop
     if (cudaMemcpy(experts_, experts_host_, (size_t) experts_host_bytes_, cudaMemcpyHostToDevice) != cudaSuccess) {
         (void) cudaGetLastError();
-        err = "mtp: copying the 512 experts back failed";
+        err = "mtp: copying the routed experts back failed";
         return false;
     }
     experts_lent_ = false;
@@ -2250,6 +2275,7 @@ bool MtpDrafter::can_draft_slots(const BatchSlotDraft* items, int n_items) const
     if (items == nullptr || n_items < 2 || g_ == nullptr || head_ == nullptr || wt_ == nullptr) return false;
     if (experts_lent_ || chain_live_ || max_t_ < 2 || cell_floor_enabled() || mtp_catchup_all() || top2_env()) return false;
     if (rr_res_ != nullptr) return false;
+    if (native_experts_) return false;   // record_rest_slots runs the S2 Q2_0 experts only; per-slot draft() has the native ones
     for (int i = 0; i < n_items; ++i) {
         const BatchSlotDraft& it = items[i];
         const MtpDrafter* sl = it.slot;
