@@ -160,10 +160,17 @@ class Model:
         self.files = [G.GGUFFile(p) for p in paths]
         self.sizes = [p.stat().st_size for p in paths]
         check_split(self.files)
+        # qwen4exp: block_count counts the in-file MTP layer(s) (35B-A3B: 41 = 40 + 1); Strata runs the trunk only, so blk.N.* with N >= trunk is left out
+        md = self.files[0].metadata
+        self.trunk = None
+        if md.get("general.architecture") == "qwen4exp" and "qwen4exp.nextn_predict_layers" in md:
+            self.trunk = int(md["qwen4exp.block_count"]) - int(md["qwen4exp.nextn_predict_layers"])
         self.where = {}
         for p, g in zip(paths, self.files):
             mm = np.memmap(p, dtype=np.uint8, mode="r")
             for t in g.tensors:
+                if self.trunk is not None and re.match(r"blk\.(\d+)\.", t.name) and int(t.name.split(".")[1]) >= self.trunk:
+                    continue
                 size = t.expected_bytes()
                 if size is None or g.data_start + t.offset + size > mm.size:
                     raise ValueError(f"{p.name}: unsupported or truncated tensor {t.name}")
@@ -440,7 +447,7 @@ def expert_layout(model: Model, src: pathlib.Path):
     exps = [n for n in T if n.startswith("blk.") and n.endswith("_exps.weight")]
     if not exps:
         return "the model has no expert tensors (blk.N.ffn_{gate,up,down}_exps.weight)"
-    n_layers = 1 + max(int(n.split(".")[1]) for n in exps)
+    n_layers = model.trunk if model.trunk is not None else 1 + max(int(n.split(".")[1]) for n in exps)
     n_expert = int(T["blk.0.ffn_gate_inp.weight"].shape[1])   # router rows = experts kept (pruned models ship < 512)
     if any(int(T["blk.%d.ffn_gate_inp.weight" % l].shape[1]) != n_expert for l in range(n_layers)):
         return "the routers disagree on the expert count; a per-layer pruned model cannot be packed"

@@ -88,6 +88,7 @@ def neutral_profile_if_other_shape(shipped, first_shard, pack, GGUFFile, say=pri
     try:
         meta = GGUFFile(first_shard).metadata
         n_layer = next(int(v) for k, v in meta.items() if k.endswith(".block_count"))
+        n_layer -= next((int(v) for k, v in meta.items() if k.endswith(".nextn_predict_layers")), 0)   # the engine runs the trunk, not the in-file MTP layer
         n_expert = next(int(v) for k, v in meta.items() if k.endswith(".expert_count"))
         blob = Path(shipped).read_bytes()[:24]
         _ver, have_l, have_e, _slots, _n = struct.unpack_from("<5I", blob, 4)

@@ -574,7 +574,7 @@ def tokenizer_report(md: dict, build: bool, text_probe: bool = True) -> dict:
     if r["model"] != "gpt2":
         problems.append("tokenizer.ggml.model is %r; tools/strata_tokenizer.py builds the byte-level BPE ('gpt2') only" % (r["model"],))
     if r["pre_rule"] is None:
-        problems.append("tokenizer.ggml.pre is %r: no splitting rule for it in tools/strata_tokenizer.py (knows qwen35, deepseek*)" % (pre,))
+        problems.append("tokenizer.ggml.pre is %r: no splitting rule for it in tools/strata_tokenizer.py (knows qwen35, qwen4, qwen2, deepseek*, o200k)" % (pre,))
     if not isinstance(merges, list):
         problems.append("the file carries no tokenizer.ggml.merges")
     r["problems"] = problems

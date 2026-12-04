@@ -141,7 +141,7 @@ def pre_tokenizer_kind(pre) -> str | None:
     """The splitting rule `pre` (the GGUF's tokenizer.ggml.pre, or a pack's tokenizer.json "pre") stands for: "qwen35", "qwen2", "deepseek3", "o200k", or
     None for a type this file does not know.  An empty or missing value is the qwen35 default, as it always was."""
     p = "qwen35" if pre is None or pre == "" else str(pre)
-    if p == "qwen35":
+    if p in ("qwen35", "qwen4"):   # qwen4 (Qwen4-35B-A3B) has Flash-Next's vocabulary and splitting rule under another name
         return "qwen35"
     if p == "qwen2":
         return "qwen2"
