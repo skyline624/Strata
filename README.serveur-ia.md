@@ -43,6 +43,34 @@ CUDA_VISIBLE_DEVICES=0,1 ../.venv/bin/python -m serve.grpc_adapter --socket /tmp
 
 Game profile: `--config $PWD/../config/ista-iq3_s.game.json`.
 
+## Qwen4-35B-A3B (Unsloth Q8_0), `config/qwen4-35b-a3b-q8_0.json`
+
+The kernels are compiled per model shape, so this model has its own build (the default `build/` stays Flash-Next):
+
+```sh
+GEOMETRY=q4_lite modules/llm/engines/strata/scripts/build.sh     # -> build-q4_lite/ (strata, strata-vision, CUDA libs)
+```
+
+The file has 41 blocks: 40 trunk layers plus one in-file MTP layer (`blk.40.*`, `nextn_predict_layers = 1`). Strata runs the
+trunk only: the geometry reader, the dense loader and `iq_pack.py` skip every block from the trunk count on. No `--mtp`.
+
+Pack (from `terminal/`, once; the Q8_0 matrices stay in the GGUF, the pack holds the small float tensors and the tokenizer):
+
+```sh
+python3 tools/iq_pack.py --compat-bf16   --gguf {modelsDir}/qwen4-35b-a3b-q8_0/Q8_0/Qwen4-35B-A3B-Q8_0-00001-of-00002.gguf   --out {dataDir}/packs/qwen4-35b-a3b-q8_0
+```
+
+Expert profile (the engine refuses a profile of another shape; this one is neutral, 40 layers x 256 experts, nothing learned;
+`--expert-profile-save` can replace it after a run):
+
+```sh
+python3 tools/make_profile.py --no-base --n-layer 40 --n-expert 256 --out {dataDir}/packs/qwen4-35b-a3b-q8_0/expert-profile.bin
+```
+
+Files: `{modelsDir}/qwen4-35b-a3b-q8_0/Q8_0/Qwen4-35B-A3B-Q8_0-0000{1,2}-of-00002.gguf` (shard 2 holds only
+`per_layer_token_embd.weight`, passed as `--ple-gguf`) and `{modelsDir}/qwen4-35b-a3b-q8_0/mmproj-BF16.gguf`. Run it like the
+smoke test below with `--config $PWD/../config/qwen4-35b-a3b-q8_0.json`. `--spec 4` runs with the prompt-lookup drafter (no draft layer).
+
 ## Sleep (standby)
 
 When another engine needs the GPUs, the brain puts Strata to sleep instead of ending it (`supportsStandby: true`); the next

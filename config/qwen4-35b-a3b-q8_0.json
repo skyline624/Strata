@@ -1,0 +1,55 @@
+{
+  "exe": "{engineDir}/build-q4_lite/strata",
+  "args": [
+    "--pack",
+    "{dataDir}/packs/qwen4-35b-a3b-q8_0",
+    "--native",
+    "{modelsDir}/qwen4-35b-a3b-q8_0/Q8_0/Qwen4-35B-A3B-Q8_0-00001-of-00002.gguf",
+    "--ple-gguf",
+    "{modelsDir}/qwen4-35b-a3b-q8_0/Q8_0/Qwen4-35B-A3B-Q8_0-00002-of-00002.gguf",
+    "--expert-profile",
+    "{dataDir}/packs/qwen4-35b-a3b-q8_0/expert-profile.bin",
+    "--expert-cache",
+    "auto",
+    "--prefill",
+    "auto",
+    "--spec",
+    "4",
+    "--max-context",
+    "262144",
+    "--vision",
+    "--vram-reserve-mib",
+    "1536",
+    "--kv",
+    "int8",
+    "--layer-split",
+    "auto",
+    "--pipeline-windows",
+    "2",
+    "--vram-reserve-later-mib",
+    "1536",
+    "--kv-resident",
+    "32768",
+    "--batch-groups",
+    "1"
+  ],
+  "cwd": "{engineDir}",
+  "tokenizer": "{dataDir}/packs/qwen4-35b-a3b-q8_0/tokenizer",
+  "model_name": "qwen4-35b-a3b-q8_0",
+  "lib_dirs": [
+    "{engineDir}/build-q4_lite"
+  ],
+  "log": "{dataDir}/logs/strata.log",
+  "gpu": [
+    0,
+    1
+  ],
+  "parallel": 4,
+  "vision": {
+    "exe": "{engineDir}/build-q4_lite/strata-vision",
+    "mmproj": "{modelsDir}/qwen4-35b-a3b-q8_0/mmproj-BF16.gguf",
+    "model": "{modelsDir}/qwen4-35b-a3b-q8_0/Q8_0/Qwen4-35B-A3B-Q8_0-00001-of-00002.gguf",
+    "gpu": true,
+    "max_tokens": 1024
+  }
+}
