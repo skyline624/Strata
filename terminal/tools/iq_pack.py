@@ -142,6 +142,42 @@ def f16_values(values: np.ndarray, name: str) -> np.ndarray:
     return h
 
 
+# qwen4exp GGUFs (llama.cpp conversion/qwen4exp.py _SHARED_INPUT_MERGES) store two matmuls that read the same input as ONE
+# weight [a | b], concatenated along the output rows.  The engine reads the halves under Flash-Next's names, so the pack
+# lists those and never the merged name.  Q8_0 rows are independent, so a split is a byte offset.
+# merged suffix -> (a, b, how the rows divide: ("b", key) b has md[key] rows, ("a", key) a has md[key] rows, ("half", None))
+MERGED = {
+    "attn_qkv_gate.weight": ("attn_qkv.weight", "attn_gate.weight", ("b", "ssm.inner_size")),
+    "ssm_beta_alpha.weight": ("ssm_beta.weight", "ssm_alpha.weight", ("half", None)),
+    "hc_attn_down_inject.weight": ("hc_attn_down.weight", "hc_attn_inject.weight", ("a", "hyper_connection.low_rank")),
+    "hc_ffn_down_inject.weight": ("hc_ffn_down.weight", "hc_ffn_inject.weight", ("a", "hyper_connection.low_rank")),
+}
+
+
+def split_merged(name: str, shape, raw: np.ndarray, md: dict):
+    """A merged weight -> [(name_a, shape_a, bytes_a), (name_b, shape_b, bytes_b)] (GGUF shape [cols, rows]); None when
+    `name` is not a merged tensor; an error string when its rows do not divide."""
+    m = re.match(r"^(blk\.\d+\.)(.+)$", name)
+    spec = MERGED.get(m.group(2)) if m else None
+    if spec is None:
+        return None
+    a, b, (how, key) = spec
+    if len(shape) != 2:
+        return f"{name} has {len(shape)} dimensions; a merged weight is [cols, rows]"
+    ne0, rows = int(shape[0]), int(shape[1])
+    if how == "half":
+        ra = rows // 2
+    else:
+        v = md.get("qwen4exp." + key)
+        if v is None:
+            return f"{name}: cannot split it without qwen4exp.{key} in the GGUF"
+        ra = rows - int(v) if how == "b" else int(v)
+    if rows % 2 and how == "half" or not 0 < ra < rows or raw.size % rows:
+        return f"{name} [{ne0}, {rows}] cannot be split in two at row {ra} ({raw.size} bytes)"
+    cut = ra * (raw.size // rows)
+    return [(m.group(1) + a, [ne0, ra], raw[:cut]), (m.group(1) + b, [ne0, rows - ra], raw[cut:])]
+
+
 class Model:
     """All shards of one model: name -> (GGUFFile, TensorInfo, memmap, shard path)."""
 
@@ -287,20 +323,35 @@ def index_standalone(src, out, model: Model, compat_bf16: bool = False) -> int:
     """Every non-expert tensor of the model: the floats the engine reads from the pack into dense.bin in the form it
     reads them (FORM; converted when stored otherwise, see above), quantized ones served natively from the GGUF."""
     todo, problems = [], []
+    md = model.files[0].metadata
+    parts = []            # (name, shape, type_name, raw, shard, merged name): the tensors as the engine names them
     for name, (g, t, mm, p) in model.where.items():
         if is_expert(t.name) or t.name in NOT_IN_PACK:
             continue
         if len(t.shape) > 2:
             print("tensor %s has %d dimensions; the index holds two" % (t.name, len(t.shape)))
             return 1
+        raw = tensor_bytes(mm, g, t)
+        halves = split_merged(name, t.shape, raw, md)
+        if isinstance(halves, str):
+            print(halves)
+            return 1
+        if halves is None:
+            parts.append((name, [int(d) for d in t.shape], t.type_name, raw, p, None))
+        elif name.endswith("attn_qkv_gate.weight") and t.type_name in FLOAT:
+            print(f"{name} is {t.type_name}: the engine serves attn_qkv and attn_gate from the GGUF, quantized")
+            return 1
+        else:
+            parts += [(n, sh, t.type_name, r, p, name) for n, sh, r in halves]
+    for name, shape, type_name, raw, p, merged in parts:
         # quantized: served from the GGUF unless the engine reads it from the pack (FORM), which takes
         # --compat-bf16 to dequantize - except the native PLE key encodings
         form = form_of(name)
-        native = t.type_name not in FLOAT and (form is None or (
-            name == "blk.1.ple_key.weight" and t.type_name in NATIVE_PLE_KEY))
-        if t.type_name not in FLOAT and not native and not compat_bf16:
-            problems.append(f"{name} is {t.type_name}, but the engine requires {form}; use --compat-bf16")
-        todo.append((name, g, t, mm, p, native))
+        native = type_name not in FLOAT and (form is None or (
+            name == "blk.1.ple_key.weight" and type_name in NATIVE_PLE_KEY))
+        if type_name not in FLOAT and not native and not compat_bf16:
+            problems.append(f"{name} is {type_name}, but the engine requires {form}; use --compat-bf16")
+        todo.append((name, shape, type_name, raw, p, native, merged))
     # refused before anything is written: the previous pack stays as it was
     if problems:
         for m in problems[:8]:
@@ -312,16 +363,15 @@ def index_standalone(src, out, model: Model, compat_bf16: bool = False) -> int:
     served = 0
     converted, records = [], []
     with open(out / "dense.bin.tmp", "wb") as fo:
-        for name, g, t, mm, p, native in todo:
-            ne0 = int(t.shape[0])
-            ne1 = int(t.shape[1]) if len(t.shape) > 1 else 0
+        for name, shape, type_name, raw, p, native, merged in todo:
+            ne0 = int(shape[0])
+            ne1 = int(shape[1]) if len(shape) > 1 else 0
             if native:
                 served += 1
-                rows.append([t.name, "0", "0", "0", "0", "0", "0", str(ne0), str(ne1), "8", "0", "32"] + ["0"] * 7)
+                rows.append([name, "0", "0", "0", "0", "0", "0", str(ne0), str(ne1), "8", "0", "32"] + ["0"] * 7)
                 continue
-            raw = tensor_bytes(mm, g, t)
             try:
-                got = convert(name, t.type_name, raw, compat_bf16)
+                got = convert(name, type_name, raw, compat_bf16)
             except ValueError as e:
                 got = str(e)
             if isinstance(got, str):
@@ -331,12 +381,12 @@ def index_standalone(src, out, model: Model, compat_bf16: bool = False) -> int:
                 return 1
             kind, data, dst_bytes, rec = got
             if rec is not None:
-                rec = {"name": name, "shard": p.name, **rec,
+                rec = {"name": name, "shard": p.name, **rec, **({"split_from": merged} if merged else {}),
                        "source_sha256": hashlib.sha256(raw.tobytes()).hexdigest()}
                 records.append(rec)
                 if "--compat-bf16" in rec["method"]:          # the rounding the flag allowed
-                    converted.append({"name": name, "source_type": t.type_name, "bytes": len(data)})
-            rows.append([t.name, "0", kind, str(at), str(len(data)), "0", str(dst_bytes), str(ne0), str(ne1),
+                    converted.append({"name": name, "source_type": type_name, "bytes": len(data)})
+            rows.append([name, "0", kind, str(at), str(len(data)), "0", str(dst_bytes), str(ne0), str(ne1),
                          "0", "0", "1"] + ["0"] * 7)
             fo.write(data)
             pad = (-len(data)) % ALIGN

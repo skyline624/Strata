@@ -205,6 +205,32 @@ bool bf16_as_q8_0(const strata::TensorInfo& tensor, const WeightRef& ref) {
            ref.ne0 > 0 && ref.ne0 <= INT_MAX && ref.ne1 > 0 && ref.ne1 <= INT_MAX && ref.ne0 % 32 == 0 &&
            tensor.shape[0] == (uint64_t) ref.ne0 && tensor.shape[1] == (uint64_t) ref.ne1;
 }
+// qwen4exp stores attn_qkv and attn_gate as ONE weight [attn_qkv | attn_gate], rows concatenated (llama.cpp
+// conversion/qwen4exp.py, blk.N.attn_qkv_gate.weight).  The engine reads them as two matrices, so the GGUF's tensors are listed
+// with that one split in two: a quantized row is independent, so each half is a view at a byte offset of the same payload.
+std::vector<strata::TensorInfo> served_tensors(const strata::GgufFile& gguf) {
+    static const std::string merged = ".attn_qkv_gate.weight";
+    const uint64_t a_rows = (uint64_t) kCompiledGeometry.ssm_conv_channels, b_rows = (uint64_t) kCompiledGeometry.ssm_value_dim;
+    std::vector<strata::TensorInfo> out;
+    for (const auto& t : gguf.tensors()) {
+        int be = 0, bb = 0;
+        if (!t.name.ends_with(merged) || t.shape.size() != 2 || t.shape[1] != a_rows + b_rows ||
+            !strata::block_geometry(t.type, be, bb) || be <= 0 || t.shape[0] % (uint64_t) be != 0) {
+            out.push_back(t);
+            continue;
+        }
+        const std::string stem = t.name.substr(0, t.name.size() - merged.size());
+        strata::TensorInfo a = t, b = t;
+        a.name = stem + ".attn_qkv.weight";
+        a.shape[1] = a_rows;
+        b.name = stem + ".attn_gate.weight";
+        b.shape[1] = b_rows;
+        b.offset += a_rows * (t.shape[0] / (uint64_t) be) * (uint64_t) bb;
+        out.push_back(std::move(a));
+        out.push_back(std::move(b));
+    }
+    return out;
+}
 struct DeviceFree { void operator()(void* p) const { if (p) strata::core::sleep_pool::release(p); } };   // serveur-ia: sleep (was cudaFree)
 using DevicePtr = std::unique_ptr<void, DeviceFree>;
 struct Pending {
@@ -222,7 +248,7 @@ bool NativeDense::served_names(const std::vector<std::string>& shards, bool incl
     try {
         for (const auto& path : shards) {
             strata::GgufFile gguf(path);
-            for (const auto& tensor : gguf.tensors())
+            for (const auto& tensor : served_tensors(gguf))
                 if (eligible(tensor, include_ple_key) && strata::kernels::native_mmvq_supported(tensor.type) &&
                     tensor.shape.size() == 2)
                     out.insert(tensor.name);
@@ -252,7 +278,7 @@ bool NativeDense::weight_bytes_for(const std::vector<std::string>& shards, Weigh
         };
         for (const auto& path : shards) {
             strata::GgufFile gguf(path);
-            for (const auto& tensor : gguf.tensors()) {
+            for (const auto& tensor : served_tensors(gguf)) {
                 // STRATA_HC_Q8: `load` copies the GGUF's Q8_0 hyper-connection rows of its layers (and the final mixer's)
                 // to the card, one cudaMalloc each, and the pack's bf16 rows get a Q8_0 copy below: priced as `load` makes them
                 if (hc_q8_env() && hc_q8_name(tensor.name) && tensor.shape.size() == 2) {
@@ -432,7 +458,7 @@ bool NativeDense::load(const std::vector<std::string>& shards, WeightTable& tabl
                     strata::kernels::native_mmvq_supported(tensor.type))
                     strata::platform::advise_willneed(gguf.tensor_data(tensor), bytes);
             }
-            for (const auto& tensor : gguf.tensors()) {
+            for (const auto& tensor : served_tensors(gguf)) {
                 if (!eligible(tensor, include_ple_key) || outside(tensor.name)) continue;
                 if (!in_range(tensor.name) && tensor.name.find("ple") == std::string::npos) continue;
                 if (!seen.insert(tensor.name).second) {
