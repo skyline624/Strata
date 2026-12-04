@@ -469,6 +469,10 @@ READY_CEILING_S = 7200.0
 READY_POLL_S = 5.0
 
 
+# How long /v1/sleep waits for a running request to end (a cancelled prefill stops at its next chunk); the brain waits 2 min.
+SLEEP_BUSY_WAIT_SECONDS = 30.0
+
+
 class ReadyDeadline:
     """The READY deadline of an engine start (#7060): `window_s` after the start, moved to `window_s` after the latest sign of life.
     `probe()` returns a tuple of counters that only grow while the engine works (log size, bytes read); any one growing is a sign of life.
@@ -5362,16 +5366,23 @@ class Service:
         requests only ("busy" otherwise).  Any failure raises: the caller (the brain) then ends the engine and starts it again."""
         if not hasattr(self.engine, "sleep"):
             raise ValueError("this engine cannot sleep")
-        if not self.fifo.acquire(blocking=False):
-            raise ModelBusy("a request is running or queued")
+        # A request the client just cancelled still holds the engine until its next prefill chunk: wait for it, a little.
+        deadline = time.monotonic() + SLEEP_BUSY_WAIT_SECONDS
+        while True:
+            if self.fifo.acquire(timeout=max(0.0, min(0.1, deadline - time.monotonic()))):
+                with self.status_lock:
+                    idle = not (self.status.get("busy") or self.status.get("queued"))
+                if idle:
+                    break
+                self.fifo.release()
+                time.sleep(0.1)
+            if time.monotonic() >= deadline:
+                raise ModelBusy("a request is running or queued")
         try:
             if self._asleep():
                 return {"status": "asleep"}
             if not self.engine.alive():
                 raise EngineDied("the engine is not running")
-            with self.status_lock:
-                if self.status.get("busy") or self.status.get("queued"):
-                    raise ModelBusy("a request is running or queued")
             if self.vision is not None and hasattr(self.vision, "unload"):
                 self.vision.unload()
                 self.vision_held = False
